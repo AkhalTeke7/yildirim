@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -61,6 +63,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -73,6 +76,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.semantics.Role
@@ -90,6 +95,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.R
 import com.pricealert.dossier.data.admin.FeatureGate
 import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.ui.i18n.Text
@@ -415,22 +421,41 @@ fun BentoTileCard(
         }
         if (art.isNotEmpty()) {
             // Deal once per card: recomposition must not move the artwork.
-            // The silhouettes are the same vectors used by the web kit.
+            // The original 3 silhouettes and 24 journal motifs share one pool.
             val motifs = remember(art) { BentoCardPatternField.deal(art.length) }
-            // Composite the whole pattern once so a flower's overlapping petals
-            // remain one silhouette instead of building up darker bubbles.
-            Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
-                val dimension = size.minDimension
-                motifs.forEach { motif ->
-                    // Like the web, size by card width and cap the silhouette;
-                    // a wide, shallow card should not reduce it to a tiny dot.
-                    val diameter = (motif.size * size.width).coerceAtMost(150.dp.toPx())
-                    if (dimension > 0f && diameter > 0f) {
-                        withTransform({
-                            translate(size.width * motif.x - diameter / 2f, size.height * motif.y - diameter / 2f)
-                            scale(diameter / dimension, diameter / dimension, pivot = Offset.Zero)
-                        }) {
-                            drawBentoBadgeShape(motif.shape, fg)
+            val leafDrawable = motifs.first().leafDrawable
+            val journalPattern = motifs.first().motifName
+            if (leafDrawable != null) {
+                BoxWithConstraints(Modifier.matchParentSize()) {
+                    Image(
+                        painter = painterResource(leafDrawable),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(fg),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(maxWidth * 0.78f, maxHeight * 0.92f)
+                            .alpha(motifs.first().opacity),
+                    )
+                }
+            } else if (journalPattern != null) {
+                Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
+                    drawBentoCardMotif(journalPattern, fg)
+                }
+            } else {
+                // Composite overlapping flowers once so they remain one quiet silhouette.
+                Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
+                    val dimension = size.minDimension
+                    motifs.forEach { motif ->
+                        // A wide, shallow card should not reduce a silhouette to a tiny dot.
+                        val diameter = (motif.size * size.width).coerceAtMost(150.dp.toPx())
+                        if (dimension > 0f && diameter > 0f) {
+                            withTransform({
+                                translate(size.width * motif.x - diameter / 2f, size.height * motif.y - diameter / 2f)
+                                scale(diameter / dimension, diameter / dimension, pivot = Offset.Zero)
+                            }) {
+                                drawBentoBadgeShape(motif.shape, fg)
+                            }
                         }
                     }
                 }
@@ -455,23 +480,66 @@ internal data class BentoCardMotif(
     val size: Float,
     val opacity: Float,
     val shape: BentoBadgeShape,
+    val leafDrawable: Int? = null,
+    val motifName: String? = null,
 )
 
 /**
- * A random starting pattern followed by a rotation through circles, flowers and
- * clouds. Adjacent cards therefore differ, while `remember` keeps a card's
- * arrangement stable during recomposition. All positions belong to that card;
- * a long session never exhausts a global set of occupied coordinates.
+ * A random starting pattern followed by a rotation through the original
+ * circle/flower/cloud silhouettes, the journal's vector line motifs, and its
+ * 24 botanical/weather illustrations. Adjacent cards therefore differ, while
+ * `remember` keeps a card's arrangement stable during recomposition.
  */
 internal object BentoCardPatternField {
     private val random = kotlin.random.Random(System.nanoTime())
-    private val patterns = listOf(BentoBadgeShape.CIRCLE, BentoBadgeShape.FLOWER, BentoBadgeShape.CLOUD)
-    private var nextPattern = random.nextInt(patterns.size)
+    private val classicPatterns = listOf(BentoBadgeShape.CIRCLE, BentoBadgeShape.FLOWER, BentoBadgeShape.CLOUD)
+    private val journalPatterns = listOf("rings", "grid", "bars", "fall", "dots", "clock", "arrow", "target", "notes", "plain")
+    private val leafMotifs = listOf(
+        R.drawable.journal_leaf_motif_01, R.drawable.journal_leaf_motif_02,
+        R.drawable.journal_leaf_motif_03, R.drawable.journal_leaf_motif_04,
+        R.drawable.journal_leaf_motif_05, R.drawable.journal_leaf_motif_06,
+        R.drawable.journal_leaf_motif_07, R.drawable.journal_leaf_motif_08,
+        R.drawable.journal_leaf_motif_09, R.drawable.journal_leaf_motif_10,
+        R.drawable.journal_leaf_motif_11, R.drawable.journal_leaf_motif_12,
+        R.drawable.journal_leaf_motif_13, R.drawable.journal_leaf_motif_14,
+        R.drawable.journal_leaf_motif_15, R.drawable.journal_leaf_motif_16,
+        R.drawable.journal_leaf_motif_17, R.drawable.journal_leaf_motif_18,
+        R.drawable.journal_leaf_motif_19, R.drawable.journal_leaf_motif_20,
+        R.drawable.journal_leaf_motif_21, R.drawable.journal_leaf_motif_22,
+        R.drawable.journal_leaf_motif_23, R.drawable.journal_leaf_motif_24,
+    )
+    private val patternCount = classicPatterns.size + journalPatterns.size + leafMotifs.size
+    private var nextPattern = random.nextInt(patternCount)
 
     @Synchronized
     fun deal(count: Int): List<BentoCardMotif> {
-        val shape = patterns[nextPattern]
-        nextPattern = (nextPattern + 1) % patterns.size
+        val selectedPattern = nextPattern
+        nextPattern = (nextPattern + 1) % patternCount
+        if (selectedPattern >= classicPatterns.size + journalPatterns.size) {
+            return listOf(
+                BentoCardMotif(
+                    x = 0.76f,
+                    y = 0.5f,
+                    size = 0.84f,
+                    opacity = 0.16f,
+                    shape = BentoBadgeShape.CIRCLE,
+                    leafDrawable = leafMotifs[selectedPattern - classicPatterns.size - journalPatterns.size],
+                ),
+            )
+        }
+        if (selectedPattern >= classicPatterns.size) {
+            return listOf(
+                BentoCardMotif(
+                    x = 0.76f,
+                    y = 0.5f,
+                    size = 0.84f,
+                    opacity = 0.16f,
+                    shape = BentoBadgeShape.CIRCLE,
+                    motifName = journalPatterns[selectedPattern - classicPatterns.size],
+                ),
+            )
+        }
+        val shape = classicPatterns[selectedPattern]
         val opacity = 0.07f + random.nextFloat() * 0.05f
         val spots = mutableListOf<BentoCardMotif>()
         repeat((count + 1).coerceIn(2, 4)) { index ->
@@ -493,6 +561,75 @@ internal object BentoCardPatternField {
             spots.add(BentoCardMotif(x, y, diameter, opacity, shape))
         }
         return spots
+    }
+}
+
+private fun DrawScope.drawBentoCardMotif(name: String, ink: Color) {
+    val w = size.width
+    val h = size.height
+    val stroke = (size.minDimension * 0.008f).coerceAtLeast(1.dp.toPx())
+    val quiet = ink.copy(alpha = 0.22f)
+    val faint = ink.copy(alpha = 0.14f)
+    val dashed = PathEffect.dashPathEffect(floatArrayOf(stroke * 4f, stroke * 3f))
+    fun point(x: Float, y: Float) = Offset(w * x, h * y)
+
+    when (name) {
+        "rings" -> listOf(0.22f, 0.36f, 0.50f, 0.64f).forEach { radius ->
+            drawCircle(quiet, radius = w * radius, center = point(0.88f, 0.18f), style = Stroke(stroke))
+        }
+        "grid" -> {
+            (1..4).forEach { index ->
+                val x = w * index / 5f
+                drawLine(faint, Offset(x, 0f), Offset(x, h), stroke)
+            }
+            (1..3).forEach { index ->
+                val y = h * index / 4f
+                drawLine(faint, Offset(0f, y), Offset(w, y), stroke)
+            }
+            drawLine(quiet, point(0.52f, 0.72f), point(0.68f, 0.58f), stroke, pathEffect = dashed)
+            drawLine(quiet, point(0.68f, 0.58f), point(0.78f, 0.63f), stroke, pathEffect = dashed)
+            drawLine(quiet, point(0.78f, 0.63f), point(0.92f, 0.30f), stroke, pathEffect = dashed)
+        }
+        "bars" -> listOf(0.22f, 0.34f, 0.48f, 0.62f, 0.76f).forEachIndexed { index, height ->
+            val left = w * (0.60f + index * 0.075f)
+            val barHeight = h * height
+            drawRoundRect(faint, Offset(left, h * 0.94f - barHeight), Size(w * 0.045f, barHeight),
+                CornerRadius(stroke * 3f, stroke * 3f))
+        }
+        "fall" -> {
+            val path = Path().apply {
+                moveTo(w * 0.52f, h * 0.22f); cubicTo(w * 0.63f, h * 0.35f, w * 0.72f, h * 0.28f, w * 0.82f, h * 0.46f)
+                lineTo(w * 0.95f, h * 0.70f)
+            }
+            drawPath(path, quiet, style = Stroke(stroke * 1.5f))
+            drawCircle(quiet, stroke * 3f, point(0.95f, 0.70f))
+        }
+        "dots" -> repeat(21) { index ->
+            val x = 0.20f + (index % 7) * 0.09f
+            val y = 0.38f + (index / 7) * 0.12f
+            drawCircle(if (index == 10) quiet else faint, if (index == 10) stroke * 3f else stroke * 1.5f, point(x, y))
+        }
+        "clock" -> {
+            val center = point(0.80f, 0.48f)
+            drawCircle(quiet, w * 0.17f, center, style = Stroke(stroke * 2f))
+            drawLine(quiet, center, point(0.80f, 0.34f), stroke * 2f, cap = StrokeCap.Round)
+            drawLine(quiet, center, point(0.90f, 0.56f), stroke * 2f, cap = StrokeCap.Round)
+        }
+        "arrow" -> {
+            drawLine(quiet, point(0.54f, 0.35f), point(0.94f, 0.35f), stroke, pathEffect = dashed)
+            drawLine(quiet, point(0.80f, 0.42f), point(0.80f, 0.78f), stroke * 1.5f, cap = StrokeCap.Round)
+            drawLine(quiet, point(0.80f, 0.78f), point(0.74f, 0.69f), stroke * 1.5f, cap = StrokeCap.Round)
+            drawLine(quiet, point(0.80f, 0.78f), point(0.86f, 0.69f), stroke * 1.5f, cap = StrokeCap.Round)
+        }
+        "target" -> listOf(0.13f, 0.24f, 0.35f).forEach { radius ->
+            drawCircle(quiet, w * radius, point(0.76f, 0.54f), style = Stroke(stroke * 1.6f))
+        }
+        "notes" -> repeat(3) { index ->
+            val top = h * (0.36f + index * 0.15f)
+            drawRoundRect(faint, Offset(w * (0.62f + index * 0.04f), top), Size(w * (0.30f - index * 0.07f), stroke * 2.2f),
+                CornerRadius(stroke, stroke))
+        }
+        else -> drawRoundRect(faint, Offset(w * 0.18f, h * 0.82f), Size(w * 0.16f, stroke * 2.5f), CornerRadius(stroke, stroke))
     }
 }
 

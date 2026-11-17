@@ -617,7 +617,14 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
     val minutes = parts.getOrNull(1)?.toIntOrNull() ?: 0
     val current = hours + minutes / 60f
     val angle = (current / 24f) * 2f * PI.toFloat() - PI.toFloat() / 2f
-    val colors = listOf(b.accent, b.mint, b.rose, b.inkSoft)
+    val colors = listOf(b.navyTile, b.plum, b.teal, b.rose)
+    fun sessionColor(id: String, index: Int): Color = when (id.lowercase()) {
+        "syd" -> b.navyTile
+        "tyo", "tokyo" -> b.plum
+        "ldn" -> b.teal
+        "nyc" -> b.rose
+        else -> colors[index % colors.size]
+    }
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val scale = size.minDimension / 210f
@@ -639,7 +646,7 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
                 val radius = 74f - index * 10f
                 session.segments.forEach { segment ->
                     drawArc(
-                        colors[index],
+                        sessionColor(session.id, index),
                         startAngle = segment.startMinute / 1440f * 360f - 90f,
                         sweepAngle = (segment.endMinute - segment.startMinute) / 1440f * 360f,
                         useCenter = false,
@@ -649,14 +656,11 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
                     )
                 }
             }
-            // Keep the hand inside the labels, which are drawn above this canvas.
-            drawLine(
-                b.ink,
-                Offset(center.x, center.y),
-                Offset(center.x + cos(angle) * px(67f), center.y + sin(angle) * px(67f)),
-                px(1.5f),
-            )
-            drawCircle(b.ink, radius = px(3f), center = Offset(center.x + cos(angle) * px(67f), center.y + sin(angle) * px(67f)))
+            // Keep the hand well inside the outer numeral ring; a shorter tip
+            // never touches the 00 / 06 / 12 / 18 labels at cardinal angles.
+            val handTip = Offset(center.x + cos(angle) * px(52f), center.y + sin(angle) * px(52f))
+            drawLine(b.ink, Offset(center.x, center.y), handTip, px(1.5f))
+            drawCircle(b.ink, radius = px(3f), center = handTip)
         }
         Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
         Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))

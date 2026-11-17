@@ -116,13 +116,17 @@ export function titleRow(title, opts = {}) {
 /* ------------------------------------------------------------------- shapes */
 
 /**
- * A card's quiet background is dealt from three distinct silhouettes. A page
- * gets a random starting pattern and each card in a paint takes the next one,
- * so neighbouring cards do not all end up as the same anonymous blob. The
- * seeded coordinates stay still on repaint and change only on a new visit.
- * The phone draws the same circle, flower and cloud from the icon sheet.
+ * A card's background is dealt from the original circle/flower/cloud marks and
+ * the extended journal motif pool. A page gets a random starting selection and
+ * each card in a paint takes the next design, so adjacent cards stay varied.
+ * The native Bento tile uses the matching 24 vector assets and line motifs.
  */
 const CARD_PATTERNS = ['circle', 'flower', 'cloud'];
+const EXTENDED_CARD_MOTIFS = [
+  'rings', 'grid', 'bars', 'fall', 'dots', 'clock', 'arrow', 'target', 'notes', 'plain',
+  ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`),
+];
+const EXTENDED_CARD_ART = [...CARD_PATTERNS, ...EXTENDED_CARD_MOTIFS];
 const ART_SEED = (() => {
   try {
     if (globalThis.crypto?.getRandomValues) {
@@ -178,7 +182,12 @@ function artSpots(count, random) {
 
 export function art(variant = 'ab') {
   const seat = artSeat();
-  const pattern = CARD_PATTERNS[(ART_SEED + seat) % CARD_PATTERNS.length];
+  // Preserve the original circle / flower / cloud cards while giving every
+  // existing art-bearing Bento tile a turn through the newer journal motifs.
+  const pattern = EXTENDED_CARD_ART[(ART_SEED + seat) % EXTENDED_CARD_ART.length];
+  if (!CARD_PATTERNS.includes(pattern)) {
+    return motif(pattern, { seed: `tile-${ART_SEED}-${seat}` });
+  }
   const count = Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
   const shapes = artSpots(count, artRandom(seat)).map((spot) => {
     const shape = svgEl('svg', { class: 'b-card-pattern__shape', viewBox: '0 0 100 100',
@@ -739,8 +748,7 @@ export function motif(name = 'random', options = {}) {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-  const names = [...Object.keys(shapes), ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`)];
-  const selected = name === 'random' ? names[Math.floor(random() * names.length)] : name;
+  const selected = name === 'random' ? EXTENDED_CARD_MOTIFS[Math.floor(random() * EXTENDED_CARD_MOTIFS.length)] : name;
   const isLeaf = /^leaf-(?:0[1-9]|1\d|2[0-4])$/.test(selected);
   const leafIndex = isLeaf ? Number(selected.slice(5)) - 1 : -1;
   const [corner, rotation, mirror, scale] = [Math.floor(random() * 4), Math.round((random() * 28 - 14) * 10) / 10,
@@ -897,9 +905,16 @@ export function radialClock(sessions = [], clock = clockNow()) {
   const [hours, minutes] = clock.split(':').map(Number);
   const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
   const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
-  // Draw the phone's actual local-time session segments, not decorative hours.
-  const colors = ['var(--accent)', 'var(--mint)', 'var(--rose)', 'var(--ink-soft)'];
+  // Stable city colors: the same palette is used by each city card and the
+  // trading-hours strip, so an arc can always be traced back to its session.
+  const sessionColors = {
+    syd: 'var(--navy)', tokyo: 'var(--plum)', tyo: 'var(--plum)',
+    ldn: 'var(--teal)', nyc: 'var(--rose)',
+  };
+  const colors = ['var(--navy)', 'var(--plum)', 'var(--teal)', 'var(--rose)'];
   const arcs = sessions.slice(0, 4).flatMap((session, index) => {
+    const color = sessionColors[String(session.id || '').toLowerCase()]
+      || colors[index % colors.length];
     const radius = 76 - index * 10;
     const segments = Array.isArray(session.segments) ? session.segments : [];
     return segments.map((segment) => {
@@ -907,7 +922,7 @@ export function radialClock(sessions = [], clock = clockNow()) {
       const to = Math.max(from, Math.min(1440, Number(segment.end) || 0));
       const circumference = 2 * Math.PI * radius;
       return svgEl('circle', {
-        cx: 100, cy: 100, r: radius, fill: 'none', stroke: colors[index],
+        cx: 100, cy: 100, r: radius, fill: 'none', stroke: color,
         'stroke-width': 7, 'stroke-linecap': 'round',
         'stroke-dasharray': `${(to - from) / 1440 * circumference} ${circumference}`,
         transform: `rotate(${from / 1440 * 360 - 90} 100 100)`, opacity: .95,
@@ -919,10 +934,11 @@ export function radialClock(sessions = [], clock = clockNow()) {
       svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
       ...[76, 66, 56, 46].map((radius) => svgEl('circle', { cx: 100, cy: 100, r: radius, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 7 })),
       ...arcs,
-      // Stop the hand inside the hour labels; paint the numerals last.
-      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 69, y2: 100 + Math.sin(angle) * 69,
+      // Keep the hand well inside the numeral ring; the tip cannot touch any
+      // of the four labels even when the current time is exactly on an hour.
+      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 52, y2: 100 + Math.sin(angle) * 52,
         stroke: 'var(--ink)', 'stroke-width': 1.4 }),
-      svgEl('circle', { cx: 100 + Math.cos(angle) * 69, cy: 100 + Math.sin(angle) * 69, r: 3, fill: 'var(--ink)' }),
+      svgEl('circle', { cx: 100 + Math.cos(angle) * 52, cy: 100 + Math.sin(angle) * 52, r: 3, fill: 'var(--ink)' }),
       svgEl('text', { x: 100, y: 16, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
       svgEl('text', { x: 188, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
       svgEl('text', { x: 100, y: 194, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),

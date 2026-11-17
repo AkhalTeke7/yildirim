@@ -2644,3 +2644,7 @@ body { font-size: 16px; }
   .b-ai-welcome { padding: 18px 4px; }
 }
 .b-chat-workspace .b-ai-composer .b-field__label { display: none; }
+
+/* Random leaf/weather motifs now sit behind every art-bearing Bento tile.
+   Keep copy and controls above the artwork without changing layout or tone. */
+.b-tile > .b-motif ~ * { position: relative; z-index: 1; }

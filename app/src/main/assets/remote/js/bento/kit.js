@@ -116,13 +116,17 @@ export function titleRow(title, opts = {}) {
 /* ------------------------------------------------------------------- shapes */
 
 /**
- * A card's quiet background is dealt from three distinct silhouettes. A page
- * gets a random starting pattern and each card in a paint takes the next one,
- * so neighbouring cards do not all end up as the same anonymous blob. The
- * seeded coordinates stay still on repaint and change only on a new visit.
- * The phone draws the same circle, flower and cloud from the icon sheet.
+ * A card's background is dealt from the original circle/flower/cloud marks and
+ * the extended journal motif pool. A page gets a random starting selection and
+ * each card in a paint takes the next design, so adjacent cards stay varied.
+ * The native Bento tile uses the matching 24 vector assets and line motifs.
  */
 const CARD_PATTERNS = ['circle', 'flower', 'cloud'];
+const EXTENDED_CARD_MOTIFS = [
+  'rings', 'grid', 'bars', 'fall', 'dots', 'clock', 'arrow', 'target', 'notes', 'plain',
+  ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`),
+];
+const EXTENDED_CARD_ART = [...CARD_PATTERNS, ...EXTENDED_CARD_MOTIFS];
 const ART_SEED = (() => {
   try {
     if (globalThis.crypto?.getRandomValues) {
@@ -178,7 +182,12 @@ function artSpots(count, random) {
 
 export function art(variant = 'ab') {
   const seat = artSeat();
-  const pattern = CARD_PATTERNS[(ART_SEED + seat) % CARD_PATTERNS.length];
+  // Preserve the original circle / flower / cloud cards while giving every
+  // existing art-bearing Bento tile a turn through the newer journal motifs.
+  const pattern = EXTENDED_CARD_ART[(ART_SEED + seat) % EXTENDED_CARD_ART.length];
+  if (!CARD_PATTERNS.includes(pattern)) {
+    return motif(pattern, { seed: `tile-${ART_SEED}-${seat}` });
+  }
   const count = Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
   const shapes = artSpots(count, artRandom(seat)).map((spot) => {
     const shape = svgEl('svg', { class: 'b-card-pattern__shape', viewBox: '0 0 100 100',
@@ -739,8 +748,7 @@ export function motif(name = 'random', options = {}) {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-  const names = [...Object.keys(shapes), ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`)];
-  const selected = name === 'random' ? names[Math.floor(random() * names.length)] : name;
+  const selected = name === 'random' ? EXTENDED_CARD_MOTIFS[Math.floor(random() * EXTENDED_CARD_MOTIFS.length)] : name;
   const isLeaf = /^leaf-(?:0[1-9]|1\d|2[0-4])$/.test(selected);
   const leafIndex = isLeaf ? Number(selected.slice(5)) - 1 : -1;
   const [corner, rotation, mirror, scale] = [Math.floor(random() * 4), Math.round((random() * 28 - 14) * 10) / 10,

@@ -86,7 +86,7 @@ private data class BentoSettingsPane(
 )
 
 private val BENTO_SETTINGS_PANES = listOf(
-    BentoSettingsPane("appearance", "Appearance", "Preferences", BentoTone.VIOLET, "palette", true),
+    BentoSettingsPane("appearance", "Appearance", "Preferences", BentoTone.VIOLET, "sun", true),
     BentoSettingsPane("engine", "Live alert engine", "Alerts", BentoTone.TEAL, "activity", false),
     BentoSettingsPane("bots", "Telegram & Bale bots", "Messaging", BentoTone.NAVY, "send", false),
     BentoSettingsPane("ai", "AI provider keys", "AI", BentoTone.LIME, "key", false),
@@ -132,10 +132,15 @@ private fun BentoSettingsIndexTile(
 /** One centred mark with one backing, rather than overlapping badge shadows. */
 @Composable
 private fun BentoSettingsMark(icon: String) {
-    val ink = bentoSystemInk()
-    Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(ink.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center) {
-        BentoGlyph(icon, size = 23.dp, tint = ink, decorated = false)
+    val b = Dossier.bento
+    Box(
+        Modifier.size(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(b.surface2)
+            .border(1.dp, b.hairline, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        BentoGlyph(icon, size = 23.dp, tint = b.ink, decorated = false)
     }
 }
 

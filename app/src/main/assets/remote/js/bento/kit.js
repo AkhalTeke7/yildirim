@@ -318,6 +318,16 @@ export function toggle(on, onChange) {
  * meant; this table is only the answer for the ones that do not.
  */
 const FIELD_ICONS = [
+  // Alert confirmation settings each show the concept their number measures.
+  [/zone radius/i, 'circle'],
+  [/pivot length/i, 'candles'],
+  [/min pivot separation.*atr/i, 'trend'],
+  [/min pivot separation.*bars/i, 'levels'],
+  [/min break distance/i, 'arrowUpRight'],
+  [/fvg.*lookback|displacement lookback/i, 'clock'],
+  [/rsi period/i, 'activity'],
+  [/rsi buy|buy at/i, 'trendUp'],
+  [/rsi sell|sell at/i, 'trendDown'],
   // Order matters: a pairing code is not an instrument, and an endpoint is not
   // a market. The narrow meanings come first.
   [/pairing|token|secret|passcode/i, 'ring'],

@@ -8,7 +8,7 @@ import { region, renderWorkspace } from '../desktop.js';
  */
 import { getNews, getNewsCountries } from '../actions.js';
 import {
-  btn, chip, el, hint, label, mono, openSheet, render,
+  btn, chip, el, hint, icon, label, mono, openSheet, render,
   scrollRow, select, tile, titleRow,
 } from '../kit.js';
 
@@ -156,12 +156,25 @@ export default async function newsView(ctx) {
       ? number.toLocaleString('en-US', { maximumFractionDigits: 3 }) + (unit?.trim().length <= 3 ? unit.trim() : '')
       : text;
   }
+  function impactBars(importance) {
+    const value = Number(importance) || 0;
+    const level = Math.max(1, Math.min(3, value + 2));
+    const labelText = value >= 1 ? 'High' : value === 0 ? 'Medium' : 'Low';
+    return el('span', {
+      class: 'b-news-impact', 'data-level': String(level),
+      'aria-label': `${labelText} impact`, title: `${labelText} impact`,
+      style: { '--impact-active': value >= 1 ? 'var(--rose)' : 'var(--accent)' },
+    }, ...[7, 10, 13].map((height, index) => el('i', {
+      class: index < level ? 'is-on' : '', style: { height: `${height}px` },
+    })));
+  }
+
   function eventCard(event, index) {
     const actual = String(event.actual ?? '').trim();
     const released = event.time <= (currentTime()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const level = Number(event.importance) || 0;
-    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, pad: 'lg', class: 'b-news-event',
+    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, art: 'ab', pad: 'lg', class: 'b-news-event',
       attrs: { 'data-event': `${event.time}:${event.title}` },
       click: () => eventSheet(event, released, utc4) },
       el('div', { class: 'b-row b-row--wrap' },
@@ -169,10 +182,12 @@ export default async function newsView(ctx) {
         hint(`${utc4} UTC-4`), el('div', { class: 'b-grow' }),
         chip(`${flag(event.country)} ${event.country || '—'}`, { sm: true }),
         released ? chip('Released', { sm: true, active: true }) : null),
-      el('div', { style: { marginTop: '12px' } },
-        el('strong', { class: 'b-tile__value b-tile__value--md', text: event.title || 'Economic release' }),
+      el('div', { class: 'b-news-event__copy' },
+        el('div', { class: 'b-news-event__name' },
+          el('strong', { class: 'b-tile__value b-tile__value--md', text: event.title || 'Economic release' }),
+          impactBars(level)),
         event.period ? hint(event.period) : null),
-      el('div', { class: 'b-grid b-grid--three', style: { marginTop: '16px' } },
+      el('div', { class: 'b-grid b-grid--three b-news-event__values' },
         ...['actual', 'forecast', 'previous'].map((key) => tile({ flat: true, pad: 'sm' },
           label(key), el('span', { class: 'b-tile__value b-tile__value--md', text: eventValue(event[key], event.unit) })))));
   }
@@ -207,6 +222,15 @@ export default async function newsView(ctx) {
       grouped.get(key).push(event);
     }
     const days = dayStarts.length ? calendarDays() : [...grouped].map(([key, entries]) => ({ time: entries[0].time, key }));
+    const impactFilter = select([...IMPORTANCE.map((entry) => ({ id: entry.id,
+      label: `${entry.label} · ${countryEvents().filter((event) => entry.matches(Number(event.importance) || 0)).length}` }))],
+    importance, (value) => { importance = value; paint(); }, { ariaLabel: 'Impact', icon: 'bell' });
+    const countryFilter = select([{ id: '', label: 'All countries' }, ...countries.map((entry) => ({ id: entry, label: entry }))],
+      country, (value) => { country = value; paint(); }, { ariaLabel: 'Country', icon: 'globe' });
+    [impactFilter, countryFilter].forEach((field) => {
+      field.classList.add('b-news-filter');
+      field.querySelector('.b-field__chev')?.replaceChildren(icon('chevronDown', 13));
+    });
     renderWorkspace(page, 'news',
       region('heading', titleRow('Weekly events')),
       region('week', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
@@ -214,24 +238,15 @@ export default async function newsView(ctx) {
         el('span', { class: 'b-tile__value b-tile__value--xl', text: weekTitle }),
         hint(`${rows.length} visible · ${events.length} fetched · ${timeZone}${savedCopy ? ' · saved copy' : ''}`),
         scrollRow(
-          btn('← Previous', { sm: true, variant: 'ghost', disabled: (week ?? 0) <= -52,
-            onClick: () => { followCalendar = false; week = Math.max(-52, (week ?? 0) - 1); selectedDay = selectedEvent = null; load(); } }),
           btn('This week', { sm: true, variant: 'ghost', onClick: () => { followCalendar = false; week = 0; selectedDay = selectedEvent = null; load(); } }),
-          btn('Next →', { sm: true, variant: 'ghost', disabled: (week ?? 0) >= 8,
-            onClick: () => { followCalendar = false; week = Math.min(8, (week ?? 0) + 1); selectedDay = selectedEvent = null; load(); } }),
           btn('Refresh', { sm: true, icon: 'refresh', disabled: phase === 'loading', onClick: () => load(true) }),
           ...days.map((day) => chip(dateLabel(day.time, { weekday: 'short', day: 'numeric' }), { sm: true,
             active: selectedDay ? day.key === selectedDay : day.key === dayKey(currentTime()), onClick: () => {
               if (window.matchMedia('(min-width: 721px)').matches) { selectedDay = selectedDay === day.key ? null : day.key; paint(); }
               else ctx.toast(dateLabel(day.time, { weekday: 'long', month: 'long', day: 'numeric' }));
             } }))))),
-      region('filters', tile({ wide: true, pad: 'lg' }, label('Filters'),
-        el('div', { class: 'b-row b-row--wrap' },
-          select([...IMPORTANCE.map((entry) => ({ id: entry.id,
-            label: `${entry.label} · ${countryEvents().filter((event) => entry.matches(Number(event.importance) || 0)).length}` }))],
-          importance, (value) => { importance = value; paint(); }, { ariaLabel: 'Impact', icon: 'bell' }),
-          select([{ id: '', label: 'All countries' }, ...countries.map((entry) => ({ id: entry, label: entry }))],
-            country, (value) => { country = value; paint(); }, { ariaLabel: 'Country', icon: 'globe' })))),
+      region('filters', tile({ wide: true, pad: 'lg', class: 'b-news-filters' }, label('Filters'),
+        el('div', { class: 'b-row b-row--wrap' }, impactFilter, countryFilter))),
       region('notice', phase === 'loading' ? tile({ wide: true, pad: 'lg' }, label('Loading the calendar'),
         hint('The phone is requesting the feed. This request is limited to 65 seconds.')) : null,
         failure ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Calendar notice'), hint(failure),

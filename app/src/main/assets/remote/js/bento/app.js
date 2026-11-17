@@ -418,7 +418,7 @@ function gate(title, text, action) {
     el('div', { class: 'b-gate__card', role: waiting ? 'status' : 'alert', 'aria-live': 'polite' },
       el('div', { class: 'b-gate__art', 'aria-hidden': 'true' },
         el('span', { class: 'b-gate__orbit b-gate__orbit--one' }),
-        el('span', { class: 'b-gate__orbit b-gate__orbit--two' }), appIcon(72)),
+        el('span', { class: 'b-gate__orbit b-gate__orbit--two' }), appIcon(72, { themeAware: true })),
       eyebrow('Yildirim · Bento'),
       el('h1', { text: title }),
       el('p', { text }),

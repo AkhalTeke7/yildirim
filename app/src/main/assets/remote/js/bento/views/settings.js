@@ -13,7 +13,8 @@ import {
   getProviders, saveProvider, activateProvider, testProvider, removeProvider,
   getSkills, saveSkill, deleteSkill,
 } from '../actions.js';
-import { switchUi, UI_STYLES } from '../../ui-style.js';
+import { getUiStyle, switchUi, UI_STYLES } from '../../ui-style.js';
+import { createColorPicker } from '../../color-picker.js';
 import {
   applyBentoTheme, BENTO_THEMES, getBentoTheme, getCustomDraft, previewBentoCustom,
   saveBentoCustom, setBentoTheme,
@@ -52,7 +53,7 @@ async function overview(ctx) {
   const keyed = (providers.providers || []).filter((entry) => entry.hasKey).length;
   const custom = (skills.skills || []).filter((entry) => !entry.builtin).length;
   const index = [
-    { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'palette', wide: true,
+    { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'sun', wide: true,
       detail: `Browser theme · ${getBentoTheme()}` },
     { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'activity',
       detail: 'Every tick · no polling interval' },
@@ -115,27 +116,26 @@ async function appearance(ctx) {
     let picker;
     const field = input({ value, label: `${name} hex`, mono: true, badgeSize: 22, onInput: (next) => {
       setValue(next);
-      if (/^#[0-9a-f]{6}$/i.test(next)) picker.value = next;
+      if (/^#[0-9a-f]{6}$/i.test(next)) picker.setValue(next);
       if (/^#[0-9a-f]{6}$/i.test(background) && /^#[0-9a-f]{6}$/i.test(filled)) previewBentoCustom(background, filled);
     } });
-    picker = el('input', { type: 'color', class: 'b-custom-color__picker',
-      value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000', 'aria-label': `Pick ${name.toLowerCase()} colour`,
-      onInput: (event) => {
-        setValue(event.target.value);
-        field.value = event.target.value;
-        if (/^#[0-9a-f]{6}$/i.test(background) && /^#[0-9a-f]{6}$/i.test(filled)) previewBentoCustom(background, filled);
-      } });
-    return el('div', { class: 'b-custom-color' }, field, picker);
+    picker = createColorPicker({ value, label: name, variant: 'bento', onChange: (next) => {
+      setValue(next);
+      field.value = next;
+      if (/^#[0-9a-f]{6}$/i.test(background) && /^#[0-9a-f]{6}$/i.test(filled)) previewBentoCustom(background, filled);
+    } });
+    return el('div', { class: 'b-custom-color' }, field, picker.trigger);
   }
 
   function styleChoice(style) {
     const bento = style.id === 'bento';
-    return tile({ selected: bento, pad: 'lg', class: `b-style-choice b-style-choice--${style.id}`,
+    return tile({ selected: style.id === getUiStyle(), pad: 'lg', class: `b-style-choice b-style-choice--${style.id}`,
       click: () => switchUi(style.id) },
       el('div', { class: 'b-ui-preview', 'aria-hidden': 'true' },
-        el('span', { class: 'b-ui-preview__head' }),
-        el('span', { class: 'b-ui-preview__chart' }, el('i'), el('i'), el('i'), el('i'), el('i')),
-        el('span', { class: 'b-ui-preview__tiles' }, el('i'), el('i'), el('i'))),
+        el('div', { class: 'b-ui-preview__head' }, el('i'), el('i')),
+        el('div', { class: 'b-ui-preview__body' },
+          el('div', { class: 'b-ui-preview__main' }, el('i'), el('i'), el('i'), el('i')),
+          el('div', { class: 'b-ui-preview__side' }, el('i'), el('i')))),
       el('strong', { class: 'b-tile__value b-tile__value--md', text: style.label }),
       hint(bento ? 'Rounded tiles, bright actions and Bento marks.' : 'The original dossier, compact panels and chart.'));
   }

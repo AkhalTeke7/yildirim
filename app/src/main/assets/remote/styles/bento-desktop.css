@@ -243,11 +243,13 @@ body { background: var(--page); }
 .b-workspace--news > .b-region--events { grid-column: 1; }
 .b-workspace--news > .b-region--selection { grid-column: 2; grid-row: 2 / 5; position: sticky; top: 18px; }
 .b-region--events > .b-tile { padding: 12px; background: transparent; border: 0; }
-.b-region--events .b-tile .b-tile { background: var(--surface); color: var(--ink); border-radius: 16px; margin-top: 9px; padding: 15px; }
+.b-region--events .b-tile .b-tile:not(.b-news-event) { background: var(--surface); color: var(--ink); border-radius: 16px; margin-top: 9px; padding: 15px; }
 .b-region--events .b-tile .b-tile .b-tile { background: var(--ghost); padding: 8px; margin-top: 0; }
 .b-region--events .b-tile__value { font-size: 22px; }
 .b-region--events .b-tile__value--md { font-size: 15px; }
-.b-region--events .b-hint, .b-region--events .b-label { color: var(--ink-dim); }
+.b-region--events > .b-tile > .b-row :is(.b-label, .b-mono) { color: var(--ink-dim); }
+.b-news-event__values .b-label { color: inherit; opacity: .68; }
+.b-news-event__values .b-tile { background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; }
 
 /* Console: skill rail, conversation, provider context. */
 .b-workspace--ai { grid-template-columns: 210px minmax(0, 1fr) 260px; }
@@ -494,14 +496,14 @@ body { background: var(--page); }
 /* Desktop news rows keep time / title / release values aligned like a table. */
 .b-region--events .b-news-event { display: grid; grid-template-columns: 100px minmax(0, 1fr) 220px; gap: 14px; align-items: center; text-align: left; width: 100%; }
 .b-region--events .b-news-event > .b-row { grid-column: 1; grid-row: 1; gap: 4px; }
-.b-region--events .b-news-event > div[style]:not(.b-grid) { grid-column: 2; grid-row: 1; margin: 0 !important; }
-.b-region--events .b-news-event > .b-grid { grid-column: 3; grid-row: 1; margin: 0 !important; }
+.b-region--events .b-news-event > .b-news-event__copy { grid-column: 2; grid-row: 1; min-width: 0; }
+.b-region--events .b-news-event > .b-news-event__values { grid-column: 3; grid-row: 1; margin: 0 !important; }
 .b-region--events .b-news-event .b-tile__value--md { font-size: 13px; }
 .b-region--events .b-news-event .b-chip { font-size: 9px; padding: 4px 7px; }
 .b-region--events .b-news-event.is-selected { outline: 1px solid var(--accent); outline-offset: -1px; }
 @media (max-width: 1279px) {
   .b-region--events .b-news-event { grid-template-columns: 80px minmax(0, 1fr); }
-  .b-region--events .b-news-event > .b-grid { grid-column: 1 / -1; grid-row: 2; }
+  .b-region--events .b-news-event > .b-news-event__values { grid-column: 1 / -1; grid-row: 2; }
 }
 
 .b-pairing-form input[inputmode="numeric"]::placeholder { font-size: 20px; letter-spacing: .08em; }
@@ -1019,4 +1021,24 @@ body { background: var(--page); }
   .b-chat-workspace .b-region--conversation > .b-tile > .b-stack:not(.b-chat-thread):not(.b-ai-composer) {
     max-height: 25dvh; overflow-y: auto; flex-shrink: 1;
   }
+}
+
+/* AI console: the selected skill stays in the left rail; use the full stage
+   for the skill-specific welcome prompts and keep composition to one row. */
+.b-workspace--ai.b-chat-workspace .b-ai-conversation-head,
+.b-workspace--ai.b-chat-workspace .b-ai-conversation > .b-label { display: none; }
+.b-workspace--ai.b-chat-workspace .b-chat-thread { display: flex; flex-direction: column; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px;
+  padding: 10px 14px; border-radius: 22px;
+}
+.b-workspace--ai.b-chat-workspace .b-ai-composer__meta { grid-column: 1 / -1; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer > .b-field { grid-column: 1; min-width: 0; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn { grid-column: 2; grid-row: 2; min-width: 88px; min-height: 44px; align-self: end; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer .b-textarea { min-height: 44px !important; }
+@media (max-width: 800px) {
+  .b-workspace--ai.b-chat-workspace .b-ai-composer { grid-template-columns: minmax(0, 1fr) auto; }
+  .b-workspace--ai.b-chat-workspace .b-ai-composer__meta { grid-column: 1 / -1; }
+  .b-workspace--ai.b-chat-workspace .b-ai-composer > .b-field { grid-column: 1; }
+  .b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn { grid-column: 2; grid-row: 2; }
 }

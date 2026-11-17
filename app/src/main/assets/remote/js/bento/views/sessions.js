@@ -6,7 +6,15 @@ import { el, hint, label, mono, radialClock, tile, titleRow } from '../kit.js';
 export default async function sessionsView(ctx) {
   let view = await getSessions();
   let disposed = false, refreshing = false;
-  const tones = ['navy', 'plum', 'teal', 'ink'];
+  const sessionStyles = {
+    syd: { tone: 'navy', color: 'var(--navy)' },
+    tokyo: { tone: 'plum', color: 'var(--plum)' }, tyo: { tone: 'plum', color: 'var(--plum)' },
+    ldn: { tone: 'teal', color: 'var(--teal)' },
+    nyc: { tone: 'rose', color: 'var(--rose)' },
+  };
+  const sessionStyle = (session, index) => sessionStyles[String(session.id || '').toLowerCase()]
+    || [{ tone: 'navy', color: 'var(--navy)' }, { tone: 'plum', color: 'var(--plum)' },
+      { tone: 'teal', color: 'var(--teal)' }, { tone: 'rose', color: 'var(--rose)' }][index % 4];
   const page = el('div', { class: 'b-stack' });
 
   function paint(stale = false) {
@@ -22,7 +30,7 @@ export default async function sessionsView(ctx) {
       region('overlap', view.overlap ? tile({ tone: 'teal', wide: true, pad: 'lg' },
         label(view.overlap.label || 'Overlap'), mono(view.overlap.times || ''),
         hint(view.overlap.active ? 'Open now' : 'Closed')) : null),
-      region('cities', ...(sessions.length ? sessions.map((session, index) => tile({ tone: tones[index % tones.length], wide: true, art: 'bc', pad: 'lg' },
+      region('cities', ...(sessions.length ? sessions.map((session, index) => tile({ tone: sessionStyle(session, index).tone, wide: true, art: 'bc', pad: 'lg' },
         el('div', { class: 'b-row b-row--between' },
           el('strong', { class: 'b-tile__value b-tile__value--md', text: session.city || session.name || 'Session' }),
           mono(session.open ? 'OPEN' : 'CLOSED')),
@@ -39,7 +47,7 @@ export default async function sessionsView(ctx) {
             el('span', { text: session.city || session.name }),
             segments.length ? el('div', { class: 'b-session-hours__track', 'aria-label': `${session.opensAt} – ${session.closesAt}` },
               ...segments.map(([from, to]) => el('span', { class: 'b-session-hours__segment', style: {
-                left: `${from / 14.4}%`, width: `${(to - from) / 14.4}%`, background: ['var(--accent)', 'var(--mint)', 'var(--rose)', 'var(--ink-soft)'][index % 4],
+                left: `${from / 14.4}%`, width: `${(to - from) / 14.4}%`, background: sessionStyle(session, index).color,
               } }))) : hint('No hours reported'));
         }))))));
   }

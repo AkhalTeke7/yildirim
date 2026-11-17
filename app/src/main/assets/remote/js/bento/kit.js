@@ -905,9 +905,16 @@ export function radialClock(sessions = [], clock = clockNow()) {
   const [hours, minutes] = clock.split(':').map(Number);
   const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
   const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
-  // Draw the phone's actual local-time session segments, not decorative hours.
-  const colors = ['var(--accent)', 'var(--mint)', 'var(--rose)', 'var(--ink-soft)'];
+  // Stable city colors: the same palette is used by each city card and the
+  // trading-hours strip, so an arc can always be traced back to its session.
+  const sessionColors = {
+    syd: 'var(--navy)', tokyo: 'var(--plum)', tyo: 'var(--plum)',
+    ldn: 'var(--teal)', nyc: 'var(--rose)',
+  };
+  const colors = ['var(--navy)', 'var(--plum)', 'var(--teal)', 'var(--rose)'];
   const arcs = sessions.slice(0, 4).flatMap((session, index) => {
+    const color = sessionColors[String(session.id || '').toLowerCase()]
+      || colors[index % colors.length];
     const radius = 76 - index * 10;
     const segments = Array.isArray(session.segments) ? session.segments : [];
     return segments.map((segment) => {
@@ -915,7 +922,7 @@ export function radialClock(sessions = [], clock = clockNow()) {
       const to = Math.max(from, Math.min(1440, Number(segment.end) || 0));
       const circumference = 2 * Math.PI * radius;
       return svgEl('circle', {
-        cx: 100, cy: 100, r: radius, fill: 'none', stroke: colors[index],
+        cx: 100, cy: 100, r: radius, fill: 'none', stroke: color,
         'stroke-width': 7, 'stroke-linecap': 'round',
         'stroke-dasharray': `${(to - from) / 1440 * circumference} ${circumference}`,
         transform: `rotate(${from / 1440 * 360 - 90} 100 100)`, opacity: .95,
@@ -927,10 +934,11 @@ export function radialClock(sessions = [], clock = clockNow()) {
       svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
       ...[76, 66, 56, 46].map((radius) => svgEl('circle', { cx: 100, cy: 100, r: radius, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 7 })),
       ...arcs,
-      // Stop the hand inside the hour labels; paint the numerals last.
-      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 69, y2: 100 + Math.sin(angle) * 69,
+      // Keep the hand well inside the numeral ring; the tip cannot touch any
+      // of the four labels even when the current time is exactly on an hour.
+      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 52, y2: 100 + Math.sin(angle) * 52,
         stroke: 'var(--ink)', 'stroke-width': 1.4 }),
-      svgEl('circle', { cx: 100 + Math.cos(angle) * 69, cy: 100 + Math.sin(angle) * 69, r: 3, fill: 'var(--ink)' }),
+      svgEl('circle', { cx: 100 + Math.cos(angle) * 52, cy: 100 + Math.sin(angle) * 52, r: 3, fill: 'var(--ink)' }),
       svgEl('text', { x: 100, y: 16, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
       svgEl('text', { x: 188, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
       svgEl('text', { x: 100, y: 194, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),

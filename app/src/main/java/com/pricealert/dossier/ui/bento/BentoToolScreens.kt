@@ -1055,11 +1055,13 @@ fun BentoSessionsScreen() {
         BentoGrid {
             view.rows.forEachIndexed { idx, row ->
                 cell {
-                    val tone = when {
-                        row.openNow -> BentoTone.TEAL
-                        idx == 0 -> BentoTone.NAVY
-                        idx == 1 -> BentoTone.PLUM
-                        else -> BentoTone.SURFACE
+                    // Keep each city's identity color stable as its open state changes.
+                    val tone = when (row.id.lowercase()) {
+                        "syd" -> BentoTone.NAVY
+                        "tyo" -> BentoTone.PLUM
+                        "ldn" -> BentoTone.TEAL
+                        "nyc" -> BentoTone.ROSE
+                        else -> listOf(BentoTone.NAVY, BentoTone.PLUM, BentoTone.TEAL, BentoTone.ROSE)[idx % 4]
                     }
                     BentoTileCard(tone = tone, art = "bc", pad = BentoPad.LARGE) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

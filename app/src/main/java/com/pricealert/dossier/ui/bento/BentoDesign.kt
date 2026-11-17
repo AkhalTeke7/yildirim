@@ -13,7 +13,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -426,7 +425,10 @@ fun BentoTileCard(
             val leafDrawable = motifs.first().leafDrawable
             val journalPattern = motifs.first().motifName
             if (leafDrawable != null) {
-                BoxWithConstraints(Modifier.matchParentSize()) {
+                // Use a regular Box rather than BoxWithConstraints here. Bento
+                // tiles can sit inside IntrinsicSize rows; BoxWithConstraints is
+                // a SubcomposeLayout and cannot answer those intrinsic queries.
+                Box(Modifier.matchParentSize()) {
                     Image(
                         painter = painterResource(leafDrawable),
                         contentDescription = null,
@@ -434,7 +436,8 @@ fun BentoTileCard(
                         colorFilter = ColorFilter.tint(fg),
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .size(maxWidth * 0.78f, maxHeight * 0.92f)
+                            .fillMaxWidth(0.78f)
+                            .fillMaxHeight(0.92f)
                             .alpha(motifs.first().opacity),
                     )
                 }

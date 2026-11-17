@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.markets
 import com.pricealert.dossier.ui.theme.corner
 
 import com.pricealert.dossier.ui.components.BentoIcon
+import com.pricealert.dossier.ui.bento.BentoGlyph
 
 import android.app.Activity
 import android.app.Application
@@ -580,6 +581,7 @@ fun BentoChartWorkspace(
     modifier: Modifier = Modifier,
     onFullscreenChange: (Boolean) -> Unit = {},
     onIndicators: () -> Unit = {},
+    initialFullscreen: Boolean = false,
 ) {
     val markets by viewModel.state.collectAsStateCompat()
     val chart by viewModel.chartState.collectAsStateCompat()
@@ -652,6 +654,7 @@ fun BentoChartWorkspace(
                 onChooseLayout = { layout -> viewModel.setPaneLayout(layout); focusedPane = 0 },
                 pinnedTools = pinnedToolIds,
                 onTogglePin = viewModel::togglePinnedTool,
+                initialFullscreen = initialFullscreen,
                 onSelectMarket = { meta ->
                     selectedPair = meta.pair
                     if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
@@ -659,6 +662,20 @@ fun BentoChartWorkspace(
                 },
                 bentoFrame = true,
             )
+        } else {
+            Box(
+                Modifier.fillMaxWidth().height(420.dp).clip(Dossier.corner(28.dp))
+                    .background(Dossier.bento.surface).border(1.dp, Dossier.bento.hairline, Dossier.corner(28.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BentoGlyph("activity", size = 28.dp, tint = Dossier.bento.action)
+                    Text("Connecting to the market feed", color = Dossier.bento.ink,
+                        fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("The chart will appear as soon as an instrument is ready.", color = Dossier.bento.inkDim,
+                        fontFamily = Dossier.fonts.inter, fontSize = 12.sp)
+                }
+            }
         }
     }
 }
@@ -864,6 +881,8 @@ private fun MarketCard(
     onSelectMarket: (PairMeta) -> Unit = {},
     /** Bento renders the hero + Alert line / Backtest buttons right above; skip duplicating them. */
     bentoFrame: Boolean = false,
+    /** The Bento fullscreen route opens this same full-window chart immediately. */
+    initialFullscreen: Boolean = false,
 ) {
     // Single-chart views (the card and the full-screen dialog) read pane 0.
     // Split view hands the whole list to the grid, so every cell paints its own
@@ -911,7 +930,7 @@ private fun MarketCard(
     }
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
-    var fullscreen by remember(market.symbol) { mutableStateOf(false) }
+    var fullscreen by remember(market.symbol, initialFullscreen) { mutableStateOf(initialFullscreen) }
     fun setFullscreen(open: Boolean) {
         fullscreen = open
         onFullscreenChange(open)

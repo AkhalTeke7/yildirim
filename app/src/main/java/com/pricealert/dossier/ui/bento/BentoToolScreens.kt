@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
+import com.pricealert.dossier.ui.components.ColorPickerDialog
 import com.pricealert.dossier.data.EconEvent
 import com.pricealert.dossier.data.ai.Skill
 import com.pricealert.dossier.data.TRACKED_PAIRS
@@ -2078,6 +2079,9 @@ fun BentoChartStyleScreen(
     val presets = candleThemeOptions()
     var tab by remember { mutableStateOf(if (bentoRouteParts(route).contains("candles")) "candles" else "surface") }
     var workspaceSheet by remember { mutableStateOf(false) }
+    var editingCandleColor by remember { mutableStateOf<String?>(null) }
+    var initialCandleColor by remember { mutableStateOf(0L) }
+    var initialCandleAppearance by remember { mutableStateOf<CandleAppearance?>(null) }
     val previousClose = settings.candleAppearance.previousClose
     val b = Dossier.bento
     val candles = remember(chart.candles) {
@@ -2089,6 +2093,21 @@ fun BentoChartStyleScreen(
             BENTO_CANDLE_THEME.applyTo(settings.candleAppearance)
         } else {
             settings.candleAppearance
+        }
+    }
+    fun updateCandleColor(field: String, color: Long) {
+        viewModel.updateCandleAppearance { current ->
+            val previewBase = if (settings.candleBull == DEFAULT_CANDLE_BULL && settings.candleBear == DEFAULT_CANDLE_BEAR) {
+                current.copy(bodyUp = effectivePreviewAppearance.bodyUp, bodyDown = effectivePreviewAppearance.bodyDown)
+            } else current
+            when (field) {
+                "bodyUp" -> previewBase.copy(bodyUp = color)
+                "bodyDown" -> previewBase.copy(bodyDown = color)
+                "borderUp" -> previewBase.copy(borderUp = color)
+                "borderDown" -> previewBase.copy(borderDown = color)
+                "wickUp" -> previewBase.copy(wickUp = color)
+                else -> previewBase.copy(wickDown = color)
+            }
         }
     }
 
@@ -2219,7 +2238,7 @@ fun BentoChartStyleScreen(
                     .clip(RoundedCornerShape(999.dp))
                     .background(b.surface)
                     .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -2236,10 +2255,10 @@ fun BentoChartStyleScreen(
             }
             val appearance = effectivePreviewAppearance
             listOf(
-                Triple("Body", appearance.showBody, Color(appearance.bodyUp) to Color(appearance.bodyDown)),
-                Triple("Borders", appearance.showBorder, Color(appearance.borderUp) to Color(appearance.borderDown)),
-                Triple("Wick", appearance.showWick, Color(appearance.wickUp) to Color(appearance.wickDown)),
-            ).forEach { (partName, enabled, pairCols) ->
+                Triple("Body", appearance.showBody, "bodyUp" to "bodyDown"),
+                Triple("Borders", appearance.showBorder, "borderUp" to "borderDown"),
+                Triple("Wick", appearance.showWick, "wickUp" to "wickDown"),
+            ).forEach { (partName, enabled, fields) ->
                 val onToggle: (Boolean) -> Unit = { value ->
                     viewModel.updateCandleAppearance { current ->
                         when (partName) {
@@ -2256,7 +2275,7 @@ fun BentoChartStyleScreen(
                         .background(b.surface)
                         .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
                         .clickable { onToggle(!enabled) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -2279,8 +2298,25 @@ fun BentoChartStyleScreen(
                         color = b.ink,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(pairCols.first).border(1.dp, b.hairline, RoundedCornerShape(8.dp)))
-                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(pairCols.second).border(1.dp, b.hairline, RoundedCornerShape(8.dp)))
+                        listOf(fields.first, fields.second).forEach { field ->
+                            val swatchColor = when (field) {
+                                "bodyUp" -> appearance.bodyUp
+                                "bodyDown" -> appearance.bodyDown
+                                "borderUp" -> appearance.borderUp
+                                "borderDown" -> appearance.borderDown
+                                "wickUp" -> appearance.wickUp
+                                else -> appearance.wickDown
+                            }
+                            Box(
+                                Modifier.size(24.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(Color(swatchColor)).border(1.dp, b.hairline, RoundedCornerShape(8.dp))
+                                    .clickable(onClickLabel = "Choose $field colour") {
+                                        initialCandleColor = swatchColor
+                                        initialCandleAppearance = settings.candleAppearance
+                                        editingCandleColor = field
+                                    },
+                            )
+                        }
                     }
                 }
             }
@@ -2297,9 +2333,20 @@ fun BentoChartStyleScreen(
                             onClick = { viewModel.updateCandleAppearance { current -> preset.applyTo(current) } },
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                                    Box(Modifier.width(7.dp).height(20.dp).clip(RoundedCornerShape(3.dp)).background(Color(preset.bull)))
-                                    Box(Modifier.width(7.dp).height(14.dp).clip(RoundedCornerShape(3.dp)).background(Color(preset.bear)))
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+                                    listOf(
+                                        Triple(preset.bull, preset.borderUp, preset.wickUp),
+                                        Triple(preset.bear, preset.borderDown, preset.wickDown),
+                                    ).forEachIndexed { index, (body, edge, wick) ->
+                                        Box(Modifier.width(9.dp).height(if (index == 0) 26.dp else 20.dp), contentAlignment = Alignment.Center) {
+                                            Box(Modifier.width(1.dp).height(if (index == 0) 26.dp else 20.dp).background(Color(wick)))
+                                            Box(
+                                                Modifier.width(7.dp).height(if (index == 0) 18.dp else 13.dp)
+                                                    .clip(RoundedCornerShape(2.dp)).background(Color(body))
+                                                    .border(1.dp, Color(edge), RoundedCornerShape(2.dp)),
+                                            )
+                                        }
+                                    }
                                 }
                                 Text(
                                     preset.label,
@@ -2322,6 +2369,22 @@ fun BentoChartStyleScreen(
             }
         }
         BentoPillButton("Pinned tools & hidden pairs", { workspaceSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sliders")
+    }
+
+    editingCandleColor?.let { field ->
+        ColorPickerDialog(
+            value = initialCandleColor,
+            title = "${field.removeSuffix("Up").removeSuffix("Down").replaceFirstChar { it.uppercase() }} ${if (field.endsWith("Up")) "bullish" else "bearish"} colour",
+            onDismiss = {
+                initialCandleAppearance?.let { original -> viewModel.updateCandleAppearance { original } }
+                editingCandleColor = null
+            },
+            onLivePreview = { updateCandleColor(field, it) },
+            onPick = {
+                updateCandleColor(field, it)
+                editingCandleColor = null
+            },
+        )
     }
 
     if (workspaceSheet) {

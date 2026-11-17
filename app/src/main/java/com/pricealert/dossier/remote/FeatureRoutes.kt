@@ -667,6 +667,10 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 .put("label", theme.label)
                                 .put("bull", color(theme.bull))
                                 .put("bear", color(theme.bear))
+                                .put("borderUp", color(theme.borderUp))
+                                .put("borderDown", color(theme.borderDown))
+                                .put("wickUp", color(theme.wickUp))
+                                .put("wickDown", color(theme.wickDown))
                                 .put("appearance", candleAppearanceJson(theme.applyTo(settings.candleAppearance)))
                                 .put("active", theme.matches(settings.candleAppearance))
                         },

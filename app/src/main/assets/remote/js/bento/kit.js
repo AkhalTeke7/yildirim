@@ -203,6 +203,162 @@ export function art(variant = 'ab') {
   return el('div', { class: 'b-tile__art', 'data-art-pattern': pattern, 'aria-hidden': 'true' }, ...shapes);
 }
 
+/*
+ * Large, wide cards often have a generous quiet area but the botanical source
+ * drawings are narrow portrait sprigs. Measure the actual text/controls after
+ * layout, find the largest clear rectangle, then compose a small cluster of
+ * leaves inside that rectangle. Small cards and busy cards keep their original
+ * single ornament unchanged.
+ */
+function largestQuietArea(tileNode) {
+  const box = tileNode.getBoundingClientRect();
+  if (box.width < 320 || box.height < 170) return null;
+  const inset = 14;
+  const left = box.left + inset, top = box.top + inset;
+  const width = box.width - inset * 2, height = box.height - inset * 2;
+  if (width < 140 || height < 110) return null;
+  const obstacles = [];
+  const walker = document.createTreeWalker(tileNode, globalThis.NodeFilter?.SHOW_TEXT ?? 4);
+  let textNode;
+  while ((textNode = walker.nextNode())) {
+    if (!textNode.nodeValue?.trim()) continue;
+    const parent = textNode.parentElement;
+    if (!parent || parent.closest('.b-tile__art, .b-motif, [aria-hidden="true"], [hidden]')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    for (const rect of range.getClientRects()) {
+      if (rect.width > 0 && rect.height > 0) obstacles.push({
+        left: rect.left - 18, right: rect.right + 18,
+        top: rect.top - 14, bottom: rect.bottom + 14,
+      });
+    }
+  }
+  tileNode.querySelectorAll('button, input, select, textarea, img, canvas, svg, .b-chip, .b-icon-badge').forEach((item) => {
+    if (item.closest('.b-tile__art, .b-motif, [aria-hidden="true"]')) return;
+    const rect = item.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) obstacles.push({
+      left: rect.left - 16, right: rect.right + 16,
+      top: rect.top - 14, bottom: rect.bottom + 14,
+    });
+  });
+
+  const columns = 24, rows = 12;
+  const cellW = width / columns, cellH = height / rows;
+  const blocked = Array.from({ length: rows }, () => Array(columns).fill(false));
+  obstacles.forEach((obstacle) => {
+    const x0 = Math.max(0, Math.floor((obstacle.left - left) / cellW));
+    const x1 = Math.min(columns - 1, Math.floor((obstacle.right - left) / cellW));
+    const y0 = Math.max(0, Math.floor((obstacle.top - top) / cellH));
+    const y1 = Math.min(rows - 1, Math.floor((obstacle.bottom - top) / cellH));
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) blocked[y][x] = true;
+  });
+
+  let best = null;
+  for (let y0 = 0; y0 < rows; y0 += 1) {
+    const free = Array(columns).fill(true);
+    for (let y1 = y0; y1 < rows; y1 += 1) {
+      for (let x = 0; x < columns; x += 1) free[x] = free[x] && !blocked[y1][x];
+      for (let x0 = 0; x0 < columns;) {
+        if (!free[x0]) { x0 += 1; continue; }
+        let x1 = x0;
+        while (x1 + 1 < columns && free[x1 + 1]) x1 += 1;
+        const candidate = { x: left + x0 * cellW, y: top + y0 * cellH,
+          width: (x1 - x0 + 1) * cellW, height: (y1 - y0 + 1) * cellH };
+        candidate.area = candidate.width * candidate.height;
+        if (!best || candidate.area > best.area) best = candidate;
+        x0 = x1 + 1;
+      }
+    }
+  }
+  return best && best.width >= 120 && best.height >= 90
+    && best.area >= width * height * 0.13 ? best : null;
+}
+
+function fitLeafCluster(tileNode, ornament) {
+  const firstLeaf = ornament.querySelector('svg');
+  const match = ornament.dataset.motif?.match(/^leaf-(\d{2})$/);
+  if (!firstLeaf || !match) return;
+  if (!ornament.dataset.baseStyle) ornament.dataset.baseStyle = ornament.getAttribute('style') || '';
+  if (!firstLeaf.dataset.baseStyle) firstLeaf.dataset.baseStyle = firstLeaf.getAttribute('style') || '';
+  ornament.querySelectorAll('.b-motif__cluster-leaf').forEach((leaf) => leaf.remove());
+
+  const area = largestQuietArea(tileNode);
+  if (!area) {
+    ornament.setAttribute('style', ornament.dataset.baseStyle);
+    firstLeaf.setAttribute('style', firstLeaf.dataset.baseStyle);
+    ornament.classList.remove('b-motif--cluster');
+    return;
+  }
+
+  const tileRect = tileNode.getBoundingClientRect();
+  const x = area.x - tileRect.left, y = area.y - tileRect.top;
+  const landscape = area.width / area.height > 1.2;
+  const count = landscape ? Math.min(4, Math.max(2, Math.floor(area.width / (area.height * 0.58)))) : 2;
+  const leafHeight = area.height * (landscape ? 0.82 : 0.64);
+  const leafWidth = leafHeight * 0.75;
+  const startIndex = Number(match[1]) - 1;
+  const angles = [-20, 16, -9, 23];
+  ornament.classList.add('b-motif--cluster');
+  Object.assign(ornament.style, {
+    inset: '0', left: '0', top: '0', right: '0', bottom: '0',
+    width: `${tileRect.width}px`, height: `${tileRect.height}px`, opacity: '1',
+  });
+
+  for (let index = 0; index < count; index += 1) {
+    const leaf = index === 0 ? firstLeaf : svgEl('svg', {
+      class: 'b-motif__cluster-leaf', viewBox: '0 0 120 160',
+      preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true',
+    });
+    if (index > 0) {
+      leaf.innerHTML = LEAF_MOTIF_MARKUP[(startIndex + index * 7) % LEAF_MOTIF_MARKUP.length];
+      ornament.appendChild(leaf);
+    }
+    let leafX, leafY, height = leafHeight;
+    if (landscape) {
+      const step = count === 1 ? 0 : (area.width - leafWidth) / (count - 1);
+      leafX = x + index * step + (leafWidth - leafWidth) / 2;
+      leafY = y + (area.height - height) / 2;
+    } else {
+      height = Math.min(leafHeight, area.width * 0.92 / 0.75);
+      leafX = x + (area.width - height * 0.75) / 2 + (index ? area.width * 0.13 : -area.width * 0.13);
+      leafY = y + (area.height - height) * (index ? 0.72 : 0.18);
+    }
+    Object.assign(leaf.style, {
+      position: 'absolute', left: `${leafX}px`, top: `${leafY}px`,
+      width: `${height * 0.75}px`, height: `${height}px`,
+      opacity: index === 0 ? '0.18' : '0.14',
+      transform: `rotate(${angles[index]}deg)`, transformOrigin: '50% 50%',
+    });
+  }
+}
+
+let tileArtworkFrame = 0;
+const pendingArtworkTiles = new Set();
+const requestArtworkFrame = (callback) => globalThis.requestAnimationFrame
+  ? globalThis.requestAnimationFrame(callback) : setTimeout(callback, 16);
+function queueTileArtwork(tileNode) {
+  pendingArtworkTiles.add(tileNode);
+  if (tileArtworkFrame) return;
+  tileArtworkFrame = requestArtworkFrame(() => {
+    tileArtworkFrame = 0;
+    const batch = [...pendingArtworkTiles];
+    pendingArtworkTiles.clear();
+    batch.forEach((tile) => {
+      if (tile.isConnected) tile.querySelectorAll('.b-motif[data-motif^="leaf-"]').forEach((ornament) => fitLeafCluster(tile, ornament));
+    });
+  });
+}
+
+function scheduleTileArtwork(tileNode) {
+  queueTileArtwork(tileNode);
+  if (!globalThis.__bentoTileArtworkResizeBound && typeof window !== 'undefined') {
+    globalThis.__bentoTileArtworkResizeBound = true;
+    window.addEventListener('resize', () => {
+      document.querySelectorAll('.b-tile[data-art-space-aware]').forEach(queueTileArtwork);
+    }, { passive: true });
+  }
+}
+
 /**
  * A tile. `tone` picks one of the kit's voices; `art` adds decorative
  * silhouettes; everything else is content. Buttons get `click` and stay real buttons.
@@ -223,9 +379,13 @@ export function tile(opts = {}, ...children) {
   }
   if (opts.style) props.style = opts.style;
   if (opts.attrs) Object.assign(props, opts.attrs);
-  return el(opts.click ? 'button' : 'div', props,
-    opts.art ? art(opts.art) : null,
-    ...children);
+  const artwork = opts.art ? art(opts.art) : null;
+  const node = el(opts.click ? 'button' : 'div', props, artwork, ...children);
+  if (artwork && (opts.wide || opts.hero || opts.tall)) {
+    node.dataset.artSpaceAware = 'true';
+    scheduleTileArtwork(node);
+  }
+  return node;
 }
 
 /** The workhorse card: a whisper label, one big number, one quiet note. */

@@ -168,7 +168,6 @@ private fun journalReadableAccent(accent: Color, ground: Color): Color {
     return readable
 }
 
-@Composable
 private data class JournalLeafPlacement(
     val alignment: Alignment,
     val widthFactor: Float,

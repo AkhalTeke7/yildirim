@@ -954,8 +954,13 @@ p { margin: 0; }
   transition: border-color .15s, box-shadow .15s;
 }
 .b-numtile:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--bento-field-ring); }
+/* The new/edit trade sheet uses one optical badge size throughout: match the
+   pair/date/select fields to the 32px level badge (Entry/Stop/Target/Exit). */
+.b-journal-editor .b-field__badge { width: 32px; height: 32px; }
+.b-journal-editor .b-field--pick .b-field__chev { width: 30px; height: 30px; }
 .b-numtile__top { display: flex; align-items: center; gap: 9px; }
-.b-numtile__badge { width: 34px; height: 34px; }
+.b-numtile__badge { width: 32px; height: 32px; display: grid; place-items: center; flex: none; }
+.b-numtile__badge > svg { width: 100%; height: 100%; }
 .b-numtile__label {
   font-family: 'JetBrains Mono', monospace;
   font-size: 9.5px;

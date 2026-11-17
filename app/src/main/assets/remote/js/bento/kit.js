@@ -11,6 +11,7 @@
 import { flower, icon } from './icons.js';
 import { appendBadgeShape } from './icon-badge.js';
 import { appIcon } from './app-icon.js';
+import { LEAF_MOTIF_MARKUP } from './leaf-motifs.js';
 
 export { flower, icon, appIcon };
 
@@ -674,7 +675,7 @@ export function streak(list) {
  * A card/tile's own background language. These are decorative marks drawn from
  * the tile's ink — never illustrative candles standing in for a saved chart.
  */
-export function motif(name = 'rings') {
+export function motif(name = 'random', options = {}) {
   const ink = 'currentColor';
   const circles = (radii, cx, cy, opacity = '.18') => radii.map((r) => svgEl('circle', {
     cx, cy, r, fill: 'none', stroke: ink, 'stroke-width': 1.5, 'stroke-opacity': opacity,
@@ -715,9 +716,48 @@ export function motif(name = 'rings') {
     })),
     plain: [svgEl('rect', { x: 44, y: 184, width: 42, height: 5, rx: 3, fill: ink, 'fill-opacity': '.2' })],
   };
-  return el('div', { class: `b-motif b-motif--${name}`, 'aria-hidden': 'true' },
-    svgEl('svg', { viewBox: '0 0 400 240', preserveAspectRatio: 'xMidYMid slice' },
-      ...(shapes[name] || shapes.plain)));
+
+  // Stable per card when a seed is supplied; otherwise each ornament gets a
+  // fresh arrangement. All 24 hand-drawn botanical/weather marks join the
+  // original Bento patterns in the same equally weighted random pool.
+  let state = options.seed === undefined ? Math.floor(Math.random() * 0xffffffff)
+    : Array.from(String(options.seed)).reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  const random = () => {
+    state = (state + 0x6D2B79F5) | 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  const names = [...Object.keys(shapes), ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`)];
+  const selected = name === 'random' ? names[Math.floor(random() * names.length)] : name;
+  const isLeaf = /^leaf-(?:0[1-9]|1\d|2[0-4])$/.test(selected);
+  const leafIndex = isLeaf ? Number(selected.slice(5)) - 1 : -1;
+  const [corner, rotation, mirror, scale] = [Math.floor(random() * 4), Math.round((random() * 28 - 14) * 10) / 10,
+    random() > .52, .88 + random() * .3];
+  const width = Math.round(62 + random() * 26);
+  const height = Math.round(76 + random() * 28);
+  const anchors = [
+    { top: '-8%', right: '-7%', bottom: null, left: null },
+    { top: '-8%', right: null, bottom: null, left: '-7%' },
+    { top: null, right: '-7%', bottom: '-12%', left: null },
+    { top: null, right: null, bottom: '-12%', left: '-7%' },
+  ];
+  const ornament = el('div', {
+    class: `b-motif b-motif--${selected}`,
+    dataset: { motif: selected },
+    'aria-hidden': 'true',
+    style: { ...anchors[corner], width: `${width}%`, height: `${height}%`, opacity: isLeaf ? '.18' : '.2' },
+  });
+  const svg = svgEl('svg', {
+    viewBox: isLeaf ? '0 0 120 160' : '0 0 400 240',
+    preserveAspectRatio: isLeaf ? 'xMidYMid meet' : 'xMidYMid slice',
+    style: { transform: `rotate(${rotation}deg) scale(${scale})${mirror ? ' scaleX(-1)' : ''}`, transformOrigin: '50% 50%' },
+  });
+  if (isLeaf) svg.innerHTML = LEAF_MOTIF_MARKUP[leafIndex];
+  else (shapes[selected] || shapes.plain).forEach((shape) => svg.appendChild(shape));
+  ornament.appendChild(svg);
+  return ornament;
 }
 
 /**

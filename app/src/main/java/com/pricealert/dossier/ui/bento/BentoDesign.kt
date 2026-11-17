@@ -980,6 +980,8 @@ fun BentoInput(
     error: Boolean = false,
     enabled: Boolean = true,
     compact: Boolean = false,
+    /** Optical badge size can be matched to number tiles inside compact forms. */
+    iconSize: Dp? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val b = Dossier.bento
@@ -1004,7 +1006,7 @@ fun BentoInput(
     ) {
         BentoGlyph(
             icon.ifBlank { bentoFieldIcon(label, placeholder) },
-            size = if (compact) 24.dp else 42.dp,
+            size = iconSize ?: if (compact) 24.dp else 42.dp,
             flower = when {
                 !enabled -> b.iconOff
                 focused -> b.accent
@@ -1082,6 +1084,8 @@ fun BentoSelectField(
     modifier: Modifier = Modifier,
     icon: String = "",
     enabled: Boolean = true,
+    iconSize: Dp = 42.dp,
+    chevronSize: Dp = 28.dp,
 ) {
     val b = Dossier.bento
     var open by remember { mutableStateOf(false) }
@@ -1101,7 +1105,7 @@ fun BentoSelectField(
         ) {
             BentoGlyph(
                 icon.ifBlank { bentoFieldIcon(label) },
-                size = 42.dp,
+                size = iconSize,
                 flower = when {
                     !enabled -> b.iconOff
                     focused -> b.accent
@@ -1136,7 +1140,7 @@ fun BentoSelectField(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            BentoGlyph("chevd", size = 28.dp, quiet = true)
+            BentoGlyph("chevd", size = chevronSize, quiet = true)
         }
         DropdownMenu(
             expanded = open,
@@ -1331,6 +1335,8 @@ internal fun BentoNumberTile(
     modifier: Modifier = Modifier,
     icon: String = "",
     tint: BentoTint = BentoTint.SKY,
+    iconSize: Dp = 26.dp,
+    placeholder: String = "",
     onStep: (Double) -> Unit = {},
     step: Double = 0.5,
     keyboardType: KeyboardType = KeyboardType.Decimal,
@@ -1348,7 +1354,7 @@ internal fun BentoNumberTile(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            BentoGlyph(icon.ifBlank { bentoFieldIcon(label) }, size = 26.dp, quiet = true)
+            BentoGlyph(icon.ifBlank { bentoFieldIcon(label) }, size = iconSize, quiet = true)
             Text(
                 label.uppercase(),
                 fontFamily = Dossier.fonts.jetbrainsMono,
@@ -1359,22 +1365,31 @@ internal fun BentoNumberTile(
                 maxLines = 1,
             )
         }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            interactionSource = interaction,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            textStyle = TextStyle(
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 26.sp,
-                letterSpacing = (-1).sp,
-                color = b.ink,
-            ),
-            cursorBrush = SolidColor(b.accent),
-        )
+        Box(Modifier.fillMaxWidth()) {
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                Text(
+                    placeholder, fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.Medium, fontSize = 22.sp,
+                    letterSpacing = (-0.8).sp, color = b.inkDim, maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                interactionSource = interaction,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                textStyle = TextStyle(
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 26.sp,
+                    letterSpacing = (-1).sp,
+                    color = b.ink,
+                ),
+                cursorBrush = SolidColor(b.accent),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             BentoStepButton("−") { onStep(-step) }
             BentoStepButton("+") { onStep(step) }

@@ -1572,14 +1572,17 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-alert-document .b-empty__title { font-size: 22px; line-height: 1.04; letter-spacing: -.06em; }
 .b-alert-document .b-empty .b-hint { max-width: 580px; font-size: 14px; line-height: 21px; }
 .b-alert-empty__action { min-height: 52px; padding: 15px 22px; }
-.b-alert-form .b-alert-instrument { display: flex; align-items: center; gap: 16px; }
-.b-alert-instrument > .b-flower { flex: 0 0 48px; }
+.b-alert-form .b-alert-instrument { display: flex; align-items: center; gap: 12px; }
+.b-alert-instrument > .b-flower { flex: 0 0 42px; width: 42px; height: 42px; }
+.b-alert-form .b-field__badge { width: 42px; height: 42px; }
+.b-alert-form .b-alert-confirmation .b-field__badge { width: 38px; height: 38px; }
 .b-alert-instrument .b-label { color: inherit; opacity: .65; }
 .b-alert-instrument .b-select { font: 700 24px 'Space Grotesk', sans-serif; background-color: transparent; color: inherit; border: 0; border-radius: 0; padding-inline-start: 0; }
 .b-alert-instrument option { color: var(--ink); background: var(--surface); }
 .b-alert-form .b-alert-target { font: 700 clamp(26px, 3vw, 42px) 'Space Grotesk', sans-serif; letter-spacing: -.05em; background: transparent; border: 0; padding: 4px 0; min-width: 0; width: 100%; }
 .b-alert-level > .b-row { gap: 8px; align-items: center; }
 .b-alert-level > .b-row > .b-row { flex-shrink: 0; }
+.b-alert-level > .b-row > .b-row .b-circle > svg { width: 22px; height: 22px; }
 .b-alert-level > .b-mono { margin-top: 12px; color: var(--ink-dim); font-size: 11px; }
 .b-alert-form .b-alert-note-field { background: transparent; border: 1px solid var(--hairline); }
 .b-alert-form .b-textarea { min-height: 70px; padding: 10px 0 0; border: 0; background: transparent; }

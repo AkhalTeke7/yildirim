@@ -595,32 +595,32 @@ private fun BentoAlertEditSheet(
                     }
                     BentoInput(config.rsiLength.toString(),
                         { value -> value.toIntOrNull()?.let { config = config.copy(rsiLength = it.coerceIn(2, 200)) } },
-                        "RSI period", placeholder = "14")
+                        "RSI period", placeholder = "14", iconSize = 34.dp)
                     BentoInput(config.rsiBullLevel.toString(),
                         { value -> value.toDoubleOrNull()?.let { config = config.copy(rsiBullLevel = it.coerceIn(0.0, 100.0)) } },
-                        "RSI buy at", placeholder = "50")
+                        "RSI buy at", placeholder = "50", iconSize = 34.dp)
                     BentoInput(config.rsiBearLevel.toString(),
                         { value -> value.toDoubleOrNull()?.let { config = config.copy(rsiBearLevel = it.coerceIn(0.0, 100.0)) } },
-                        "RSI sell at", placeholder = "50")
+                        "RSI sell at", placeholder = "50", iconSize = 34.dp)
                 }
                 BentoInput(config.zoneRadius.toString(),
                     { value -> value.toDoubleOrNull()?.let { config = config.copy(zoneRadius = it.coerceAtLeast(0.0)) } },
-                    "Zone radius", placeholder = "0")
+                    "Zone radius", placeholder = "0", iconSize = 34.dp)
                 BentoInput(config.pivotLength.toString(),
                     { value -> value.toIntOrNull()?.let { config = config.copy(pivotLength = it.coerceIn(1, 50)) } },
-                    "Pivot length", placeholder = "5")
+                    "Pivot length", placeholder = "5", iconSize = 34.dp)
                 BentoInput(config.minPivotAtr.toString(),
                     { value -> value.toDoubleOrNull()?.let { config = config.copy(minPivotAtr = it.coerceAtLeast(0.0)) } },
-                    "Min pivot separation · ATR", placeholder = "0.75")
+                    "Min pivot separation · ATR", placeholder = "0.75", iconSize = 34.dp)
                 BentoInput(config.minPivotBars.toString(),
                     { value -> value.toIntOrNull()?.let { config = config.copy(minPivotBars = it.coerceAtLeast(1)) } },
-                    "Min pivot separation · bars", placeholder = "5")
+                    "Min pivot separation · bars", placeholder = "5", iconSize = 34.dp)
                 BentoInput(config.minBreakAtr.toString(),
                     { value -> value.toDoubleOrNull()?.let { config = config.copy(minBreakAtr = it.coerceAtLeast(0.0)) } },
-                    "Min break distance · ATR", placeholder = "0.1")
+                    "Min break distance · ATR", placeholder = "0.1", iconSize = 34.dp)
                 BentoInput(config.displacementLookback.toString(),
                     { value -> value.toIntOrNull()?.let { config = config.copy(displacementLookback = it.coerceAtLeast(1)) } },
-                    "FVG displacement lookback", placeholder = "10")
+                    "FVG displacement lookback", placeholder = "10", iconSize = 34.dp)
             }
             if (config.enableFvg) {
                 BentoConfirmTimeframes("FVG timeframe", config.fvgTimeframe) {

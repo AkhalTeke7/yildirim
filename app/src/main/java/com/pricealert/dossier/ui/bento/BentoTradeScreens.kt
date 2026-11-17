@@ -484,7 +484,7 @@ fun BentoAlertsScreen(
                     onClick = { pairPickerOpen = true },
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent, shape = BentoBadgeShape.SQUIRCLE)
+                        BentoFlowerMark(size = 42.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent, shape = BentoBadgeShape.SQUIRCLE)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             BentoLabel("Instrument")
@@ -550,7 +550,7 @@ fun BentoAlertsScreen(
                     }
                 }
             }
-            BentoInput(note, { note = it.take(500) }, "Note", placeholder = "Why this level?")
+            BentoInput(note, { note = it.take(500) }, "Note", placeholder = "Why this level?", iconSize = 34.dp)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BentoEyebrow("Deliver via")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

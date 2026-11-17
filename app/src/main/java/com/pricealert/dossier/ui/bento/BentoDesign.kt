@@ -935,6 +935,16 @@ internal fun bentoFieldIcon(label: String, placeholder: String = ""): String {
     val haystack = "$label $placeholder"
     fun has(vararg needles: String) = needles.any { haystack.contains(it, ignoreCase = true) }
     return when {
+        // Alert-confirmation controls use distinct marks for the measured thing.
+        has("zone radius") -> "circle"
+        has("pivot length") -> "candles"
+        has("min pivot separation") && has("atr") -> "trend"
+        has("min pivot separation") && has("bars") -> "levels"
+        has("min break distance") -> "arrowUpRight"
+        has("fvg lookback", "displacement lookback") -> "clock"
+        has("rsi period") -> "activity"
+        has("rsi buy", "buy at") -> "trendUp"
+        has("rsi sell", "sell at") -> "trendDown"
         // Order matters: a pairing code is not an instrument, and an endpoint is
         // not a market. The narrow meanings come first.
         has("pairing", "token", "secret", "passcode") -> "ring"

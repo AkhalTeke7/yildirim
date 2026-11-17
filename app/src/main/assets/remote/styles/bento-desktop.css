@@ -1022,3 +1022,23 @@ body { background: var(--page); }
     max-height: 25dvh; overflow-y: auto; flex-shrink: 1;
   }
 }
+
+/* AI console: the selected skill stays in the left rail; use the full stage
+   for the skill-specific welcome prompts and keep composition to one row. */
+.b-workspace--ai.b-chat-workspace .b-ai-conversation-head,
+.b-workspace--ai.b-chat-workspace .b-ai-conversation > .b-label { display: none; }
+.b-workspace--ai.b-chat-workspace .b-chat-thread { display: flex; flex-direction: column; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px;
+  padding: 10px 14px; border-radius: 22px;
+}
+.b-workspace--ai.b-chat-workspace .b-ai-composer__meta { grid-column: 1 / -1; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer > .b-field { grid-column: 1; min-width: 0; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn { grid-column: 2; grid-row: 2; min-width: 88px; min-height: 44px; align-self: end; }
+.b-workspace--ai.b-chat-workspace .b-ai-composer .b-textarea { min-height: 44px !important; }
+@media (max-width: 800px) {
+  .b-workspace--ai.b-chat-workspace .b-ai-composer { grid-template-columns: minmax(0, 1fr) auto; }
+  .b-workspace--ai.b-chat-workspace .b-ai-composer__meta { grid-column: 1 / -1; }
+  .b-workspace--ai.b-chat-workspace .b-ai-composer > .b-field { grid-column: 1; }
+  .b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn { grid-column: 2; grid-row: 2; }
+}

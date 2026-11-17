@@ -19,11 +19,53 @@ import {
   svgEl, textarea, tile, titleRow, flower,
 } from '../kit.js';
 
-const STARTERS = [
-  'Gold / USD — read the current structure',
-  'Where is momentum shifting on NASDAQ / US?',
-  'Map the key levels on BTC / USD for the week',
-];
+const SKILL_PROMPTS = {
+  'daily-brief': [
+    ['Build today’s cross-market brief', 'Three drivers, upcoming catalysts, and an impact table for Gold, indices, FX and BTC.'],
+    ['Which catalysts matter most today?', 'Rank today’s market-moving events and explain what would change the current bias.'],
+    ['Compare risk across the major markets', 'Compare Gold, NASDAQ, S&P 500, EUR/USD, GBP/USD and BTC/USD in a concise daily brief.'],
+  ],
+  'global-macro': [
+    ['Which macro forces are moving markets?', 'Connect the latest growth, inflation, central-bank and geopolitical signals to risk appetite.'],
+    ['Map the dollar, yields and risk appetite', 'Explain the cross-asset relationships and identify the key turning points to watch.'],
+    ['Where are regional narratives diverging?', 'Compare the US, Europe and Asia macro outlooks and their likely market impact.'],
+  ],
+  'market-analyst': [
+    ['Read the current structure on Gold / USD', 'Give the bias, important levels and invalidation for Gold / USD.'],
+    ['Where is momentum shifting on NASDAQ / USD?', 'Assess momentum, divergence and session flow, then name the levels that matter.'],
+    ['Map key levels on BTC / USD for the week', 'Build a weekly roadmap with support, resistance and a clear invalidation point.'],
+  ],
+  'alert-architect': [
+    ['Draft a precise alert plan for Gold / USD', 'Suggest a level, direction and confirmation rule; explain what invalidates the alert.'],
+    ['Which level invalidates this BTC setup?', 'Review the setup and propose a useful invalidation alert without placing a trade.'],
+    ['Build a confirmation checklist for EUR / USD', 'Recommend clear trigger conditions and a practical alert note for the pair.'],
+  ],
+  'journal-coach': [
+    ['Review my latest trade for process', 'Separate decision quality from outcome and give me one specific improvement.'],
+    ['Which habit is costing me the most?', 'Look for recurring execution mistakes and suggest a measurable practice.'],
+    ['Turn a losing trade into a practice plan', 'Help me identify the lesson, the rule to keep, and one action for my next session.'],
+  ],
+  'macro-news': [
+    ['What high-impact events are ahead?', 'Summarize the next important releases and the markets most exposed to them.'],
+    ['Explain the reaction to the latest release', 'Compare actual with expectations and describe what the market repriced.'],
+    ['Which headlines could change the bias?', 'Rank the macro headlines that could alter the current market narrative.'],
+  ],
+  'order-blocks': [
+    ['Find fresh order blocks on BTC / USD 15m', 'Use recent candles to identify valid, unmitigated zones and their invalidation.'],
+    ['Which zones are still valid and unmitigated?', 'Check the latest structure and distinguish actionable zones from those already traded through.'],
+    ['Compare Tier A and Tier B setups', 'Explain the quality, risk and confirmation needed for the strongest order-block setups.'],
+  ],
+};
+function promptsForSkill(skill) {
+  if (SKILL_PROMPTS[skill?.id]) return SKILL_PROMPTS[skill.id];
+  const name = skill?.name || 'This skill';
+  const focus = skill?.tagline || name;
+  return [
+    [`How can ${name} help with this market?`, `Apply ${name} to the current market and explain the most useful next step.`],
+    [`Apply ${name} to Gold / USD`, `Use the ${focus} approach to assess Gold / USD, including risks and invalidation.`],
+    [`Build a ${focus} checklist`, `Give me a concise, practical checklist using the instructions for ${name}.`],
+  ];
+}
 
 // The seven core skills keep recognisable motifs and colours. Custom skills
 // receive a stable motif rather than all falling back to the same decoration.
@@ -148,7 +190,6 @@ export default async function aiView(ctx) {
 
   function composerRoot() {
     const text = textarea({ value: draft, label: 'Message', placeholder: 'Ask the model…' });
-    text.style.minHeight = '84px';
     text.addEventListener('input', () => { draft = text.value; });
     text.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -158,12 +199,12 @@ export default async function aiView(ctx) {
     });
     const sendButton = btn('Send', { icon: 'send', disabled: sending || !active, onClick: () => send(text) });
     composer = { input: text, sendButton };
-    const starters = messages.length ? [] : STARTERS.map((prompt) => tile({ wide: true, pad: 'sm', click: () => {
-      draft = prompt;
-      text.value = prompt;
-      text.focus();
-    } }, hint(prompt)));
-    return el('div', { class: 'b-stack b-ai-composer' }, ...starters, text, sendButton);
+    const skill = skills.find((entry) => entry.id === active);
+    return el('div', { class: 'b-stack b-ai-composer' },
+      el('div', { class: 'b-ai-composer__meta' },
+        chip(skill?.name || 'Choose a skill', { sm: true, active: Boolean(skill) }),
+        hint(skill?.tagline || 'Select a skill to attach it to your conversation.')),
+      text, sendButton);
   }
 
   function paint() {
@@ -183,13 +224,8 @@ export default async function aiView(ctx) {
           btn('Export', { sm: true, variant: 'quiet', onClick: exportHistory }),
           btn('Wipe', { sm: true, variant: 'quiet', onClick: wipeHistory })))),
       region('skills', tile({ wide: true, pad: 'lg' }, label('Skills'), ...skillCards)),
-      region('conversation', tile({ wide: true, pad: 'lg' },
-        el('div', { class: 'b-desktop-only b-ai-conversation-head' },
-          flower({ glyphIcon: SKILL_GLYPHS[active] || 'sparkles', color: 'var(--on-violet)', glyphColor: 'var(--violet)', size: 40, glyphScale: 1.8 }),
-          el('div', { class: 'b-ai-conversation-head__identity' }, label('Skill'), el('strong', { text: skill?.name || 'Conversation' })),
-          chip(provider?.name || activeProvider, { sm: true, onClick: providerSheet }),
-          btn('New chat', { sm: true, onClick: newChat })),
-        label('Conversation'), threadRoot, proposalRoot, composerRoot())));
+      region('conversation', tile({ wide: true, pad: 'lg', class: 'b-ai-conversation' },
+        threadRoot, proposalRoot, composerRoot())));
     paintThread();
   }
 
@@ -226,9 +262,24 @@ export default async function aiView(ctx) {
       message.role === 'user' ? el('p', { class: 'b-dossier-prose', text: message.content || '' }) : reportContent(message.content)));
     if (streaming) nodes.push(el('article', { class: 'b-ai-message b-ai-message--streaming', role: 'status' },
       label('Streaming · phone response'), reportContent(streaming.text || 'Waiting for the provider…')));
-    render(threadRoot, ...(nodes.length ? nodes : [tile({ tone: 'violet', art: 'ab', pad: 'lg' },
-      appIcon(44), titleRow('Ask the market'),
-      hint(activeProvider === 'demo' ? 'Demo is an offline example, not a live model. Choose and activate a provider to use live AI.' : 'Choose a skill and ask a question. Replies stream from the provider through your phone.'))]));
+    if (!nodes.length) {
+      const prompts = promptsForSkill(skills.find((entry) => entry.id === active));
+      nodes.push(el('section', { class: 'b-ai-welcome' },
+        label(`${skills.find((entry) => entry.id === active)?.name || 'AI'} · READY`),
+        el('h1', {}, 'What should ', el('em', { text: skills.find((entry) => entry.id === active)?.name || 'the market' }), ' explore?'),
+        hint(activeProvider === 'demo'
+          ? 'Choose a prompt to add it to your message. Demo replies are examples; activate a provider for live AI.'
+          : 'Choose a prompt or write your own. Replies stream securely from your phone.'),
+        el('div', { class: 'b-ai-prompts' }, ...prompts.map(([title, description], index) =>
+          el('button', { class: 'b-ai-prompt', type: 'button', onClick: () => {
+            draft = title;
+            if (composer?.input) { composer.input.value = title; composer.input.focus(); }
+          } },
+          mono(`${String(index + 1).padStart(2, '0')} //`),
+          el('strong', { text: title }),
+          el('span', { text: description }))))));
+    }
+    render(threadRoot, ...nodes);
     if (follow) requestAnimationFrame(() => { if (!disposed) threadRoot.scrollTop = threadRoot.scrollHeight; });
     paintProposals();
     paintProviderDetails();
@@ -345,6 +396,7 @@ export default async function aiView(ctx) {
       tile({ pad: 'lg' }, label('This turn · tools'),
         usedTools.length ? el('div', { class: 'b-stack' }, ...usedTools.map((tool) => mono(`✓ ${tool}`))) : hint('No tool calls reported for this turn.'),
         hint(sending ? 'Streaming from the phone…' : 'Ready for your next question')),
+      btn('New chat', { wide: true, variant: 'ghost', onClick: newChat }),
       btn('New skill', { wide: true, onClick: () => { ctx.closeSheet(); skillSheet(); } }),
       btn('Export history', { wide: true, variant: 'ghost', onClick: exportHistory }),
       btn('Wipe history', { wide: true, variant: 'quiet', onClick: wipeHistory })) });

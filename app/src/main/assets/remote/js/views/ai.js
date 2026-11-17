@@ -17,6 +17,54 @@ import {
   button, card, chip, download, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, stickToBottom, toast,
 } from '../ui.js';
 
+const AI_STARTERS = {
+  'daily-brief': [
+    { title: 'Build today’s cross-market brief', tag: 'DRIVERS · CATALYSTS · IMPACT' },
+    { title: 'Which catalysts matter most today?', tag: 'EVENTS · RISK · BIAS' },
+    { title: 'Compare risk across major markets', tag: 'GOLD · INDICES · FX · BTC' },
+  ],
+  'global-macro': [
+    { title: 'Which macro forces are moving markets?', tag: 'GROWTH · INFLATION · POLICY' },
+    { title: 'Map the dollar, yields and risk appetite', tag: 'CROSS-ASSET · TURNING POINTS' },
+    { title: 'Where are regional narratives diverging?', tag: 'US · EUROPE · ASIA' },
+  ],
+  'market-analyst': [
+    { title: 'Read the current structure on Gold / USD', tag: 'BIAS · LEVELS · INVALIDATION' },
+    { title: 'Where is momentum shifting on NASDAQ / USD?', tag: 'DIVERGENCE · SESSION FLOW' },
+    { title: 'Map key levels on BTC / USD for the week', tag: 'WEEKLY ROADMAP' },
+  ],
+  'alert-architect': [
+    { title: 'Draft a precise alert plan for Gold / USD', tag: 'LEVEL · DIRECTION · CONFIRMATION' },
+    { title: 'Which level invalidates this BTC setup?', tag: 'RISK · TRIGGER · INVALIDATION' },
+    { title: 'Build confirmation rules for EUR / USD', tag: 'CONDITIONS · ALERT NOTE' },
+  ],
+  'journal-coach': [
+    { title: 'Review my latest trade for process', tag: 'DECISION · OUTCOME · LESSON' },
+    { title: 'Which habit is costing me the most?', tag: 'PATTERNS · EXECUTION' },
+    { title: 'Turn a losing trade into a practice plan', tag: 'REFLECTION · NEXT ACTION' },
+  ],
+  'macro-news': [
+    { title: 'What high-impact events are ahead?', tag: 'CALENDAR · EXPOSURE · RISK' },
+    { title: 'Explain the reaction to the latest release', tag: 'ACTUAL · EXPECTATIONS · PRICE' },
+    { title: 'Which headlines could change the bias?', tag: 'NARRATIVE · CATALYSTS' },
+  ],
+  'order-blocks': [
+    { title: 'Find fresh order blocks on BTC / USD 15m', tag: 'ZONES · VALIDITY · INVALIDATION' },
+    { title: 'Which zones are still unmitigated?', tag: 'STRUCTURE · MITIGATION' },
+    { title: 'Compare Tier A and Tier B setups', tag: 'QUALITY · RISK · CONFIRMATION' },
+  ],
+};
+function startersFor(skill) {
+  if (AI_STARTERS[skill?.id]) return AI_STARTERS[skill.id];
+  const name = skill?.name || 'This skill';
+  const focus = skill?.tagline || name;
+  return [
+    { title: `How can ${name} help with this market?`, tag: `${focus} · MARKET READ` },
+    { title: `Apply ${name} to Gold / USD`, tag: 'BIAS · RISK · INVALIDATION' },
+    { title: `Build a ${focus} checklist`, tag: 'PROCESS · NEXT STEPS' },
+  ];
+}
+
 export default async function aiView(ctx, container, feature, params = {}) {
   const off = [];
   const dialogs = new Set();
@@ -91,7 +139,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
         skillRoot,
         newSkillButton(),
         el('div', { class: 'ai-rail-foot' },
-          newChatButton)),
+          newChatButton, cacheBar)),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
           el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-grid' })), threadRoot),
@@ -134,6 +182,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
         type: 'button',
         'aria-current': skill.id === activeSkill ? 'page' : null,
         onClick: () => {
+          if (sending) { toast('Wait for the current reply before changing skill'); return; }
           activeSkill = skill.id;
           renderSkills();
           loadThread();
@@ -216,15 +265,10 @@ export default async function aiView(ctx, container, feature, params = {}) {
     }
     if (!messages.length && !streaming) {
       const skill = skills.find((entry) => entry.id === activeSkill);
-      // The three opening prompts, straight from the reference console.
-      const prompts = [
-        { title: 'Gold / USD — read the current structure', tag: 'BIAS · LEVELS · INVALIDATION' },
-        { title: 'Where is momentum shifting on NASDAQ / US?', tag: 'DIVERGENCE · SESSION FLOW' },
-        { title: 'Map the key levels on BTC / USD for the week', tag: 'WEEKLY ROADMAP' },
-      ];
+      const prompts = startersFor(skill);
       render(threadRoot, el('div', { class: 'ai-hero' },
         el('div', { class: 'ai-hero-kicker' }, el('span', { class: 'ai-hero-kicker__tick' }), el('span', { text: `${skill?.name || 'Dossier'} · ${skill?.tagline || 'AI console'}`.toUpperCase() })),
-        el('h1', {}, el('span', { text: 'Where is the ' }), el('em', { text: 'market' }), el('span', { text: ' leaning?' })),
+        el('h1', {}, el('span', { text: 'What should ' }), el('em', { text: skill?.name || 'the market' }), el('span', { text: ' explore?' })),
         el('p', { class: 'ai-hero-sub', text: 'FULL-SCREEN AI CONSOLE — PICK A SKILL, ASK, WATCH THE ANSWER STREAM IN. KEYS STAY SERVER-SIDE, NEVER IN THE BROWSER.' }),
         el('div', { class: 'ai-suggestions' }, prompts.map((prompt, index) =>
           el('button', {
@@ -324,17 +368,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
           el('span', { class: 'ai-chip ai-chip--skill' },
             el('span', { class: 'ai-chip__rune', text: skill?.rune || '𐰴' }),
             el('span', { text: (skill?.name || 'Console').toUpperCase() })),
-          cacheBar,
           providerButton),
-        el('div', { class: 'ai-quick-chips' },
-          [['Daily brief', 'Give me today\'s daily brief: the 3 drivers that matter and an impact table for Gold / USD, NASDAQ / USD, S&P 500 / USD, EUR / USD, GBP / USD and BTC / USD. Use get_events.'],
-           ['Order blocks · BTC 15m', 'Use get_candles with pair "BTC / USD", interval "15", limit 150. Then run your order blocks masterclass on those candles and give me Tier A and Tier B blocks only.'],
-           ['Macro news scan', "get_events for this week, then web_search the dominant Yahoo Finance / Reuters narrative around the top high-impact release. Use the PRE-RELEASE or POST-RELEASE template depending on whether it already happened."],
-           ['Gold outlook', 'Use get_candles with pair "Gold / USD", interval "1H", limit 100, and get_events. One tight paragraph on the gold outlook for the session ahead.'],
-          ].map(([label, prompt]) => el('button', {
-            class: 'ai-quick-chip', type: 'button', text: label, disabled: sending || !activeSkill,
-            onClick: () => send(prompt, input),
-          }))),
         el('div', { class: 'ai-compose-row' },
           el('button', {
             class: 'ai-attach', type: 'button', title: 'Attachments are not supported yet',

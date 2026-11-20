@@ -67,6 +67,20 @@ text (`bone`). Day now uses black fills/light text, Night white fills/dark
 text, Dawn cream/forest and Navy turquoise/navy. Profit/loss colors on the
 white Night cards have darker, contrast-safe counterparts.
 
+Run `python3 tools/tests/check-bento-custom-parity.py` for **custom Bento
+themes**. A custom page is two hex colours and everything else is derived, so the
+two platforms each carry a derivation that can silently disagree. This guard
+reads the mix constants straight out of `BentoPalette.kt`, re-derives the palette,
+runs the browser's `deriveBentoTheme` through Node, and asserts 25 tokens match
+for the Night defaults and for a light page. The browser used to rotate the
+action colour's hue while the phone mixed each voice's kit colour, so `#C9FF36`
+gave a violet of `#2abc1a` on the page and `#98a489` on the phone — the custom
+Alerts page did not look like the phone's at all. The guard also pins the
+empty-state art geometry (116 px mark, 40/26 px satellites in a 172 px box): a
+too-weak `.b-empty__art .b-flower` rule was letting both satellites grow to
+116 px on every page except Alerts, which is the "two fat flowers" the Alerts
+screen was reported for.
+
 Run `python3 tools/tests/check-brand-assets.py` for the original launcher's
 hash, white background, inset and density assets, Bento badge parity and favicons,
 and the Classic header's launcher wiring. Classic's web mark is checked against

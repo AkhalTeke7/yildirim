@@ -2726,6 +2726,42 @@ private fun ChartLookDialog(
                     repeat(5 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            // Any colour, not only the presets. The web has always offered a full
+            // picker for the chart background (`PUT /api/markets/background`
+            // accepts any CSS colour); the phone only offered the thirteen
+            // swatches above, so the same chart could not be matched across the
+            // two surfaces.
+            val custom = backgroundColor != 0L && CHART_BACKGROUNDS.none { it.color == backgroundColor }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(Dossier.corner(6.dp))
+                    .background(if (custom) palette.panel2 else Color.Transparent)
+                    .clickable { editingColor = "background" }
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(18.dp).clip(Dossier.corner(3.dp))
+                        .background(if (custom) Color(backgroundColor or 0xFF000000L) else defaultSurface)
+                        .border(1.dp, palette.bone.copy(alpha = 0.25f), Dossier.corner(3.dp)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Pick any colour…",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 13.sp,
+                    color = palette.bone,
+                    modifier = Modifier.weight(1f),
+                )
+                if (custom) {
+                    Text(
+                        String.format(Locale.US, "#%06X", backgroundColor and 0xFFFFFF),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 11.sp,
+                        color = palette.muted,
+                    )
+                }
+            }
             Spacer(Modifier.height(4.dp))
             MonoLabel("CANDLES")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2780,20 +2816,31 @@ private fun ChartLookDialog(
             }
         }
     }
-    editingColor?.let { key ->
-        val value = when (key) {
-            "bodyUp" -> appearance.bodyUp; "bodyDown" -> appearance.bodyDown
-            "borderUp" -> appearance.borderUp; "borderDown" -> appearance.borderDown
-            "wickUp" -> appearance.wickUp; else -> appearance.wickDown
+    when (val key = editingColor) {
+        // Seed the wheel with the surface actually on screen, so opening the
+        // picker does not jump the chart to black first.
+        "background" -> ColorPickerDialog(
+            value = if (backgroundColor != 0L) backgroundColor else 0xFF0B0E14L,
+            title = "Chart background",
+            onDismiss = { editingColor = null },
+            onPick = { color -> onPickBackground(color); editingColor = null },
+        )
+        null -> Unit
+        else -> {
+            val value = when (key) {
+                "bodyUp" -> appearance.bodyUp; "bodyDown" -> appearance.bodyDown
+                "borderUp" -> appearance.borderUp; "borderDown" -> appearance.borderDown
+                "wickUp" -> appearance.wickUp; else -> appearance.wickDown
+            }
+            ColorPickerDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
+                onAppearance { current -> when (key) {
+                    "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
+                    "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
+                    "wickUp" -> current.copy(wickUp = color); else -> current.copy(wickDown = color)
+                } }
+                editingColor = null
+            })
         }
-        ColorPickerDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
-            onAppearance { current -> when (key) {
-                "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
-                "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
-                "wickUp" -> current.copy(wickUp = color); else -> current.copy(wickDown = color)
-            } }
-            editingColor = null
-        })
     }
 }
 

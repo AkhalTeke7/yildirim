@@ -2229,6 +2229,43 @@ fun BentoChartStyleScreen(
                     }
                 }
             }
+            // Any colour, not only the thirteen presets: the web's Chart style
+            // pairs the swatches with a full picker, and the phone endpoint
+            // (`PUT /api/markets/background`) has always accepted any CSS colour.
+            val customBackground = settings.chartBackground != 0L && CHART_BACKGROUNDS.none { it.color == settings.chartBackground }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(b.surface)
+                    .border(1.dp, b.hairline, RoundedCornerShape(18.dp))
+                    .clickable { editingCandleColor = "background" }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (customBackground) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape)
+                            .background(Color(settings.chartBackground or 0xFF000000L))
+                            .border(1.dp, b.hairline, CircleShape),
+                    )
+                } else {
+                    BentoGlyph("palette", size = 20.dp, tint = b.inkSoft, decorated = false)
+                }
+                Text(
+                    "Pick any colour",
+                    Modifier.weight(1f),
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = b.ink,
+                )
+                BentoMono(
+                    if (customBackground) String.format(Locale.US, "#%06X", settings.chartBackground and 0xFFFFFF) else "CUSTOM",
+                    color = if (customBackground) b.accent else b.inkSoft,
+                )
+            }
             BentoHint("The surface sets the plot; the background is the colour behind the candles.")
         } else {
             // 11_C2 Candles tab
@@ -2371,7 +2408,21 @@ fun BentoChartStyleScreen(
         BentoPillButton("Pinned tools & hidden pairs", { workspaceSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sliders")
     }
 
+    if (editingCandleColor == "background") {
+        // Seed the wheel with the surface on screen; the picker writes the same
+        // settings key as the presets and the desktop web page.
+        ColorPickerDialog(
+            value = if (settings.chartBackground != 0L) settings.chartBackground else 0xFF0B0E14L,
+            title = "Chart background",
+            onDismiss = { editingCandleColor = null },
+            onPick = { color ->
+                viewModel.setChartBackground(color or 0xFF000000L)
+                editingCandleColor = null
+            },
+        )
+    }
     editingCandleColor?.let { field ->
+        if (field == "background") return@let
         ColorPickerDialog(
             value = initialCandleColor,
             title = "${field.removeSuffix("Up").removeSuffix("Down").replaceFirstChar { it.uppercase() }} ${if (field.endsWith("Up")) "bullish" else "bearish"} colour",

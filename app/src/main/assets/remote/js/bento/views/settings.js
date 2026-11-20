@@ -77,13 +77,7 @@ async function overview(ctx) {
       el('div', { class: 'b-settings-index__body' },
         el('span', { class: 'b-settings-index__mark' }, icon(entry.icon, 24, { bare: true })),
         el('div', {}, el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.title }), hint(entry.detail))))),
-    tile({ wide: true, pad: 'lg' },
-      label('Interface style'),
-      el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
-        ...UI_STYLES.map((style) => chip(style.label, {
-          active: style.id === 'bento', onClick: () => switchUi(style.id),
-        }))),
-      hint('Browser appearance and phone-backed services.')));
+  );
 }
 
 /* ------------------------------------------------------------ appearance */

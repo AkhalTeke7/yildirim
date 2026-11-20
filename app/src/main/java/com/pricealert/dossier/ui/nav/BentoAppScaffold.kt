@@ -150,10 +150,6 @@ fun BentoAppScaffold(
             currentRoute = currentRoute,
             onNavigate = { route -> nav.switchTo(route) },
             onDismiss = { drawerOpen = false },
-            uiStyle = settings.uiStyle,
-            onUiStyle = appViewModel::setUiStyle,
-            themeMode = settings.themeMode,
-            onTheme = appViewModel::setTheme,
         )
         AdminOverlay()
     }

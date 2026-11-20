@@ -100,7 +100,6 @@ import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
-import com.pricealert.dossier.ui.theme.UiStyle
 
 /**
  * The mobile-first Bento document, transcribed from `styles/bento.css` and
@@ -1919,10 +1918,6 @@ fun BentoDrawer(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     onDismiss: () -> Unit,
-    uiStyle: UiStyle,
-    onUiStyle: (UiStyle) -> Unit,
-    themeMode: ThemeMode,
-    onTheme: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val b = Dossier.bento
@@ -2001,16 +1996,9 @@ fun BentoDrawer(
                         }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BentoEyebrow("Interface style")
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        BentoChip("Classic", active = uiStyle == UiStyle.CLASSIC, onClick = { onUiStyle(UiStyle.CLASSIC) })
-                        BentoChip("Bento", active = uiStyle == UiStyle.BENTO, onClick = { onUiStyle(UiStyle.BENTO) })
-                    }
-                    BentoHint("Each style keeps its own theme. Bento is the phone document.")
-                    BentoEyebrow("Bento theme")
-                    BentoThemeSwatches(themeMode, onTheme)
-                }
+                // No UI style or theme switcher here. Settings → Appearance is the
+                // one place both live; the drawer is a map of the app, not a second
+                // settings page.
                 BentoHint("Served by the phone. Nothing leaves this device except what the API already sends.")
             }
         }

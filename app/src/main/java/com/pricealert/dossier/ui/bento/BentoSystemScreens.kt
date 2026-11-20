@@ -211,6 +211,9 @@ fun BentoSettingsScreen(
         if (flash != null) BentoTileCard(wide = true, tone = BentoTone.LIME) { BentoHint(flash.orEmpty()) }
 
         when (pane) {
+            // The index is a directory of panes, nothing more. Interface style and
+            // the theme swatches live once, in Appearance; repeating them here made
+            // the same two controls appear in four places.
             "index" -> {
                 // Wide panes occupy a whole row; the compact pairs grow to the
                 // taller title rather than reserving a fixed empty tile height.
@@ -235,24 +238,6 @@ fun BentoSettingsScreen(
                             index += if (next == null) 1 else 2
                         }
                     }
-                }
-                // 21_S1 UI style quick switcher & theme palette strip
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    BentoLabel("Interface style")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BentoChip("Classic", active = settings.uiStyle == UiStyle.CLASSIC, sm = true, onClick = { appViewModel.setUiStyle(UiStyle.CLASSIC) })
-                        BentoChip("Bento", active = settings.uiStyle == UiStyle.BENTO, sm = true, onClick = { appViewModel.setUiStyle(UiStyle.BENTO) })
-                    }
-                }
-                BentoGrid {
-                    cell { BentoUiStyleCard("Classic", "The original dashboard", settings.uiStyle == UiStyle.CLASSIC, { appViewModel.setUiStyle(UiStyle.CLASSIC) }, bento = false) }
-                    cell { BentoUiStyleCard("Bento", "This mobile UI", settings.uiStyle == UiStyle.BENTO, { appViewModel.setUiStyle(UiStyle.BENTO) }, bento = true) }
-                }
-                BentoLabel("Theme")
-                BentoThemeSwatches(settings.themeMode, appViewModel::setTheme)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BentoPillButton("Every endpoint", { onNavigate("capabilities") }, Modifier.weight(1f), BentoButtonVariant.GHOST, "code")
-                    BentoPillButton("Inbox & team", { onNavigate("inbox") }, Modifier.weight(1f), BentoButtonVariant.QUIET, "bell")
                 }
             }
 
@@ -793,11 +778,6 @@ fun BentoServerScreen(
                     }
                 }
             }
-        }
-        BentoLabel("Interface style")
-        BentoGrid {
-            cell { BentoUiStyleCard("Classic", "The original dashboard", settings.uiStyle == UiStyle.CLASSIC, { appViewModel.setUiStyle(UiStyle.CLASSIC) }, bento = false) }
-            cell { BentoUiStyleCard("Bento", "This mobile UI", settings.uiStyle == UiStyle.BENTO, { appViewModel.setUiStyle(UiStyle.BENTO) }, bento = true) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BentoPillButton(if (status.running) "Stop" else "Start", { if (status.running) viewModel.stop() else viewModel.start() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "wifi")

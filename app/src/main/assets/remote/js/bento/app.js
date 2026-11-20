@@ -15,8 +15,7 @@ import { on } from '../bus.js';
 import { loadTranslations } from '../i18n.js';
 import { takePairingCode } from '../router.js';
 import { createSocket } from '../socket.js';
-import { getUiStyle, switchUi } from '../ui-style.js';
-import { applyBentoTheme, BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
+import { applyBentoTheme, getBentoTheme, setBentoTheme } from './theme.js';
 import {
   appIcon, brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
   loading, openSheet, closeSheet, closeAllSheets, render, tile, toast,
@@ -243,21 +242,12 @@ function buildDrawer() {
     }, icon(ICON_BY_ID[route.id] || 'info', 30), el('span', { class: 'b-drawer__item-title', text: route.title }),
     route.id === 'capabilities' ? el('span', { class: 'b-mono', text: 'API' }) : icon('chevronRight', 20, { quiet: true })))));
 
+  // The drawer lists destinations and the live connection. It used to repeat the
+  // Interface-style switch and the theme swatches, which Settings → Appearance
+  // already owns — the same two controls in four places.
   liveChip = liveChip || chip('connecting', { sm: true });
-  const styleRow = el('div', { class: 'b-drawer__group' },
-    eyebrow('Live connection'), liveChip,
-    eyebrow('Interface style'),
-    el('div', { class: 'b-row b-row--wrap' },
-      chip('Classic', { active: getUiStyle() === 'classic', onClick: () => switchUi('classic') }),
-      chip('Bento', { active: getUiStyle() === 'bento', onClick: () => setMenu(false) })),
-    hint('Each style keeps its own theme. Bento adapts to this browser’s screen.'),
-    eyebrow('Bento theme'),
-    el('div', { class: 'b-row b-row--wrap' },
-      ...BENTO_THEMES.map((theme) => el('button', {
-        class: 'b-swatch b-swatch--round', type: 'button', 'aria-label': `Theme ${theme.label}`,
-        style: { background: theme.pill, width: '34px', aspectRatio: '1' },
-        onClick: () => { setBentoTheme(theme.id); buildDrawer(); toast(`${theme.label} theme applied`, { tone: 'ok' }); },
-      }))));
+  const connectionRow = el('div', { class: 'b-drawer__group' },
+    eyebrow('Live connection'), liveChip);
 
   render(drawerEl,
     el('div', { class: 'b-drawer__head' },
@@ -265,7 +255,7 @@ function buildDrawer() {
       el('div', { class: 'b-grow' }, el('div', { class: 'b-brand__name', text: 'Yildirim' }),
         el('span', { class: 'b-brand__sub', text: 'Bento UI' })),
       circleBtn('close', { onClick: () => setMenu(false), size: 'sm' })),
-    ...groups, styleRow,
+    ...groups, connectionRow,
     el('div', { class: 'b-drawer__group' },
       eyebrow('This browser'),
       el('div', { class: 'b-row b-row--wrap' },

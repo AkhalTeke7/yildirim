@@ -81,6 +81,18 @@ too-weak `.b-empty__art .b-flower` rule was letting both satellites grow to
 116 px on every page except Alerts, which is the "two fat flowers" the Alerts
 screen was reported for.
 
+Run `node tools/tests/settings-single-home.mjs` for **where the UI-style switch
+lives**. It used to live in four places at once — the Bento drawer, the settings
+index, the Desktop-mode page and both web Settings documents — and the owner
+asked for the repeats to go ("why does Desktop mode need an interface style").
+The guard renders the settings index and Appearance in jsdom and asserts the
+switch and the theme swatches survive in Appearance and nowhere else, that the
+index is back to being a list of panes, and that the classic page points at
+Appearance instead of silently dropping the control. It also reads the drawer,
+the classic page and `BentoServerScreen` directly, since those need a live shell
+or a paired phone to render. Reintroducing the old index tile fails it with
+"the settings index repeats Interface style".
+
 Run `python3 tools/tests/check-brand-assets.py` for the original launcher's
 hash, white background, inset and density assets, Bento badge parity and favicons,
 and the Classic header's launcher wiring. Classic's web mark is checked against

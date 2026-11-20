@@ -33,7 +33,9 @@ export default async function settingsView(ctx) {
   if (sub === 'skills') return skills(ctx);
   if (sub === 'remote' || sub === 'connection') { ctx.go('server'); return el('div'); }
   if (sub === 'hidden') return appearance(ctx);
-  if (window.matchMedia('(min-width: 721px)').matches) return appearance(ctx);
+  // On the web the settings index is the same on every screen: a directory of
+  // tiles you tap into, exactly like the phone. Desktop CSS scales the tiles
+  // up (bento-desktop.css), so the page reads as "mobile settings, bigger".
   return overview(ctx);
 }
 

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.AppSettings
+import com.pricealert.dossier.data.ThemePreview
 import com.pricealert.dossier.data.admin.AdminImages
 import com.pricealert.dossier.data.admin.ArticleParser
 import com.pricealert.dossier.data.admin.FeedbackRelay
@@ -437,12 +438,26 @@ fun BentoSettingsScreen(
     }
 
     pickColor?.let { name ->
-        ColorPickerDialog(value = pickedArgb, title = "$name colour", onDismiss = { pickColor = null },
-            onLivePreview = { pickedArgb = it }, onPick = { color ->
-                val hex = String.format(Locale.US, "#%06X", color and 0xFFFFFF)
-                if (name == "Page") backgroundHex = hex else filledHex = hex
-                pickColor = null
-            })
+        val isBackground = name == "Page"
+        ColorPickerDialog(value = pickedArgb, title = "$name colour", onDismiss = {
+            ThemePreview.clear()
+            pickColor = null
+        },
+        // Live preview repaints the Bento page immediately, exactly as Classic
+        // does while the picker is open. Only the Apply / pick persists it.
+        onLivePreview = { argb ->
+            val hex = String.format(Locale.US, "#%06X", argb and 0xFFFFFF)
+            val nextBg = if (isBackground) hex else backgroundHex
+            val nextFilled = if (isBackground) filledHex else hex
+            ThemePreview.set(nextBg, nextFilled)
+        },
+        onPick = { color ->
+            val hex = String.format(Locale.US, "#%06X", color and 0xFFFFFF)
+            if (isBackground) backgroundHex = hex else filledHex = hex
+            appViewModel.setCustomTheme(backgroundHex, filledHex)
+            ThemePreview.clear()
+            pickColor = null
+        })
     }
 
     if (workspaceSheet) {

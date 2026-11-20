@@ -1553,6 +1553,48 @@ td.mono-cell {
 .settings-pane__body > .stack { gap: 14px; }
 .settings-pane__body > .stack > .row:first-child { padding: 4px; border-radius: 14px; background: var(--panel-2); }
 .settings-pane__body .chip--active { background: var(--panel); color: var(--bone); box-shadow: 0 1px 4px var(--line); }
+
+/* Interface style switch — the same two cards on both documents (image 1). */
+.settings-style-choice {
+  display: grid;
+  gap: 12px;
+  padding: 18px 18px 16px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--bone);
+  cursor: pointer;
+  text-align: left;
+  flex: 1 1 44%;
+  min-width: 0;
+  transition: border-color .2s ease, box-shadow .2s ease, transform .15s ease, background .2s ease;
+}
+.settings-style-choice:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+.settings-style-choice.is-active {
+  border-color: var(--filled);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--filled) 30%, transparent);
+  background: var(--panel-2);
+}
+.settings-style-choice:focus-visible { outline: 3px solid var(--filled); outline-offset: 2px; border-radius: 20px; }
+.settings-style-preview {
+  display: grid;
+  grid-template-rows: 10px 1fr;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 1px solid color-mix(in srgb, var(--bone) 12%, transparent);
+}
+.settings-style-choice--bento .settings-style-preview { background: var(--bg); }
+.settings-style-preview__head { display: flex; align-items: center; gap: 5px; }
+.settings-style-preview__body { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; min-height: 0; }
+.settings-style-preview__main { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 5px; border-radius: 4px; }
+.settings-style-preview__main i { border-radius: 3px; }
+.settings-style-preview__side { display: grid; gap: 4px; }
+.settings-style-preview__side i { border-radius: 4px; }
+.settings-style__label { font: 600 20px 'Fraunces', serif; letter-spacing: -0.02em; line-height: 1.15; }
+.settings-style__hint { font: 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
 /* --- stage, hero, messages ------------------------------------------------ */
 .remote-ai .ai-stage { background-color: transparent; background-image: none; min-height: 260px; }
 .remote-ai .ai-bg { display: none; }

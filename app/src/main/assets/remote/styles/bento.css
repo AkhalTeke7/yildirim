@@ -1297,11 +1297,16 @@ p { margin: 0; }
 /* One box, one mark, two satellites — the composition the alerts page inherits.
    116 + 40 leaves every shape inside the 172 px box instead of hanging off it. */
 .b-empty__art { display: grid; place-items: center; position: relative; width: 172px; height: 172px; margin-inline: auto; }
-.b-empty__art .b-flower { width: 116px; height: 116px; }
+/* Only the main mark is 116 px. `.b-empty__sat` is a *descendant* selector below
+   and so is the weaker one — the satellites' own sizes have to be declared at the
+   same specificity or they inherit the 116 px and lose their corner placement.
+   The Alerts page already restated them; every other page drew two fat 116 px
+   blobs inside the 172 px box. */
+.b-empty__art .b-empty__main { width: 116px; height: 116px; }
 .b-empty__main { grid-area: 1 / 1; }
 .b-empty__sat { position: absolute; }
-.b-empty__sat--a { width: 40px; height: 40px; right: 0; top: 0; }
-.b-empty__sat--b { width: 26px; height: 26px; left: 0; bottom: 0; }
+.b-empty__art .b-empty__sat--a { width: 40px; height: 40px; right: 0; top: 0; }
+.b-empty__art .b-empty__sat--b { width: 26px; height: 26px; left: 0; bottom: 0; }
 .b-empty__title { font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; }
 .b-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hairline); }
 .b-kv:last-child { border-bottom: 0; }

@@ -3,6 +3,7 @@ import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
+import { captureTimeframeImages } from '../timeframe-capture.js';
 
 /**
  * Send to journal — the browser half of the phone's journal button.
@@ -13,11 +14,16 @@ import { downscaleImage } from '../image-downscale.js';
  * date, a time or a session: those are the fields the button exists to remove.
  */
 /**
- * @param {{ chart?: any, snapshot?: any, onSaved?: any }} [options]
+ * @param {{ chart?: any, snapshot?: any, onSaved?: any,
+ *   timeframeOptions?: Array<{ interval: string, label: string }>,
+ *   fetchTimeframeCandles?: (interval: string) => Promise<any[]> }} [options]
  *   `chart` is the chart module (getDrawings / toImageDataUrl),
  *   `snapshot` the candles on screen, `onSaved` an optional callback.
+ *   `timeframeOptions`/`fetchTimeframeCandles` power the ALSO CAPTURE row —
+ *   each picked timeframe is rendered offscreen at send time with the chart's
+ *   drawings; without them the row simply does not render.
  */
-export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
+export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions = [], fetchTimeframeCandles = null } = {}) {
   if (!chart || !snapshot?.symbol) { toast('Choose an instrument first'); return null; }
 
   const drawings = typeof chart.getDrawings === 'function' ? chart.getDrawings() : [];
@@ -131,7 +137,31 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   paintJournals();
   // Extra attachments. The chart snapshot stays slot 0; whatever the trader
   // pastes in here follows as slot 1.. — the same shape the phone files.
+  // The ALSO CAPTURE timeframes share this five-extra-slot budget.
   const extraImages = [];
+  const tfPicked = new Set();
+  const extraBudget = () => Math.max(0, 5 - extraImages.length - tfPicked.size);
+  const tfRow = el('div', { class: 'row row--wrap' });
+  const paintTimeframes = () => {
+    tfRow.replaceChildren();
+    timeframeOptions.forEach((option) => tfRow.append(uiChip(option.label, {
+      active: tfPicked.has(option.interval),
+      onClick: () => {
+        if (tfPicked.has(option.interval)) tfPicked.delete(option.interval);
+        else if (extraBudget() > 0) tfPicked.add(option.interval);
+        else status.textContent = 'Up to 5 extra photos and timeframes.';
+        paintTimeframes();
+      },
+    })));
+  };
+  const tfSection = (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
+    ? [
+        el('div', { class: 'field__label', text: 'ALSO CAPTURE · TIMEFRAMES' }),
+        el('div', { class: 'send-journal__hint', text: 'Rendered automatically with your tools — no screenshots to take by hand.' }),
+        tfRow,
+      ]
+    : [];
+  paintTimeframes();
   const status = el('div', { class: 'journal-editor__error', role: 'status' });
   const attachInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   const attachList = el('div', { class: 'send-journal__attachments' });
@@ -148,7 +178,7 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     });
   };
   attachInput.addEventListener('change', async () => {
-    const picked = Array.from(attachInput.files || []).slice(0, 5 - extraImages.length);
+    const picked = Array.from(attachInput.files || []).slice(0, extraBudget());
     attachInput.value = '';
     for (const file of picked) {
       try {
@@ -167,7 +197,7 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
       .filter((item) => item.type && item.type.startsWith('image/'));
     if (!items.length) return;
     event.preventDefault();
-    const room = Math.max(0, 5 - extraImages.length);
+    const room = extraBudget();
     const picked = items.map((item) => item.getAsFile?.()).filter(Boolean).slice(0, room);
     for (const file of picked) {
       try {
@@ -178,14 +208,14 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
         return;
       }
     }
-    if (items.length > room) status.textContent = 'Only 5 extra photos can be attached — the rest were skipped.';
+    if (items.length > room) status.textContent = 'Only 5 extra photos and timeframes can be attached — the rest were skipped.';
     if (picked.length) repaintAttachments();
   };
   // Paste anywhere in the sheet body — the event bubbles from the focused
   // field, and the listener dies with the sheet's DOM.
   const attachRow = el('div', { class: 'send-journal__attach-row' },
     button('Attach', { variant: 'quiet', icon: 'attach', onClick: () => attachInput.click() }),
-    el('span', { class: 'send-journal__hint', text: 'Extra photos · optional · up to 5' }),
+    el('span', { class: 'send-journal__hint', text: 'Extra photos & timeframes · optional · up to 5' }),
     attachInput);
   const preview = el('div', { class: 'send-journal__preview' });
   const image = el('img', { alt: 'Chart snapshot' });
@@ -220,6 +250,7 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
       : 'Files as OPEN until the box reaches its stop, its target or its right edge.')) : null;
 
   const body = el('div', { class: 'send-journal' }, preview, summary, verdictRow,
+    ...tfSection,
     el('div', { class: 'field__label', text: 'Send journal to?' }), journalRow, journalCreateRoot,
     el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
     el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
@@ -265,6 +296,18 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
           const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
           const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
           const typed = note.input.value.trim();
+          // The automatic timeframe pictures: rendered offscreen right now, with
+          // the chart's tools over them. They share the five-extra slot budget.
+          let tfImages = [];
+          if (tfPicked.size && typeof fetchTimeframeCandles === 'function') {
+            status.textContent = `Rendering ${tfPicked.size} timeframe${tfPicked.size > 1 ? 's' : ''}…`;
+            tfImages = await captureTimeframeImages({
+              chart,
+              snapshot,
+              picked: timeframeOptions.filter((option) => tfPicked.has(option.interval)),
+              fetchCandles: fetchTimeframeCandles,
+            });
+          }
           const payload = {
             pair: snapshot.pair || pairFromSymbol(snapshot.symbol),
             journalDate: date,
@@ -299,13 +342,17 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             journal: journalSel,
             images: [
               ...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
-              ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
+              ...[
+                ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
+                ...tfImages,
+              ].slice(0, 5).map((ref, index) => ({ ...ref, slot: index + 1 })),
             ],
             createdAt: Date.now(),
           };
           const saved = await api.post('/api/journal/trades', payload);
           dialog.close();
-          toast(`Pinned to journal · ${stamp}`, { tone: 'ok' });
+          const shortfall = tfPicked.size - tfImages.length;
+          toast(`Pinned to journal · ${stamp}${shortfall > 0 ? ` · ${shortfall} timeframe${shortfall > 1 ? 's' : ''} could not be rendered` : ''}`, { tone: 'ok' });
           onSaved?.(saved);
         } catch (error) {
           status.textContent = error.message || 'Could not file the entry';

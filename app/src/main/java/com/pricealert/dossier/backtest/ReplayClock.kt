@@ -48,6 +48,16 @@ object ReplayClock {
         }
     }
 
+    /**
+     * The chart timeframe whose nominal bar length is [minutes] — `1D` for a
+     * full day, the matching intraday bar otherwise. Unlike [intervalForMinutes]
+     * (which serves the replay's legacy rail value), this returns real
+     * [ChartTimeframe] wire values the rest of the app parses.
+     */
+    fun timeframeForMinutes(minutes: Int): ChartTimeframe =
+        ChartTimeframe.entries.firstOrNull { it.barMs == normalize(minutes).toLong() * MINUTE_MS }
+            ?: ChartTimeframe.D1
+
     /** The wire value the phone's top rail and the dashboard dropdown expect. */
     fun intervalForMinutes(minutes: Int): String = when (normalize(minutes)) {
         2 -> "2"

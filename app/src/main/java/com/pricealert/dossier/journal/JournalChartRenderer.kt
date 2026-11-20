@@ -68,8 +68,13 @@ internal object JournalChartRenderer {
     private const val GREEN_ACCENT = 0xFF12A150.toInt()
     private const val RED_ACCENT = 0xFFD13B2F.toInt()
 
+    // Retracement fractions measured from the *second* anchor (0%) back to the
+    // first (100%), the same levels the native and web charts draw.
+    private val FIB_LEVELS = floatArrayOf(0f, 0.236f, 0.382f, 0.5f, 0.618f, 0.786f, 1f)
+
     /**
-     * Renders [candles] with every position tool in [drawings] laid over them.
+     * Renders [candles] with every drawing in [drawings] laid over them —
+     * all tool kinds, not only the position box.
      *
      * @return the absolute path of the written PNG, or null when there is nothing
      *         drawable or the encode failed — the caller then files the note alone.
@@ -84,14 +89,49 @@ internal object JournalChartRenderer {
         val bars = candles.filter { it.close.isFinite() && it.close > 0.0 }.takeLast(MAX_BARS)
         if (bars.size < 2) return@runCatching null
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
+        // The bar length, derived from the data: session breaks are larger than
+        // the bar, so the smallest positive gap is the honest nominal step.
+        val barStepMs = bars.zipWithNext()
+            .mapNotNull { (a, b) -> (b.time - a.time).takeIf { it > 0L } }
+            .minOrNull() ?: 60_000L
+        // A fractional bar index for a timestamp, linear past either edge — the
+        // on-screen chart maps time the same way, so an anchor drawn between
+        // two bars lands between them instead of on the nearest one.
+        fun indexOfTime(time: Long): Float {
+            val lastIdx = bars.lastIndex
+            val index = when {
+                time <= bars.first().time -> (time - bars.first().time).toDouble() / barStepMs
+                time >= bars.last().time -> lastIdx + (time - bars.last().time).toDouble() / barStepMs
+                else -> {
+                    var lo = 0
+                    var hi = lastIdx
+                    while (lo + 1 < hi) {
+                        val mid = (lo + hi) / 2
+                        if (bars[mid].time <= time) lo = mid else hi = mid
+                    }
+                    val step = (bars[hi].time - bars[lo].time).coerceAtLeast(1L)
+                    lo + (time - bars[lo].time).toDouble() / step
+                }
+            }
+            return index.toFloat()
+        }
 
-        // The price window must hold the candles *and* every level the position
-        // tool carries; otherwise a target above the visible range is cropped off
-        // and the picture stops telling the story.
+        // The price window must hold the candles *and* every level the drawings
+        // carry — a target above the visible range is cropped off and the
+        // picture stops telling the story, and a trader who asked for every
+        // tool on the chart means every tool, visible.
+        val priceAnchors = drawings.flatMap { drawing ->
+            val anchors = ArrayList<Double>(2)
+            if (drawing.tool != DrawingTool.VLINE) {
+                if (drawing.p1.isFinite()) anchors += drawing.p1
+                if (drawing.p2.isFinite()) anchors += drawing.p2
+            }
+            drawing.stopPrice?.takeIf { it.isFinite() }?.let { anchors += it }
+            anchors
+        }
         val positions = drawings.filter { isPosition(it.tool) }
-        val levels = positions.flatMap { position -> listOfNotNull(position.p1, position.p2, position.stopPrice) }
-        var low = min(bars.minOf { it.low }, levels.minOrNull() ?: bars.minOf { it.low })
-        var high = max(bars.maxOf { it.high }, levels.maxOrNull() ?: bars.maxOf { it.high })
+        var low = min(bars.minOf { it.low }, priceAnchors.minOrNull() ?: bars.minOf { it.low })
+        var high = max(bars.maxOf { it.high }, priceAnchors.maxOrNull() ?: bars.maxOf { it.high })
         val minimumSpan = max(high * 0.0005, 1e-9)
         if (high - low < minimumSpan) {
             val mid = (high + low) / 2.0
@@ -120,20 +160,11 @@ internal object JournalChartRenderer {
         fun yOf(price: Double): Float = (plot.bottom - ((price - low) / span).toFloat() * plot.height())
             .coerceIn(plot.top - 40f, plot.bottom + 40f)
 
-        // The position tool stores times, not bar indices; map a timestamp onto
-        // the nearest rendered bar so its anchors land where the web draws them.
-        fun timeIndexX(time: Long): Float {
-            var bestIndex = 0
-            var bestDiff = Long.MAX_VALUE
-            bars.forEachIndexed { index, bar ->
-                val diff = if (bar.time > time) bar.time - time else time - bar.time
-                if (diff < bestDiff) {
-                    bestDiff = diff
-                    bestIndex = index
-                }
-            }
-            return xOf(bestIndex)
-        }
+        // X for a timestamp against the visible bars — the linear mapping the
+        // on-screen chart uses, so an anchor drawn between two bars lands
+        // between them instead of on the nearest one.
+        fun xAtTime(time: Long): Float =
+            plot.left + plot.width() * (indexOfTime(time) / bars.lastIndex.coerceAtLeast(1))
 
         // ---- legend, exactly where the web puts it: symbol, then bars
         paint.style = Paint.Style.FILL
@@ -211,6 +242,185 @@ internal object JournalChartRenderer {
             canvas.drawText(dayFormat.format(Date(bars[index].time)), anchorX, HEIGHT - 14f, paint)
         }
 
+        // ---- drawings: every tool on the chart, not just the position box.
+        // The picture has to show what the trader sees — candles alone were
+        // "all it shows" once, and the journal is not a picture of empty bars.
+        // Everything draws clipped to the plot so an extended ray or a fib
+        // label never spills onto the price axis or the legend.
+        fun parseDrawingColor(value: String?): Int? = value?.let {
+            runCatching { android.graphics.Color.parseColor(it) }.getOrNull()
+        }
+        fun toolColor(drawing: ChartDrawing): Int = parseDrawingColor(drawing.color) ?: INK
+        fun fillColor(drawing: ChartDrawing): Int = parseDrawingColor(drawing.fillColor) ?: toolColor(drawing)
+        fun strokeOn(drawing: ChartDrawing, alpha: Float) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = drawing.width ?: 2f
+            paint.color = withAlpha(toolColor(drawing), alpha)
+            paint.pathEffect = drawing.dash.takeIf { it.size >= 2 }
+                ?.let { DashPathEffect(it.toFloatArray(), 0f) }
+        }
+
+        canvas.save()
+        canvas.clipRect(plot)
+
+        drawings.filter { !isPosition(it.tool) }.forEach { drawing ->
+            when (drawing.tool) {
+                DrawingTool.HLINE -> {
+                    val y = yOf(drawing.p1)
+                    strokeOn(drawing, 0.9f)
+                    canvas.drawLine(plot.left, y, plot.right, y, paint)
+                    paint.pathEffect = null
+                }
+                DrawingTool.VLINE -> {
+                    val x = xAtTime(drawing.t1)
+                    strokeOn(drawing, 0.9f)
+                    canvas.drawLine(x, plot.top, x, plot.bottom, paint)
+                    paint.pathEffect = null
+                }
+                DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.MEASURE -> {
+                    val ax = xAtTime(drawing.t1)
+                    val ay = yOf(drawing.p1)
+                    val bx = xAtTime(drawing.t2)
+                    val by = yOf(drawing.p2)
+                    // Rays and extended lines run past their anchors; a segment
+                    // shorter than half a pixel extends to infinity either way.
+                    val endpoints: FloatArray = if (drawing.tool == DrawingTool.TREND ||
+                        drawing.tool == DrawingTool.MEASURE
+                    ) {
+                        floatArrayOf(ax, ay, bx, by)
+                    } else {
+                        val dx = bx - ax
+                        val dy = by - ay
+                        val length = kotlin.math.hypot(dx, dy)
+                        if (length < 0.5f) {
+                            floatArrayOf(ax, ay, bx, by)
+                        } else {
+                            val reach = (plot.width() + plot.height()) * 4f / length
+                            if (drawing.tool == DrawingTool.LINE) {
+                                floatArrayOf(ax - dx * reach, ay - dy * reach, bx + dx * reach, by + dy * reach)
+                            } else {
+                                floatArrayOf(ax, ay, bx + dx * reach, by + dy * reach)
+                            }
+                        }
+                    }
+                    strokeOn(drawing, 0.9f)
+                    canvas.drawLine(endpoints[0], endpoints[1], endpoints[2], endpoints[3], paint)
+                    paint.pathEffect = null
+                    if (drawing.tool == DrawingTool.MEASURE) {
+                        val barsBetween = kotlin.math.abs(indexOfTime(drawing.t2) - indexOfTime(drawing.t1)).roundToInt()
+                        val delta = drawing.p2 - drawing.p1
+                        val pct = if (drawing.p1 == 0.0) 0.0 else 100.0 * delta / drawing.p1
+                        paint.style = Paint.Style.FILL
+                        paint.typeface = mono
+                        paint.textSize = 15f
+                        paint.color = withAlpha(toolColor(drawing), 0.95f)
+                        paint.textAlign = Paint.Align.LEFT
+                        canvas.drawText(
+                            String.format(Locale.US, "%d bars · %+.4f · %+.2f%%", barsBetween, delta, pct),
+                            endpoints[2] + 8f, endpoints[3] - 8f, paint,
+                        )
+                    }
+                }
+                DrawingTool.ELLIPSE -> {
+                    val x1 = min(xAtTime(drawing.t1), xAtTime(drawing.t2))
+                    val x2 = max(xAtTime(drawing.t1), xAtTime(drawing.t2))
+                    val y1 = min(yOf(drawing.p1), yOf(drawing.p2))
+                    val y2 = max(yOf(drawing.p1), yOf(drawing.p2))
+                    val oval = RectF(x1, y1, max(x2, x1 + 1f), max(y2, y1 + 1f))
+                    val fill = drawing.fillOpacity ?: 0f
+                    if (fill > 0f) {
+                        paint.style = Paint.Style.FILL
+                        paint.pathEffect = null
+                        paint.color = withAlpha(fillColor(drawing), fill)
+                        canvas.drawOval(oval, paint)
+                    }
+                    strokeOn(drawing, 0.9f)
+                    canvas.drawOval(oval, paint)
+                    paint.pathEffect = null
+                }
+                DrawingTool.FIB -> {
+                    val x1 = xAtTime(drawing.t1)
+                    val x2 = xAtTime(drawing.t2)
+                    val y1 = yOf(drawing.p1)
+                    val y2 = yOf(drawing.p2)
+                    FIB_LEVELS.forEach { level ->
+                        val y = y1 + (y2 - y1) * (1f - level)
+                        strokeOn(drawing, 0.8f)
+                        canvas.drawLine(x1, y, x2, y, paint)
+                        paint.pathEffect = null
+                        paint.style = Paint.Style.FILL
+                        paint.typeface = mono
+                        paint.textSize = 13f
+                        paint.color = withAlpha(toolColor(drawing), 0.9f)
+                        paint.textAlign = Paint.Align.LEFT
+                        canvas.drawText(
+                            String.format(Locale.US, "%.1f%%", level * 100f),
+                            max(x1, x2) + 6f, y + 4.5f, paint,
+                        )
+                    }
+                }
+                DrawingTool.CHANNEL -> {
+                    val ax = xAtTime(drawing.t1)
+                    val ay = yOf(drawing.p1)
+                    val bx = xAtTime(drawing.t2)
+                    val by = yOf(drawing.p2)
+                    // The browser stores the width in price units; a channel drawn
+                    // on the phone keeps the legacy half-of-the-drag offset.
+                    val centrePrice = (drawing.p1 + drawing.p2) / 2
+                    val dy = drawing.channelWidth?.takeIf { it > 0f }?.let { width ->
+                        kotlin.math.abs(yOf(centrePrice - width.toDouble()) - yOf(centrePrice))
+                            .takeIf { it.isFinite() && it > 2f }
+                    } ?: ((by - ay) * 0.5f).let { if (kotlin.math.abs(it) < 2f) 48f else it }
+                    val fill = drawing.fillOpacity ?: 0f
+                    if (fill > 0f) {
+                        paint.style = Paint.Style.FILL
+                        paint.pathEffect = null
+                        paint.color = withAlpha(fillColor(drawing), fill)
+                        val path = android.graphics.Path().apply {
+                            moveTo(ax, ay)
+                            lineTo(bx, by)
+                            lineTo(bx, by + dy)
+                            lineTo(ax, ay + dy)
+                            close()
+                        }
+                        canvas.drawPath(path, paint)
+                    }
+                    strokeOn(drawing, 0.9f)
+                    canvas.drawLine(ax, ay, bx, by, paint)
+                    canvas.drawLine(ax, ay + dy, bx, by + dy, paint)
+                    paint.pathEffect = null
+                }
+                DrawingTool.RECT -> {
+                    val x1 = min(xAtTime(drawing.t1), xAtTime(drawing.t2))
+                    val x2 = max(xAtTime(drawing.t1), xAtTime(drawing.t2))
+                    val y1 = min(yOf(drawing.p1), yOf(drawing.p2))
+                    val y2 = max(yOf(drawing.p1), yOf(drawing.p2))
+                    val rect = RectF(x1, y1, max(x2, x1 + 1f), max(y2, y1 + 1f))
+                    paint.style = Paint.Style.FILL
+                    paint.pathEffect = null
+                    paint.color = withAlpha(fillColor(drawing), drawing.fillOpacity ?: 0.10f)
+                    canvas.drawRect(rect, paint)
+                    strokeOn(drawing, 0.85f)
+                    canvas.drawRect(rect, paint)
+                    // The equilibrium line through the middle of the box.
+                    drawing.midLine?.let { style ->
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = drawing.width ?: 2f
+                        paint.color = withAlpha(toolColor(drawing), 0.85f)
+                        paint.pathEffect = when (style) {
+                            "dot" -> DashPathEffect(floatArrayOf(2f, 3.4f), 0f)
+                            "dash" -> DashPathEffect(floatArrayOf(7f, 5f), 0f)
+                            else -> null
+                        }
+                        val midY = (y1 + y2) / 2f
+                        canvas.drawLine(x1, midY, x2, midY, paint)
+                    }
+                    paint.pathEffect = null
+                }
+                else -> Unit
+            }
+        }
+
         // ---- position tools: bands, dashed anchor line, circle anchors, chips
         positions.forEach { position ->
             val entry = position.p1
@@ -219,8 +429,8 @@ internal object JournalChartRenderer {
             val entryY = yOf(entry)
             val targetY = yOf(target)
             val stopY = stop?.let { yOf(it) }
-            val anchor1X = timeIndexX(position.t1)
-            val anchor2X = timeIndexX(position.t2)
+            val anchor1X = xAtTime(position.t1)
+            val anchor2X = xAtTime(position.t2)
             val boxLeft = min(anchor1X, anchor2X)
             val boxRight = max(anchor1X, anchor2X)
 
@@ -304,6 +514,46 @@ internal object JournalChartRenderer {
                 canvas.drawText(label, chipX + chipPad, rowTop + chipHeight - 7.5f, paint)
             }
         }
+
+        // ---- notes, attached to any tool — the web prints them the same way
+        drawings.filter { it.note.isNotBlank() }.forEach { drawing ->
+            val note = drawing.note.trim()
+            paint.style = Paint.Style.FILL
+            paint.pathEffect = null
+            paint.color = withAlpha(toolColor(drawing), 0.95f)
+            paint.typeface = typeface
+            paint.textSize = 16f
+            paint.textAlign = Paint.Align.LEFT
+            val isHline = drawing.tool == DrawingTool.HLINE
+            val isVline = drawing.tool == DrawingTool.VLINE
+            val left = if (isHline) plot.left else min(xAtTime(drawing.t1), xAtTime(drawing.t2))
+            val right = if (isHline) plot.right else max(xAtTime(drawing.t1), xAtTime(drawing.t2))
+            val top = if (isVline) plot.top else min(yOf(drawing.p1), yOf(drawing.p2))
+            val bottom = if (isVline) plot.bottom else max(yOf(drawing.p1), yOf(drawing.p2))
+            val textWidth = paint.measureText(note)
+            val vertical = drawing.notePosition.substringBefore('-', "top").ifBlank { "top" }
+            val horizontal = drawing.notePosition.substringAfter('-', "left").ifBlank { "left" }
+            val noteX = if (isVline) {
+                val lineX = xAtTime(drawing.t1)
+                when (horizontal) {
+                    "left" -> lineX - textWidth - 6f
+                    "right" -> lineX + 6f
+                    else -> lineX - textWidth / 2f
+                }
+            } else when (horizontal) {
+                "center" -> (left + right - textWidth) / 2f
+                "right" -> right - textWidth - 6f
+                else -> left + 6f
+            }
+            val noteY = when (vertical) {
+                "middle" -> (top + bottom) / 2f + paint.textSize * 0.35f
+                "bottom" -> bottom + paint.textSize + 6f
+                else -> top - 6f
+            }
+            canvas.drawText(note, noteX, noteY, paint)
+        }
+
+        canvas.restore()
 
         val directory = File(context.filesDir, "journal").apply { mkdirs() }
         val target = File(directory, "j_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.png")

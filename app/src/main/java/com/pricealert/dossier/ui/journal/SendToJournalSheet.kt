@@ -68,11 +68,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+/** One selectable "ALSO CAPTURE" timeframe in the send sheet. */
+data class JournalTimeframeOption(val interval: String, val label: String)
+
 /**
  * The "Send to journal" page — a full-screen sheet shown before the chart is
  * filed. The user sees the snapshot that will be stored, can type the note,
  * pick one or more strategies (synced with the journal's own list, the same
- * one the web uses) and attach extra photos.
+ * one the web uses), ask for automatic captures of other timeframes — drawn
+ * with the very tools on the chart, no manual screenshots — and attach extra
+ * photos.
  *
  * Silent-save was the old behaviour and it is deliberately gone: nothing is
  * filed until the trader presses SEND.
@@ -89,15 +94,18 @@ internal fun SendToJournalSheet(
     repository: JournalRepository,
     sending: Boolean,
     onDismiss: () -> Unit,
-    onSend: (note: String, strategies: List<String>, extraUris: List<String>, journal: String) -> Unit,
+    onSend: (note: String, strategies: List<String>, extraUris: List<String>, journal: String, timeframes: List<JournalTimeframeOption>) -> Unit,
     /** Pre-selected journal: backtest in a replay, live on the main chart. */
     defaultJournal: String = "live",
+    /** Timeframes offered under ALSO CAPTURE — every chart timeframe but the one on screen. */
+    timeframeOptions: List<JournalTimeframeOption> = emptyList(),
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
+    var tfPicked by remember { mutableStateOf(setOf<String>()) }
     var attachNotice by remember { mutableStateOf("") }
     var strategyError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -185,9 +193,25 @@ internal fun SendToJournalSheet(
     }
 
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && extras.size < 5) {
+        if (uri != null && extras.size + tfPicked.size < 5) {
             extras += uri to extras.size
             attachNotice = ""
+        } else if (uri != null) {
+            attachNotice = "Up to 5 extra photos and timeframes."
+        }
+    }
+
+    // Timeframe captures share the five-extra-photo budget with attachments:
+    // together they still fit one entry's gallery.
+    fun toggleTimeframe(option: JournalTimeframeOption) {
+        if (option.interval in tfPicked) {
+            tfPicked = tfPicked - option.interval
+            attachNotice = ""
+        } else if (extras.size + tfPicked.size < 5) {
+            tfPicked = tfPicked + option.interval
+            attachNotice = ""
+        } else {
+            attachNotice = "Up to 5 extra photos and timeframes."
         }
     }
 
@@ -195,8 +219,8 @@ internal fun SendToJournalSheet(
     // The helper copies the bytes into our cache, so the URI it hands back is a
     // plain file the rest of the pipeline already understands.
     fun pasteIntoExtras() {
-        if (extras.size >= 5) {
-            attachNotice = "Up to 5 extra photos."
+        if (extras.size + tfPicked.size >= 5) {
+            attachNotice = "Up to 5 extra photos and timeframes."
             return
         }
         val pasted = clipboardImageUri(context)
@@ -320,6 +344,42 @@ internal fun SendToJournalSheet(
                         )
                     }
 
+                    // Also capture — the asked-for timeframes are rendered at
+                    // send time with the very tools on the chart; no manual
+                    // screenshots, no bare candles.
+                    if (timeframeOptions.isNotEmpty()) {
+                        MonoLabel("ALSO CAPTURE · TIMEFRAMES", palette.red)
+                        Text(
+                            "Rendered automatically with your tools — no screenshots to take by hand.",
+                            color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            timeframeOptions.forEach { option ->
+                                val chosen = option.interval in tfPicked
+                                Box(
+                                    Modifier
+                                        .clip(Dossier.corner(999.dp))
+                                        .background(if (chosen) palette.filled else palette.panel2)
+                                        .border(1.dp, if (chosen) palette.lineStrong else palette.line, Dossier.corner(999.dp))
+                                        .clickable { toggleTimeframe(option) }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        option.label,
+                                        color = if (chosen) palette.onFilled else palette.bone,
+                                        fontSize = 11.sp,
+                                        fontFamily = Dossier.fonts.jetbrainsMono,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Journals — one folder per book; Backtest/Live are built in.
                     MonoLabel("SEND JOURNAL TO?", palette.red)
                     Row(
@@ -431,7 +491,7 @@ internal fun SendToJournalSheet(
                     )
 
                     // Extra attachments
-                    MonoLabel("ATTACHMENTS · ${extras.size}/5", palette.red)
+                    MonoLabel("ATTACHMENTS · ${extras.size + tfPicked.size}/5", palette.red)
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -460,7 +520,7 @@ internal fun SendToJournalSheet(
                                 }
                             }
                         }
-                        if (extras.size < 5) {
+                        if (extras.size + tfPicked.size < 5) {
                             Box(
                                 Modifier
                                     .size(120.dp, 96.dp)
@@ -522,7 +582,13 @@ internal fun SendToJournalSheet(
                                 if (selected.isEmpty()) {
                                     strategyError = "Choose at least one strategy before sending."
                                 } else {
-                                    onSend(note.trim(), selected.toList(), extras.map { (uri, _) -> uri.toString() }, journalSel)
+                                    onSend(
+                                        note.trim(),
+                                        selected.toList(),
+                                        extras.map { (uri, _) -> uri.toString() },
+                                        journalSel,
+                                        timeframeOptions.filter { it.interval in tfPicked },
+                                    )
                                 }
                             },
                             enabled = !sending,

@@ -150,7 +150,10 @@ import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
+import com.pricealert.dossier.journal.JournalTimeframeImage
+import com.pricealert.dossier.data.local.CandleSnapshotter
 import com.pricealert.dossier.ui.journal.JournalImageRef
+import com.pricealert.dossier.ui.journal.JournalTimeframeOption
 import com.pricealert.dossier.ui.journal.SendToJournalSheet
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -970,7 +973,28 @@ private fun MarketCard(
     // confirmed SEND writes to the journal (silent-save was the old behavior).
     var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
     val timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval)
-    val saveJournalEntry: (String, List<String>, List<String>, String) -> Unit = { note, strategies, extraUris, journal ->
+    // The automatic timeframe captures offered by the send sheet: every chart
+    // timeframe but the one on screen. A backtest only offers the bars M1
+    // history can honestly aggregate.
+    val timeframeOptions = remember(replaying, railInterval) {
+        if (replaying) {
+            // Filter against the replay's numeric timeframe — the rail's legacy
+            // wire value does not always round-trip through ChartTimeframe.
+            val currentMinutes = replay?.timeframe ?: 1
+            ReplayClock.SUPPORTED_MINUTES.sorted()
+                .filter { it != currentMinutes }
+                .map { minutes ->
+                    ReplayClock.timeframeForMinutes(minutes)
+                        .let { JournalTimeframeOption(it.value, it.label) }
+                }
+        } else {
+            ChartTimeframe.entries
+                .map { it.value }
+                .filter { it != railInterval }
+                .map { JournalTimeframeOption(it, ChartTimeframe.label(it)) }
+        }
+    }
+    val saveJournalEntry: (String, List<String>, List<String>, String, List<JournalTimeframeOption>) -> Unit = { note, strategies, extraUris, journal, selectedTimeframes ->
         if (!journalBusy) {
             val chartBars = if (replaying) replayCandles else chart.candles
             journalBusy = true
@@ -980,6 +1004,27 @@ private fun MarketCard(
                     extraUris.mapIndexedNotNull { index, uri ->
                         runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
                             ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
+                    }
+                }
+                // The pictures for the asked-for timeframes: the replay's own
+                // aggregated bars during a backtest (never the live tape), else
+                // a one-shot feed for the timeframe — the tools ride along.
+                val tfCaptures = withContext(Dispatchers.IO) {
+                    selectedTimeframes.mapNotNull { option ->
+                        val candles = if (replaying && replay != null) {
+                            replay.candlesAt(ReplayClock.minutesForInterval(option.interval))
+                        } else {
+                            CandleSnapshotter.recent(
+                                context,
+                                market.symbol,
+                                ChartTimeframe.of(option.interval) ?: return@mapNotNull null,
+                            )
+                        }
+                        if (candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
+                        JournalTimeframeImage(
+                            label = option.label + if (replaying) " REPLAY" else "",
+                            candles = candles,
+                        )
                     }
                 }
                 val result = runCatching {
@@ -998,6 +1043,7 @@ private fun MarketCard(
                             timeframeMinutes = if (replaying) replay?.timeframe ?: 0
                             else ReplayClock.minutesForInterval(railInterval),
                             journal = journal,
+                            extraTimeframes = tfCaptures,
                         ),
                     )
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
@@ -1006,7 +1052,16 @@ private fun MarketCard(
                 Toast.makeText(
                     context,
                     when (result) {
-                        is JournalSendResult.Saved -> "Saved to journal · ${result.session} · ${result.time}"
+                        is JournalSendResult.Saved -> {
+                            val shortfall = selectedTimeframes.size - result.extraTimeframes
+                            buildString {
+                                append("Saved to journal · ${result.session} · ${result.time}")
+                                if (result.extraTimeframes > 0) {
+                                    append(" · +${result.extraTimeframes} timeframe${if (result.extraTimeframes > 1) "s" else ""}")
+                                }
+                                if (shortfall > 0) append(" · $shortfall could not be rendered")
+                            }
+                        }
                         is JournalSendResult.Failed -> "Could not save: ${result.message}"
                     },
                     Toast.LENGTH_LONG,
@@ -1046,8 +1101,9 @@ private fun MarketCard(
             sending = journalBusy,
             // The rail files into Live; a replay files into Backtest — both overridable.
             defaultJournal = if (replaying) "backtest" else "live",
+            timeframeOptions = timeframeOptions,
             onDismiss = { if (!journalBusy) journalSheetOpen = false },
-            onSend = { note, strategies, extraUris, journal -> saveJournalEntry(note, strategies, extraUris, journal) },
+            onSend = { note, strategies, extraUris, journal, tfs -> saveJournalEntry(note, strategies, extraUris, journal, tfs) },
         )
     }
 
@@ -2670,6 +2726,42 @@ private fun ChartLookDialog(
                     repeat(5 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            // Any colour, not only the presets. The web has always offered a full
+            // picker for the chart background (`PUT /api/markets/background`
+            // accepts any CSS colour); the phone only offered the thirteen
+            // swatches above, so the same chart could not be matched across the
+            // two surfaces.
+            val custom = backgroundColor != 0L && CHART_BACKGROUNDS.none { it.color == backgroundColor }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(Dossier.corner(6.dp))
+                    .background(if (custom) palette.panel2 else Color.Transparent)
+                    .clickable { editingColor = "background" }
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(18.dp).clip(Dossier.corner(3.dp))
+                        .background(if (custom) Color(backgroundColor or 0xFF000000L) else defaultSurface)
+                        .border(1.dp, palette.bone.copy(alpha = 0.25f), Dossier.corner(3.dp)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Pick any colour…",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 13.sp,
+                    color = palette.bone,
+                    modifier = Modifier.weight(1f),
+                )
+                if (custom) {
+                    Text(
+                        String.format(Locale.US, "#%06X", backgroundColor and 0xFFFFFF),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 11.sp,
+                        color = palette.muted,
+                    )
+                }
+            }
             Spacer(Modifier.height(4.dp))
             MonoLabel("CANDLES")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2724,20 +2816,31 @@ private fun ChartLookDialog(
             }
         }
     }
-    editingColor?.let { key ->
-        val value = when (key) {
-            "bodyUp" -> appearance.bodyUp; "bodyDown" -> appearance.bodyDown
-            "borderUp" -> appearance.borderUp; "borderDown" -> appearance.borderDown
-            "wickUp" -> appearance.wickUp; else -> appearance.wickDown
+    when (val key = editingColor) {
+        // Seed the wheel with the surface actually on screen, so opening the
+        // picker does not jump the chart to black first.
+        "background" -> ColorPickerDialog(
+            value = if (backgroundColor != 0L) backgroundColor else 0xFF0B0E14L,
+            title = "Chart background",
+            onDismiss = { editingColor = null },
+            onPick = { color -> onPickBackground(color); editingColor = null },
+        )
+        null -> Unit
+        else -> {
+            val value = when (key) {
+                "bodyUp" -> appearance.bodyUp; "bodyDown" -> appearance.bodyDown
+                "borderUp" -> appearance.borderUp; "borderDown" -> appearance.borderDown
+                "wickUp" -> appearance.wickUp; else -> appearance.wickDown
+            }
+            ColorPickerDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
+                onAppearance { current -> when (key) {
+                    "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
+                    "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
+                    "wickUp" -> current.copy(wickUp = color); else -> current.copy(wickDown = color)
+                } }
+                editingColor = null
+            })
         }
-        ColorPickerDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
-            onAppearance { current -> when (key) {
-                "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
-                "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
-                "wickUp" -> current.copy(wickUp = color); else -> current.copy(wickDown = color)
-            } }
-            editingColor = null
-        })
     }
 }
 

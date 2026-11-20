@@ -67,6 +67,20 @@ text (`bone`). Day now uses black fills/light text, Night white fills/dark
 text, Dawn cream/forest and Navy turquoise/navy. Profit/loss colors on the
 white Night cards have darker, contrast-safe counterparts.
 
+Run `python3 tools/tests/check-bento-custom-parity.py` for **custom Bento
+themes**. A custom page is two hex colours and everything else is derived, so the
+two platforms each carry a derivation that can silently disagree. This guard
+reads the mix constants straight out of `BentoPalette.kt`, re-derives the palette,
+runs the browser's `deriveBentoTheme` through Node, and asserts 25 tokens match
+for the Night defaults and for a light page. The browser used to rotate the
+action colour's hue while the phone mixed each voice's kit colour, so `#C9FF36`
+gave a violet of `#2abc1a` on the page and `#98a489` on the phone — the custom
+Alerts page did not look like the phone's at all. The guard also pins the
+empty-state art geometry (116 px mark, 40/26 px satellites in a 172 px box): a
+too-weak `.b-empty__art .b-flower` rule was letting both satellites grow to
+116 px on every page except Alerts, which is the "two fat flowers" the Alerts
+screen was reported for.
+
 Run `python3 tools/tests/check-brand-assets.py` for the original launcher's
 hash, white background, inset and density assets, Bento badge parity and favicons,
 and the Classic header's launcher wiring. Classic's web mark is checked against
@@ -1304,3 +1318,46 @@ actual Compose rendering. These checks are not an Android build, device test,
 real feed download or live pairing. On Android and a paired browser, verify the
 requested screens, keyboard/sheet behavior, shared persistence and replay with
 real data before release.
+
+### Automatic timeframe capture in Send to journal
+
+```sh
+PORT=8080 node tools/preview-dashboard.mjs &
+npm install --no-save --package-lock=false jsdom
+node --experimental-default-type=module tools/tests/timeframe-capture.mjs
+```
+
+Both Send-to-journal sheets (Classic `views/send-to-journal.js` and Bento
+`bento/flows.js`) offer an **ALSO CAPTURE · TIMEFRAMES** row. The picked
+timeframes are rendered offscreen at save time by a hidden instance of the real
+chart (`timeframe-capture.js`) fed with that timeframe's candles and the chart's
+current drawings — the tools ride along; bare candles never ship. Live candles
+come from the phone's one-shot feed via `/api/markets/candles` (a new route;
+the preview fakes it). During a replay the context and revealed M1 tape is
+aggregated per timeframe (`host.candlesAt`, set by both replay modules), so a
+backtest capture can never leak bars the replay has not revealed. Captures
+share the five-extra-slot budget with attachments; the entry files
+snapshot → attachments → timeframe images, captioned with the timeframe's
+label (`REPLAY`-suffixed during a backtest), dense slots, six images max.
+The phone files the same with `JournalCaptureService` rendering each asked-for
+timeframe through `JournalChartRenderer` (all tool kinds, drawings included).
+
+Each branch has its own test, all against the preview:
+
+- `bento-timeframe-capture.mjs` — the Bento sheet files snapshot + 30M.
+- `timeframe-capture-canvas.mjs` — the same Classic flow, but the chart canvas is
+  a real rasteriser (`npm install --no-save --package-lock=false jsdom
+  @napi-rs/canvas`). It decodes the filed 15M PNG and asserts it is 1280×720 with
+  candle pixels *and* the gold (trend/box) and blue (position) tool pixels drawn
+  into it, so a capture that silently lost the drawings fails.
+- `replay-timeframe-capture.mjs` — `host.candlesAt` serves ordered, UTC−5-bucketed
+  context + revealed tape for 1M/15M/1H, never the live feed.
+- `replay-journal-capture.mjs` — the full Classic replay → Journal loop: the
+  sheet offers only aggregatable timeframes, and the filed 1H capture is
+  captioned `1H REPLAY` with `timeframeMinutes: 60` read from the archive.
+- `bento-replay-capture.mjs` — the same loop through Bento's own replay panel and
+  Bento send sheet (the Bento replay path had code but no chip-level assertion).
+
+None of these is a device run: they exercise the browser code in jsdom against
+the preview's fake phone API. The real Android renderer and a paired phone still
+need checking on hardware.

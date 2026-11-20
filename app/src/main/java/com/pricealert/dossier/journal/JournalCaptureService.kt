@@ -21,6 +21,18 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
+ * One extra timeframe the trader asked to have captured automatically — the
+ * candles and the label for the picture (`15M`, `1H`, `30M REPLAY`). The
+ * candles are prepared by the caller, because the honest source differs: the
+ * live one-shot feed on the main chart, the replay's own aggregated bars in a
+ * backtest. [JournalCaptureService] renders the picture with the same drawings.
+ */
+data class JournalTimeframeImage(
+    val label: String,
+    val candles: List<Candle>,
+)
+
+/**
  * What the user is looking at when they press **Send to journal**.
  *
  * [note] is the only thing they type; the session, clock, direction and levels are
@@ -44,13 +56,20 @@ data class JournalCapture(
      * device, exactly like the snapshot's.
      */
     val extraImages: List<JournalImageRef> = emptyList(),
+    /**
+     * Extra timeframes the trader asked to have captured automatically (slot
+     * after the attached photos). The service renders each with
+     * [JournalChartRenderer] against the shared drawings — the tools ride along,
+     * they are never dropped and the candles never arrive bare.
+     */
+    val extraTimeframes: List<JournalTimeframeImage> = emptyList(),
     /** The journal folder this entry is filed under — `live`, `backtest` or a custom one. */
     val journal: String = "live",
 )
 
 /** The outcome of a send, so the button reports it instead of guessing. */
 sealed interface JournalSendResult {
-    data class Saved(val tradeId: Long, val session: String, val time: String) : JournalSendResult
+    data class Saved(val tradeId: Long, val session: String, val time: String, val extraTimeframes: Int = 0) : JournalSendResult
     data class Failed(val message: String) : JournalSendResult
 }
 
@@ -186,6 +205,31 @@ object JournalCaptureService {
         val imagePath = if (isReplayCapture) renderReplayOrFallback()
         else JournalWebExporter.captureOrFallback(context, renderReplayOrFallback)
 
+        // The automatic timeframe pictures: candles prepared by the caller, the
+        // same drawings the chart carries — the tools ride along in every one,
+        // never dropped and never replaced by bare candles. The labels (`15M`,
+        // `1H REPLAY`) are what the gallery shows under the picture.
+        val timeframeImages = capture.extraTimeframes.mapNotNull { tf ->
+            if (tf.candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
+            withContext(Dispatchers.IO) {
+                JournalChartRenderer.render(context, tf.candles, capture.drawings, capture.symbol, tf.label)
+            }?.let { path -> JournalImageRef(src = path, caption = tf.label, slot = -1) }
+        }
+        // One snapshot + at most five extras, whatever the mix of photos and
+        // timeframes. The overflow is dropped from the tail — the timeframe
+        // captures — and its files removed, so nothing stranded on disk.
+        val combined = buildList {
+            imagePath?.let { add(JournalImageRef(src = it, caption = capture.timeframeLabel, slot = 0)) }
+            addAll(capture.extraImages)
+            addAll(timeframeImages)
+        }
+        val kept = if (combined.size > 6) {
+            combined.drop(6).forEach { ref -> JournalChartRenderer.discard(ref.src) }
+            combined.take(6)
+        } else combined
+        val keptTimeframes = kept.count { ref -> timeframeImages.any { tf -> tf.src == ref.src } }
+        val savedImages = kept.mapIndexed { index, ref -> ref.copy(slot = index) }
+
         // A chart with a position tool is an idea in progress, not a closed trade:
         // the result stays blank and `pnl` carries the reward the tool measured, so
         // the analyze pages do not count an unfinished idea as a win.
@@ -237,20 +281,17 @@ object JournalCaptureService {
             journalDate = moment.atZone(zone).format(dateFormat),
             strategiesJson = encodeJournalStrategies(strategies),
             tags = tagsFor(position?.direction, session, capture.timeframeMinutes),
-            imagesJson = encodeJournalImages(
-                buildList {
-                    imagePath?.let { add(JournalImageRef(src = it, caption = capture.timeframeLabel, slot = 0)) }
-                    addAll(capture.extraImages)
-                }
-            ),
+            imagesJson = encodeJournalImages(savedImages),
             journal = capture.journal,
         )
 
         return try {
             val saved = repository.saveTrade(trade)
-            JournalSendResult.Saved(saved.id, session, time)
+            JournalSendResult.Saved(saved.id, session, time, keptTimeframes)
         } catch (error: Exception) {
-            imagePath?.let(JournalChartRenderer::discard)
+            (listOfNotNull(imagePath) + savedImages.map { it.src })
+                .distinct()
+                .forEach(JournalChartRenderer::discard)
             JournalSendResult.Failed(error.message ?: "Could not save the entry")
         }
     }

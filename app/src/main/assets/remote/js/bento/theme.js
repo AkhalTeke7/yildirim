@@ -61,13 +61,17 @@ const bestInk = (surface, a = INK_LIGHT, b = INK_DARK) =>
  * A flower and its ink. Whichever candidate reads better wins, and if the pair
  * is still under 4.5:1 the flower moves away from that ink until it is not —
  * an icon badge is allowed to be subtle, never unreadable.
+ *
+ * The same solve as `badgePair` in BentoPalette.kt: the flower walks 12 % toward
+ * white when its ink is dark and toward black when its ink is light. (It used to
+ * walk the other way here, so a custom page produced a different pair.)
  */
 function badgePair(base, light, dark) {
   let flower = base;
   const pick = () => (contrastRatio(light, flower) >= contrastRatio(dark, flower) ? light : dark);
   let ink = pick();
   for (let step = 0; step < 16 && contrastRatio(ink, flower) < 4.5; step += 1) {
-    flower = mixHex(flower, ink === light ? '#000000' : '#ffffff', .12);
+    flower = mixHex(flower, ink === light ? '#ffffff' : '#000000', .12);
     ink = pick();
   }
   return [flower, ink];
@@ -107,16 +111,17 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
   const bg = rgbToHex(hexToRgb(backgroundHex));
   const accentHsl = hexToHsl(filledHex);
   const bgHsl = hexToHsl(bg);
-  const dark = bgHsl.l <= 0.52;
-  const ink = bestInk(bg, hslToHex(bgHsl.h, Math.min(bgHsl.s, .12), .95), hslToHex(bgHsl.h, Math.min(bgHsl.s, .12), .09));
+  // Dark/light is decided on WCAG luminance, as `BentoPalette.kt` does. HSL
+  // lightness is not the same ordering: a saturated mid-tone can read as "light"
+  // to one and "dark" to the other, which flips the surface mixes and the ink.
+  const dark = relativeLuminance(bg) <= 0.52;
+  // The phone picks its ink from its two fixed candidates; match them, so the
+  // same page colour cannot come out lavender here and neutral on the phone.
+  const ink = bestInk(bg);
 
-  // The action colour must stand on the page *and* carry a readable label.
-  let accent = rgbToHex(hexToRgb(filledHex));
-  const hsl = { ...accentHsl };
-  for (let step = 0; step < 14 && (contrastRatio(bestInk(accent), accent) < 4.5 || contrastRatio(accent, bg) < 2.1); step += 1) {
-    hsl.l = Math.max(.06, Math.min(.94, hsl.l + (dark ? .05 : -.05)));
-    accent = hslToHex(hsl.h, Math.max(.35, hsl.s), hsl.l);
-  }
+  // The action colour is used as picked. The phone does not nudge it, and a
+  // nudged action was a third source of drift between the two surfaces.
+  const accent = rgbToHex(hexToRgb(filledHex));
   const onAccent = bestInk(accent);
   const hue = accentHsl.h;
 
@@ -126,21 +131,37 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
   const hairline = rgba(ink, dark ? .12 : .13);
   const hairlineStrong = rgba(ink, dark ? .26 : .28);
 
-  const voice = (rotation, saturation, lightness) => {
-    const hex = hslToHex(hue + rotation, saturation, lightness);
-    return { hex, on: bestInk(hex) };
+  /**
+   * The tile voices — one recipe, two platforms.
+   *
+   * A custom page keeps the kit's five (and the checklist's three extra) card
+   * colours by mixing the action colour into each voice's own kit value. That is
+   * `BentoPalette.kt`'s arithmetic, to the constant: hue rotations of the action
+   * colour were tried first and produced a completely different page from the
+   * phone's for the same two hexes (#C9FF36 once gave a violet of #2abc1a here
+   * and #98a489 on the phone), so a custom Bento page could not be recognised
+   * across the two surfaces.
+   */
+  // The voices' ink is solved against pure white/black, which is what
+  // `BentoPalette.kt` passes (`Color.White`, `Color(0xFF101018)`). The page's
+  // own ink candidates are *tinted*, so using them here gave #f7f4ff where the
+  // phone says #ffffff on a light page.
+  const voice = (toward, weight) => {
+    const hex = mixHex(accent, toward, weight);
+    return { hex, on: bestInk(hex, '#ffffff', '#101018') };
   };
-  const violet = voice(38, .76, dark ? .42 : .52);
-  const plum = voice(-32, .48, dark ? .28 : .44);
-  const teal = voice(148, .46, dark ? .25 : .33);
-  const navy = voice(196, .52, dark ? .28 : .38);
-  const rose = voice(-14, .72, dark ? .62 : .58);
+  const violet = voice('#5b34ee', .45);
+  const plum = voice('#6a2647', .52);
+  const teal = voice('#124a3d', .55);
+  const navy = voice('#17335c', .55);
+  const rose = voice('#ff6c8e', .62);
   // The checklist's extra card styles — the drawing's "Style 04 · Rust",
-  // "Style 05 · Slate", "Style 06 · Olive". They are hue rotations like the
-  // other voices, kept deep so a pale title can stand on them.
-  const rust = voice(-16, .5, dark ? .24 : .32);
-  const slate = voice(28, .36, dark ? .33 : .4);
-  const olive = voice(66, .5, dark ? .24 : .3);
+  // "Style 05 · Slate", "Style 06 · Olive" — carry the same weights as the phone.
+  const rust = voice('#5a2f20', .55);
+  const slate = voice('#3a3470', .55);
+  const olive = voice('#3b4a14', .55);
+  const mint = voice('#76e7c4', .55);
+  const gold = voice('#e5c15a', .55);
 
   /**
    * A group title: a white tint of its own card, walked up from the most
@@ -159,8 +180,9 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
   // glyph inside it must stay legible, so each pair is solved for 4.5:1 and the
   // flower is pushed further from its ink until it clears it. This is why a
   // custom page can never produce a flower that swallows its own pictogram.
-  const iconLight = hslToHex(hue, .18, .97);
-  const iconDark = hslToHex(hue, .3, .1);
+  // The phone derives these two from the violet voice, not from the action hue.
+  const iconLight = mixHex('#ffffff', violet.hex, .06);
+  const iconDark = mixHex('#101018', violet.hex, .08);
   const flower = badgePair(mixHex(bg, violet.hex, dark ? .2 : .16), iconLight, iconDark);
   // Delete keeps the kit's rose even when the action color is not rose: the voice
   // has to stay recognisable on a custom palette, so it is mixed from the kit's
@@ -213,8 +235,8 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
     '--ck-peach': titleTint(rust.hex),
     '--ck-lilac': titleTint(slate.hex),
     '--ck-lime': titleTint(olive.hex),
-    '--mint': voice(158, .6, dark ? .68 : .4).hex,
-    '--gold': voice(48, .65, dark ? .66 : .46).hex,
+    '--mint': mint.hex,
+    '--gold': gold.hex,
     '--up': accent,
     '--down': rose.hex,
     '--ghost': rgba(ink, dark ? .06 : .05),

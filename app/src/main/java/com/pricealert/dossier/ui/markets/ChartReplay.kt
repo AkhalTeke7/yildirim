@@ -123,6 +123,14 @@ internal class ChartReplayState(
     val intervalValue: String get() = ReplayClock.intervalForMinutes(timeframe)
     val timeframeLabel: String get() = ReplayClock.labelForMinutes(timeframe)
     val chartCandles: List<Candle> get() = replayChartCandles(context, candles, timeframe)
+
+    /**
+     * The bars the chart would show at [minutes] right now — the same preloaded
+     * lookback and revealed M1 merged the way a timeframe switch merges them.
+     * The journal's automatic timeframe capture reads this during a backtest, so
+     * the picture can never leak bars the replay has not revealed.
+     */
+    fun candlesAt(minutes: Int): List<Candle> = replayChartCandles(contextFor(minutes), candles, minutes)
     val lastBar: Candle? get() = candles.lastOrNull()
 
     suspend fun refreshAvailability() {

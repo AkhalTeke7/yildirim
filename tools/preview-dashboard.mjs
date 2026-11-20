@@ -202,20 +202,30 @@ function candles(count, intervalValue, base) {
   return out;
 }
 
-const DRAWINGS = [
-  { id: 'preview-trend', tool: 'trend', color: '#f0b90b', width: 1.6, dash: null,
-    t1: Date.UTC(2026, 10, 4, 6, 30), p1: 4118, t2: Date.UTC(2026, 10, 4, 8, 15), p2: 4144 },
-  { id: 'preview-position', tool: 'long', color: '#4aa3ff', width: 1.6, dash: null,
-    t1: Date.UTC(2026, 10, 4, 7, 20), p1: 4128, p2: 4160, stopPrice: 4112,
-    t2: Date.UTC(2026, 10, 4, 8, 50) },
-  // A box and a vertical level, because their tap menus are the alert entry points.
-  { id: 'preview-box', tool: 'rect', color: '#f0b90b', width: 1.6,
-    t1: Date.UTC(2026, 10, 4, 7, 0), t2: Date.UTC(2026, 10, 4, 8, 30), p1: 4172, p2: 4144,
-    fillColor: '#f0b90b', fillOpacity: 0.16 },
-  { id: 'preview-vline', tool: 'v', color: '#e0a63a', width: 1.6,
-    t1: Date.UTC(2026, 10, 4, 9, 0), t2: Date.UTC(2026, 10, 4, 9, 0), p1: 4152, p2: 4152,
-    note: 'London open' },
-];
+// Anchored to the newest bar rather than a fixed date: the candles are anchored
+// to "now", so a frozen drawing date would leave the tools off-screen on every
+// day but one — and the preview is how the capture's tool pass is eyeballed.
+const HOUR = 3_600_000;
+function sampleDrawings(newest) {
+  const price = newest.c;
+  return [
+    { id: 'preview-trend', tool: 'trend', color: '#f0b90b', width: 1.6, dash: null,
+      t1: newest.t - 10 * HOUR, p1: price + 6, t2: newest.t - 3 * HOUR, p2: price + 16 },
+    { id: 'preview-position', tool: 'long', color: '#4aa3ff', width: 1.6, dash: null,
+      t1: newest.t - 8 * HOUR, p1: price + 2, p2: price + 14, stopPrice: price - 6,
+      t2: newest.t - 2 * HOUR },
+    // A box and a vertical level, because their tap menus are the alert entry points.
+    { id: 'preview-box', tool: 'rect', color: '#f0b90b', width: 1.6,
+      t1: newest.t - 6 * HOUR, t2: newest.t - 4 * HOUR, p1: price + 18, p2: price + 4,
+      fillColor: '#f0b90b', fillOpacity: 0.16 },
+    { id: 'preview-vline', tool: 'v', color: '#e0a63a', width: 1.6,
+      t1: newest.t - 5 * HOUR, t2: newest.t - 5 * HOUR, p1: price, p2: price,
+      note: 'London open' },
+  ];
+}
+// Writes land here; `null` means "nobody has saved yet, show the sample again".
+let DRAWINGS = null;
+const drawingsFor = (interval) => DRAWINGS ?? sampleDrawings(candles(300, interval, 4152).at(-1));
 
 const ALERTS = [{
   id: 'preview-alert', pair: 'Gold / USD', symbol: 'XAUUSD', targetInput: '4180', target: 4180,
@@ -274,7 +284,7 @@ const MARKET = {
     symbol: 'XAUUSD', interval, status: 'Preview · sample bars', loading: false, failed: false,
     requestedBars: 300, intervalMs: INTERVALS.find((entry) => entry.value === interval)?.barMs || 0,
     intervals: INTERVALS.map(({ value, label, barMs }) => ({ value, label, barMs })),
-    candles: candles(300, interval, 4152), drawings: DRAWINGS,
+    candles: candles(300, interval, 4152), drawings: drawingsFor(interval),
     candleColors: { bull: '#0ab312', bear: '#e34f57' },
   }),
   skins: {
@@ -288,7 +298,7 @@ const MARKET = {
     appearance: { bodyUp: '#0ab312', bodyDown: '#e34f57', borderUp: '#0a8f12', borderDown: '#b93b44',
       wickUp: '#0a8f12', wickDown: '#b93b44', showBody: true, showBorder: true, showWick: true, previousClose: false },
   },
-  drawings: { drawings: DRAWINGS },
+  drawings: { drawings: drawingsFor('5') },
   quotes: { quotes: PAIRS.map(({ symbol, price, change }) => ({ symbol, price, change, display: String(price) })) },
 };
 
@@ -460,6 +470,19 @@ function api(pathname, method, body, url) {
   if (pathname === '/api/journal/strategies') {
     return { count: STRATEGIES.length, strategies: STRATEGIES.map((name, index) => ({ id: `preview-${index}`, name, description: '', entryRules: '', exitRules: '' })) };
   }
+  // The journal's automatic "also capture" asks the phone for another timeframe.
+  if (pathname === '/api/markets/candles' && method === 'GET') {
+    const wanted = url?.searchParams?.get('symbol') || 'XAUUSD';
+    const interval = url?.searchParams?.get('interval') || '5';
+    const limit = Math.min(1_000, Math.max(50, Number(url?.searchParams?.get('limit')) || 300));
+    const pair = PAIRS.find((entry) => entry.symbol === wanted) || PAIRS[0];
+    const meta = INTERVALS.find((entry) => entry.value === interval);
+    if (!meta) return { error: `Unknown interval '${interval}'` };
+    return {
+      symbol: pair.symbol, pair: pair.pair, interval, timeframe: meta.label,
+      candles: candles(limit, interval, pair.price),
+    };
+  }
   if (pathname === '/api/markets/pairs') return MARKET.pairs;
   if (pathname === '/api/markets/skins') return MARKET.skins;
   if (pathname === '/api/markets/candle-themes') return MARKET['candle-themes'];
@@ -543,7 +566,7 @@ function api(pathname, method, body, url) {
     const next = Array.isArray(body?.drawings)
       ? body.drawings.filter((d) => d && typeof d.id === 'string' && typeof d.tool === 'string').slice(0, 400)
       : [];
-    DRAWINGS.splice(0, DRAWINGS.length, ...next);
+    DRAWINGS = next;
     return { saved: true, count: next.length };
   }
   if (pathname === '/api/markets/skin' || pathname === '/api/markets/background' || pathname === '/api/markets/candles'

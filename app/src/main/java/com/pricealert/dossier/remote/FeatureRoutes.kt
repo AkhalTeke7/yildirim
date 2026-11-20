@@ -40,6 +40,7 @@ import com.pricealert.dossier.data.local.ChartPaneLayout
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
+import com.pricealert.dossier.data.local.CandleSnapshotter
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.pine.PineBar
 import com.pricealert.dossier.pine.PineCompatibility
@@ -850,9 +851,39 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             }
         }
 
-        // ------------------------------------------------------------- split view
+        // ------------------------------------------------------------- also-capture timeframe feed
 
-        /** What is on screen right now: the layout plus every visible pane. */
+        /**
+         * Recent bars for one instrument at one timeframe, for the web dashboard's
+         * automatic "also capture" of journal timeframes — the web has no feed of its
+         * own, so it asks the phone, the same short-lived one-shot feed the live chart
+         * pattern uses elsewhere. Never touches the pane feeds.
+         */
+        get("candles") {
+            call.require(deps) ?: return@get
+            val requested = call.query("symbol").orEmpty()
+            val meta = TRACKED_PAIRS.firstOrNull { it.symbol.equals(requested, true) || it.pair.equals(requested, true) }
+                ?: run { call.fail(HttpStatusCode.BadRequest, "Unknown instrument '$requested'"); return@get }
+            val interval = call.query("interval").orEmpty().ifBlank { DEFAULT_CHART_INTERVAL }
+            if (!ChartTimeframe.isSupported(interval)) {
+                call.fail(HttpStatusCode.BadRequest, "Unknown interval '$interval' — use ${ChartTimeframe.pairs.joinToString(" ") { it.first }}")
+                return@get
+            }
+            val limit = call.query("limit")?.toIntOrNull()?.coerceIn(50, 1_000) ?: 300
+            val timeframe = ChartTimeframe.of(interval) ?: run { call.fail(HttpStatusCode.BadRequest, "Unknown interval '$interval'"); return@get }
+            val bars = withContext(Dispatchers.IO) { CandleSnapshotter.recent(deps.app, meta.symbol, timeframe, limit) }
+            if (bars.isEmpty()) {
+                call.fail(HttpStatusCode.ServiceUnavailable, "Could not load ${ChartTimeframe.label(interval)} bars for ${meta.pair} — check the network or HistData import")
+                return@get
+            }
+            call.json(JSONObject()
+                .put("symbol", meta.symbol)
+                .put("pair", meta.pair)
+                .put("interval", interval)
+                .put("timeframe", ChartTimeframe.label(interval))
+                .put("candles", jsonArray(bars, RemoteJson::candle)))
+        }
+
         get("panes") {
             call.require(deps) ?: return@get
             call.json(panesJson(deps.app.chartPanes))

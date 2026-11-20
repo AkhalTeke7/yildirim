@@ -150,7 +150,10 @@ import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
+import com.pricealert.dossier.journal.JournalTimeframeImage
+import com.pricealert.dossier.data.local.CandleSnapshotter
 import com.pricealert.dossier.ui.journal.JournalImageRef
+import com.pricealert.dossier.ui.journal.JournalTimeframeOption
 import com.pricealert.dossier.ui.journal.SendToJournalSheet
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -970,7 +973,28 @@ private fun MarketCard(
     // confirmed SEND writes to the journal (silent-save was the old behavior).
     var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
     val timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval)
-    val saveJournalEntry: (String, List<String>, List<String>, String) -> Unit = { note, strategies, extraUris, journal ->
+    // The automatic timeframe captures offered by the send sheet: every chart
+    // timeframe but the one on screen. A backtest only offers the bars M1
+    // history can honestly aggregate.
+    val timeframeOptions = remember(replaying, railInterval) {
+        if (replaying) {
+            // Filter against the replay's numeric timeframe — the rail's legacy
+            // wire value does not always round-trip through ChartTimeframe.
+            val currentMinutes = replay?.timeframe ?: 1
+            ReplayClock.SUPPORTED_MINUTES.sorted()
+                .filter { it != currentMinutes }
+                .map { minutes ->
+                    ReplayClock.timeframeForMinutes(minutes)
+                        .let { JournalTimeframeOption(it.value, it.label) }
+                }
+        } else {
+            ChartTimeframe.entries
+                .map { it.value }
+                .filter { it != railInterval }
+                .map { JournalTimeframeOption(it, ChartTimeframe.label(it)) }
+        }
+    }
+    val saveJournalEntry: (String, List<String>, List<String>, String, List<JournalTimeframeOption>) -> Unit = { note, strategies, extraUris, journal, selectedTimeframes ->
         if (!journalBusy) {
             val chartBars = if (replaying) replayCandles else chart.candles
             journalBusy = true
@@ -980,6 +1004,27 @@ private fun MarketCard(
                     extraUris.mapIndexedNotNull { index, uri ->
                         runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
                             ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
+                    }
+                }
+                // The pictures for the asked-for timeframes: the replay's own
+                // aggregated bars during a backtest (never the live tape), else
+                // a one-shot feed for the timeframe — the tools ride along.
+                val tfCaptures = withContext(Dispatchers.IO) {
+                    selectedTimeframes.mapNotNull { option ->
+                        val candles = if (replaying && replay != null) {
+                            replay.candlesAt(ReplayClock.minutesForInterval(option.interval))
+                        } else {
+                            CandleSnapshotter.recent(
+                                context,
+                                market.symbol,
+                                ChartTimeframe.of(option.interval) ?: return@mapNotNull null,
+                            )
+                        }
+                        if (candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
+                        JournalTimeframeImage(
+                            label = option.label + if (replaying) " REPLAY" else "",
+                            candles = candles,
+                        )
                     }
                 }
                 val result = runCatching {
@@ -998,6 +1043,7 @@ private fun MarketCard(
                             timeframeMinutes = if (replaying) replay?.timeframe ?: 0
                             else ReplayClock.minutesForInterval(railInterval),
                             journal = journal,
+                            extraTimeframes = tfCaptures,
                         ),
                     )
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
@@ -1006,7 +1052,16 @@ private fun MarketCard(
                 Toast.makeText(
                     context,
                     when (result) {
-                        is JournalSendResult.Saved -> "Saved to journal · ${result.session} · ${result.time}"
+                        is JournalSendResult.Saved -> {
+                            val shortfall = selectedTimeframes.size - result.extraTimeframes
+                            buildString {
+                                append("Saved to journal · ${result.session} · ${result.time}")
+                                if (result.extraTimeframes > 0) {
+                                    append(" · +${result.extraTimeframes} timeframe${if (result.extraTimeframes > 1) "s" else ""}")
+                                }
+                                if (shortfall > 0) append(" · $shortfall could not be rendered")
+                            }
+                        }
                         is JournalSendResult.Failed -> "Could not save: ${result.message}"
                     },
                     Toast.LENGTH_LONG,
@@ -1046,8 +1101,9 @@ private fun MarketCard(
             sending = journalBusy,
             // The rail files into Live; a replay files into Backtest — both overridable.
             defaultJournal = if (replaying) "backtest" else "live",
+            timeframeOptions = timeframeOptions,
             onDismiss = { if (!journalBusy) journalSheetOpen = false },
-            onSend = { note, strategies, extraUris, journal -> saveJournalEntry(note, strategies, extraUris, journal) },
+            onSend = { note, strategies, extraUris, journal, tfs -> saveJournalEntry(note, strategies, extraUris, journal, tfs) },
         )
     }
 

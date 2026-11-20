@@ -22,6 +22,7 @@ import {
   CARD_THEMES, DEFAULT_THEME, drawShareCard, readShareImage, shareSlotTimeframe,
 } from '../share-card.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
+import { captureTimeframeImages } from '../timeframe-capture.js';
 import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
 import { replayPicker } from './replay-picker.js';
@@ -31,7 +32,7 @@ import {
 import {
   REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS, REPLAY_SEED_BARS, SUPPORTED_MINUTES,
   MINUTE_MS, minutesForInterval, intervalForMinutes, labelForMinutes,
-  clampLookbackMonths, nextSpeed,
+  clampLookbackMonths, nextSpeed, normalizeMinutes,
 } from '../replay-timeframes.js';
 import {
   btn, chip, continuous, crumb, el, eyebrow, hint, input, label, mono, numberTile, openSheet, render,
@@ -544,7 +545,7 @@ function snapshotIntervalMs(snapshot) {
 }
 
 /** Same plan detection, verdict, attachments and payload as Classic's sheet. */
-export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null, simulation = null } = {}) {
+export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null, simulation = null, timeframeOptions = [], fetchTimeframeCandles = null } = {}) {
   if (!snapshot?.symbol) { ctx.toast('Choose an instrument first', { tone: 'error' }); return null; }
   const drawings = chart?.getDrawings?.() || [];
   const plan = detectTradePlan(drawings);
@@ -571,6 +572,26 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       : Number(verdict.rMultiple) < 0 ? 'LOSS' : Number(verdict.rMultiple) > 0 ? 'WIN' : 'BE';
   const hasPlan = !!(plan && (entry != null || target != null || stop != null));
   const captured = chart?.toImageDataUrl?.() || null;
+  // The ALSO CAPTURE timeframes share the five-extra slot budget with photos.
+  const tfPicked = new Set();
+  const tfRow = el('div', { class: 'b-row b-row--wrap' });
+  const extraBudget = () => Math.max(0, 5 - extraImages.length - tfPicked.size);
+  function paintTimeframes() {
+    render(tfRow, ...timeframeOptions.map((option) => chip(option.label, {
+      active: tfPicked.has(option.interval),
+      onClick: () => {
+        if (tfPicked.has(option.interval)) tfPicked.delete(option.interval);
+        else if (extraBudget() > 0) tfPicked.add(option.interval);
+        else error.textContent = 'Up to 5 extra photos and timeframes.';
+        paintTimeframes();
+      },
+    })));
+  }
+  const tfSection = (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
+    ? tile({ wide: true, pad: 'lg' }, label('ALSO CAPTURE · TIMEFRAMES'),
+        hint('Rendered automatically with your tools — no screenshots to take by hand.'),
+        tfRow)
+    : null;
   const sheet = bentoSheet({ chart: ctx.chartSheets === true, eyebrow: 'Send to journal', title: snapshot.symbol, onClose: ctx.onChartSheetClose });
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
   const note = textarea({ value: noteDrawing?.note || '', label: 'Note', onInput: () => {} });
@@ -584,7 +605,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   let known = [];
   const attachInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   attachInput.addEventListener('change', async () => {
-    for (const file of Array.from(attachInput.files || []).slice(0, 5 - extraImages.length)) {
+    for (const file of Array.from(attachInput.files || []).slice(0, extraBudget())) {
       try { extraImages.push(await downscaleImage(file)); } catch (e) { error.textContent = e.message; }
     }
     attachInput.value = '';
@@ -622,6 +643,17 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const typed = note.value.trim();
+      // The automatic timeframe pictures — rendered offscreen with the chart's tools.
+      let tfImages = [];
+      if (tfPicked.size && typeof fetchTimeframeCandles === 'function') {
+        error.textContent = `Rendering ${tfPicked.size} timeframe${tfPicked.size > 1 ? 's' : ''}…`;
+        tfImages = await captureTimeframeImages({
+          chart,
+          snapshot,
+          picked: timeframeOptions.filter((option) => tfPicked.has(option.interval)),
+          fetchCandles: fetchTimeframeCandles,
+        });
+      }
       const payload = {
         pair: snapshot.pair || pairFromSymbol(snapshot.symbol), journalDate: date,
         direction: hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis',
@@ -636,7 +668,10 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
         tags: hasPlan ? `chart,${isShort ? 'Short' : 'Long'}` : 'chart,analysis', strategies,
         journal: journalSel,
         images: [...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
-          ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 }))],
+          ...[
+            ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
+            ...tfImages,
+          ].slice(0, 5).map((ref, index) => ({ ...ref, slot: index + 1 }))],
         createdAt: Date.now(),
         ...(simulation ? {
           direction: simulation.position.side === 'LONG' ? 'Long' : 'Short',
@@ -650,7 +685,8 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       };
       const saved = await saveTrade(payload);
       sheet.close();
-      ctx.toast(`Pinned to journal · ${stamp}`, { tone: 'ok' });
+      const shortfall = tfPicked.size - tfImages.length;
+      ctx.toast(`Pinned to journal · ${stamp}${shortfall > 0 ? ` · ${shortfall} timeframe${shortfall > 1 ? 's' : ''} could not be rendered` : ''}`, { tone: 'ok' });
       await onSaved?.(saved);
     } catch (e) {
       error.textContent = e.message || 'Could not file the entry';
@@ -664,6 +700,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
     tile({ wide: true, pad: 'lg' }, label('Plan'),
       hint(`${hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis'} · entry ${entry != null ? number(entry) : '—'} · stop ${stop != null ? number(stop) : '—'} · target ${target != null ? number(target) : '—'}`),
       hint(decided ? `The chart decided this trade: ${decidedResult}` : 'Files as OPEN until the box reaches its stop, target or right edge.')),
+    tfSection,
     tile({ wide: true, pad: 'lg' }, label('Journal'), journalRow, continuous(newFolder,
       btn('Add journal', { sm: true, icon: 'plus', onClick: async () => {
         const name = newFolder.value.trim(); if (!name) return;
@@ -673,10 +710,10 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       } }))),
     tile({ wide: true, pad: 'lg' }, label('Strategies'), strategyRow, hint('At least one is needed for Analyze.')),
     tile({ wide: true, pad: 'lg' }, label('Note'), note),
-    tile({ wide: true, pad: 'lg' }, label('Extra photos · up to 5'), attachmentRow, attachInput,
+    tile({ wide: true, pad: 'lg' }, label('Extra photos & timeframes · up to 5'), attachmentRow, attachInput,
       btn('Attach', { sm: true, variant: 'ghost', onClick: () => attachInput.click() })),
     error, btn('Pin to journal', { icon: 'check', wide: true, onClick: save }));
-  paintStrategies(); paintJournals(); paintAttachments();
+  paintStrategies(); paintJournals(); paintAttachments(); paintTimeframes();
   Promise.all([
     getFolders().then((p) => { folders = p.folders || []; paintJournals(); }).catch(() => {}),
     getStrategies().then((p) => {
@@ -853,6 +890,27 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   };
   const setMessage = (text) => { message = text; };
   const request = (action, extra = {}) => controlHistory({ symbol, action, ...extra });
+
+  // Other-timeframe candles for the journal's automatic capture: exactly what
+  // paint() would show for that timeframe — aggregated lookback plus the
+  // revealed M1 tape. Never live bars, never unrevealed ones.
+  if (host) {
+    host.candlesAt = async (minutes) => {
+      if (!started) return [];
+      const m = normalizeMinutes(minutes);
+      const aggregated = aggregateHistory(bars, m);
+      let cached = contextCache.get(m);
+      if (!cached) {
+        const data = await request('context', { before: sessionStart, lookbackMonths, timeframeMinutes: m });
+        cached = {
+          context: Array.isArray(data.context) ? data.context : [],
+          contextStart: Number(data.contextStart || sessionStart),
+        };
+        contextCache.set(m, cached);
+      }
+      return mergeAggregated(cached.context, aggregated);
+    };
+  }
 
   const picker = replayPicker('2000-01-01', '00:00');
   const { date, time } = picker;
@@ -1282,9 +1340,20 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   function sendJournal() {
     if (host?.onSendToJournal) { host.onSendToJournal(currentSimulation()); return; }
     const visible = visibleCandles();
+    // The automatic timeframe captures source their bars from this same
+    // replay host — revealed tape only, never the live feed — so the sheets'
+    // ALSO CAPTURE row works even without a markets-view host on top. When no
+    // host carries candlesAt there is nothing honest to offer; keep it hidden.
+    const alsoOptions = typeof host?.candlesAt === 'function'
+      ? SUPPORTED_MINUTES
+        .filter((minutes) => minutes !== timeframe)
+        .map((minutes) => ({ interval: intervalForMinutes(minutes), label: labelForMinutes(minutes) }))
+      : [];
     openSendToJournalSheet(ctx, {
       snapshot: { symbol, interval: intervalForMinutes(timeframe),
         intervalLabel: `${labelForMinutes(timeframe)} REPLAY`, candles: visible, replay: true },
+      timeframeOptions: alsoOptions,
+      fetchTimeframeCandles: (interval) => host.candlesAt(minutesForInterval(interval)),
     });
   }
   function exitReplay() {

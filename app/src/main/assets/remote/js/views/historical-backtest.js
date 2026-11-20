@@ -3,7 +3,7 @@ import {button, el, field, modal} from '../ui.js';
 import {aggregateHistory, mergeAggregated, mergeReplayBars, advanceHistoryTrade} from '../historical-simulation.js';
 import {
   REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS,
-  minutesForInterval, intervalForMinutes, labelForMinutes, clampLookbackMonths, nextSpeed,
+  minutesForInterval, intervalForMinutes, labelForMinutes, clampLookbackMonths, nextSpeed, normalizeMinutes,
 } from '../replay-timeframes.js';
 
 /**
@@ -62,6 +62,27 @@ export function openHistoricalBacktest(symbol, host = null) {
    */
   let keepRunning = false;
 
+  // The journal's automatic timeframe capture asks for other-timeframe candles.
+  // The answer is exactly what paint() shows for that timeframe: the aggregated
+  // lookback for the chosen start plus the revealed M1 tape — never live, never
+  // bars the replay has not revealed.
+  if (host) {
+    host.candlesAt = async (minutes) => {
+      if (!started) return [];
+      const m = normalizeMinutes(minutes);
+      const aggregated = aggregateHistory(bars, m);
+      let cached = contextCache.get(m);
+      if (!cached) {
+        const data = await request('context', { before: startMs, lookbackMonths, timeframeMinutes: m });
+        cached = {
+          context: Array.isArray(data.context) ? data.context : [],
+          contextStart: Number(data.contextStart || startMs),
+        };
+        contextCache.set(m, cached);
+      }
+      return mergeAggregated(cached.context, aggregated);
+    };
+  }
   const message = el('p', { class: 'history-status', role: 'status', text: 'Checking history on the phone…' });
   const note = el('p', { class: 'history-note', text: 'HistData bid M1 · fixed UTC−5 · simulated trades only. History is stored on the phone; the live chart and alerts are separate.' });
   const indexWarning = el('p', { class: 'history-warning', hidden: true, text: 'This index CFD is from a different provider than the live chart; quotes and contract details differ.' });

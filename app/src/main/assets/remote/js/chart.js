@@ -360,6 +360,10 @@ function saveDrawingStyles() {
   let pendingOffset = null;
   let userSpan = null;
   let userMid = null;
+  // Offscreen captures turn this on: the fitted window must hold the drawings'
+  // price anchors too, so a journal picture never crops the tools the trader
+  // asked to keep. The visible chart never sets it.
+  let fitDrawings = false;
   let alertMode = false;
   let draftPrice = null;
   let alerts = [];
@@ -456,9 +460,36 @@ function saveDrawingStyles() {
     const margin = (high - low) * 0.08;
     return { low: low - margin, high: high + margin };
   }
+  /** Lowest and highest price the drawn tools anchor to, or null when nothing does. */
+  function drawingAnchorRange() {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const d of drawings) {
+      if (!d || d.tool === 'v') continue;
+      for (const price of [d.p1, d.p2, d.stopPrice]) {
+        if (Number.isFinite(price)) { low = Math.min(low, price); high = Math.max(high, price); }
+      }
+    }
+    return Number.isFinite(low) ? { low, high } : null;
+  }
   function activeRange() {
     const [start, end] = windowRange();
     const fitted = fittedRange(start, end) || { low: 0, high: 1 };
+    if (fitDrawings) {
+      const anchors = drawingAnchorRange();
+      if (anchors) {
+        let low = Math.min(fitted.low, anchors.low);
+        let high = Math.max(fitted.high, anchors.high);
+        if (high - low < 1e-9) {
+          const pad = Math.abs(high) * 0.001 || 1e-4;
+          low -= pad; high += pad;
+        } else {
+          const pad = (high - low) * 0.04;
+          low -= pad; high += pad;
+        }
+        fitted.low = low; fitted.high = high;
+      }
+    }
     const span = userSpan ?? Math.max(1e-9, fitted.high - fitted.low);
     const mid = userMid ?? (fitted.low + fitted.high) / 2;
     return { low: mid - span / 2, span, fitted };
@@ -2620,6 +2651,9 @@ function buildDrawing(kind, a, b) {
       schedule();
     },
     setStyle(next) { style = { ...style, ...(next || {}) }; schedule(); },
+    getStyle() { return { ...style }; },
+    /** Offscreen captures: fit the price window to the drawings as well. */
+    setFitDrawings(next) { fitDrawings = next === true; schedule(); },
     setAlertMode(enabled) {
       cancelGesture();
       alertMode = enabled;

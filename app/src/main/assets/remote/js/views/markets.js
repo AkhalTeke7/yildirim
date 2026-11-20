@@ -12,6 +12,9 @@ import { t } from '../i18n.js';
 import { api, query } from '../api.js';
 import { openSendToJournal } from './send-to-journal.js';
 import {
+  SUPPORTED_MINUTES, intervalForMinutes, labelForMinutes, minutesForInterval,
+} from '../replay-timeframes.js';
+import {
   ALERT_CONDITIONS, applyConditionSelect, buildConfirmationFields,
   conditionHelp, DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
 } from '../alert-condition.js';
@@ -533,12 +536,36 @@ export default async function marketsView(ctx, container, feature) {
       replay: replayFlag === true,
     };
   }
+  // The automatic "also capture" timeframes for Send to journal: everything the
+  // rail offers except the one on screen (a replay only what its M1 tape can
+  // honestly aggregate). The candles come from the phone — the live one-shot
+  // feed, or the replay's own revealed bars via the host it fills in.
+  let activeReplayHost = null;
+  function journalTimeframeOptions() {
+    if (replaying) {
+      return SUPPORTED_MINUTES
+        .map((minutes) => ({ interval: intervalForMinutes(minutes), label: labelForMinutes(minutes) }))
+        .filter((option) => option.interval !== snapshot.interval);
+    }
+    return (Array.isArray(intervals) ? intervals : [])
+      .map((entry) => ({ interval: entry.value, label: entry.label }))
+      .filter((option) => option.interval !== snapshot.interval);
+  }
+  async function fetchJournalTimeframeCandles(interval) {
+    if (replaying && typeof activeReplayHost?.candlesAt === 'function') {
+      return activeReplayHost.candlesAt(minutesForInterval(interval));
+    }
+    const symbol = snapshot.liveSymbol || String(snapshot.symbol || '').replace(/^HISTDATA:/i, '');
+    const payload = await api.get(`/api/markets/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`);
+    return payload?.candles || [];
+  }
   const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', iconFactory: icon, title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
     snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
     historyDialog?.close();
-    historyDialog = replayDialog(snapshot.symbol, {
+    /** The host the replay fills in (candlesAt for other-timeframe captures). */
+    const replayHost = {
       overlay: replayOverlay,
       /** The same send-to-journal the top rail offers — reachable from the replay. */
       onSendToJournal: (simulation) => {
@@ -546,6 +573,8 @@ export default async function marketsView(ctx, container, feature) {
           chart,
           simulation,
           snapshot: snapshotForJournal(true),
+          timeframeOptions: journalTimeframeOptions(),
+          fetchTimeframeCandles: fetchJournalTimeframeCandles,
         });
       },
       /** Draw revealed history where the live feed normally goes. */
@@ -568,7 +597,9 @@ export default async function marketsView(ctx, container, feature) {
         // interval, candles and drawings to what the feed actually holds.
         api.get('/api/markets/chart').then((fresh) => applyChart(fresh)).catch(() => {});
       },
-    });
+    };
+    activeReplayHost = replayHost;
+    historyDialog = replayDialog(snapshot.symbol, replayHost);
   } });
   historyButton.classList.add('history-open');
   historyButton.setAttribute('aria-label', 'Replay backtest');
@@ -578,6 +609,8 @@ export default async function marketsView(ctx, container, feature) {
     sendToJournal({
       chart,
       snapshot: snapshotForJournal(replaying === true),
+      timeframeOptions: journalTimeframeOptions(),
+      fetchTimeframeCandles: fetchJournalTimeframeCandles,
     });
   } });
   journalButton.classList.add('chart-journal-button');

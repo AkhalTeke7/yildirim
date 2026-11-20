@@ -110,7 +110,11 @@ export function createChartDialogs(ctx) {
     replay: (symbol, host) => {
       replay?.exit?.();
       owned.delete(replay);
-      replay = openHistoricalBacktestSheet(ctx, symbol, { ...host, createPrompt: (opts) => bentoSheet({ ...opts, chart: true }) });
+      // Keep the host's identity: the replay assigns candlesAt to it so the
+      // journal's automatic timeframe capture can ask for other-timeframe bars.
+      const replayHost = host ? host : {};
+      replayHost.createPrompt = (opts) => bentoSheet({ ...opts, chart: true });
+      replay = openHistoricalBacktestSheet(ctx, symbol, replayHost);
       replay.panel.classList.add('b-chart-sheet'); owned.add(replay);
       // The shared controller calls .close() on disposal. Exit must also stop
       // running replay after its initial sheet has handed over to the canvas.

@@ -31,6 +31,27 @@ bento_workspaces = read("ui/bento/BentoWorkspaces.kt")
 bento_settings = read("ui/bento/BentoSystemScreens.kt")
 web_classic_settings = (ROOT / "app/src/main/assets/remote/js/views/settings.js").read_text(encoding="utf-8")
 web_bento_settings = (ROOT / "app/src/main/assets/remote/js/bento/views/settings.js").read_text(encoding="utf-8")
+web_bento_drawer = (ROOT / "app/src/main/assets/remote/js/bento/app.js").read_text(encoding="utf-8")
+
+
+def function_body(source: str, signature: str) -> str:
+    """The body of one Kotlin function, so a rule about one screen cannot be
+    satisfied by a line living on a different screen in the same file."""
+    start = source.index(signature)
+    depth, seen = 0, False
+    for i in range(start, len(source)):
+        if source[i] == "{":
+            depth, seen = depth + 1, True
+        elif source[i] == "}":
+            depth -= 1
+            if seen and depth == 0:
+                return source[start:i + 1]
+    raise AssertionError(f"unbalanced braces after {signature}")
+
+
+bento_drawer = function_body(bento_document, "fun BentoDrawer(")
+bento_server = function_body(bento_settings, "fun BentoServerScreen(")
+bento_settings_index = function_body(bento_settings, "fun BentoSettingsScreen(")
 components = read("ui/components/DossierComponents.kt")
 settings = read("ui/settings/SettingsScreen.kt")
 remote_json = read("remote/RemoteJson.kt")
@@ -70,8 +91,10 @@ for mode in ("NIGHT", "DAY", "DAWN", "NAVY", "CUSTOM"):
 assert "fun bentoPalette(mode: ThemeMode" in palette
 assert "fun bentoDossierColors(b: BentoColors): DossierColors" in palette
 assert "bentoDossierColors(LocalBentoColors.current)" in theme
-assert "BentoThemeSwatches" in bento_kit
-assert "BentoThemeSwatches(themeMode, onTheme)" in bento_kit
+# Exactly one definition, in the document that Appearance draws it from.
+assert "fun BentoThemeSwatches(" in bento_document
+assert bento_kit.count("fun BentoThemeSwatches(") == 0, "the duplicate swatch strip came back"
+assert "BentoMoreSheet" not in bento_kit, "the dead pre-drawer nav sheet came back"
 
 # ------------------------------------------ every destination, in both styles
 assert "private fun AppDrawer(" in classic_shell, "the classic hidden drawer stays"
@@ -112,7 +135,7 @@ assert "BentoGlyphPaths" in bento_glyphs, "the web glyph paths are missing"
 assert "BentoNativeScreen" in bento_router and "BentoMarketsScreen" in bento_router
 
 # --------------------------------------------------- a second graphic language
-for name in ("BentoTile", "BentoFlower", "BentoHeader", "BentoFloatingNav", "BentoMoreSheet", "BentoUiStyleCard"):
+for name in ("BentoTile", "BentoFlower", "BentoHeader", "BentoFloatingNav", "BentoUiStyleCard"):
     assert f"fun {name}(" in bento_kit or f"fun RowScope.{name}(" in bento_kit, name
 assert "Dossier.corner(28.dp)" in bento_kit
 for component in ("DossierCard", "DossierButton", "DossierTextField", "SectionLabel", "MonoLabel"):
@@ -126,24 +149,30 @@ assert "settings.uiStyle == UiStyle.BENTO" in settings
 assert "viewModel.setUiStyle(UiStyle.CLASSIC)" in settings
 assert "viewModel.setUiStyle(UiStyle.BENTO)" in settings
 assert "fun setUiStyle(style: UiStyle)" in settings
-assert "onUiStyle = appViewModel::setUiStyle" in bento_shell
+# The drawer no longer takes the style switch: it is not a settings page.
+assert "BentoDrawer(" in bento_shell
 # The complaint was that Bento's default made the old Classic switch unreachable:
-# AppScaffold early-returns before SettingsScreen. The exact Bento document now
-# puts the switch on its first-paint Settings index, its Appearance page, its
-# Desktop-mode page and in the drawer. Both web documents expose it too.
+# AppScaffold early-returns before SettingsScreen. Earlier this was "fixed" by
+# repeating the switch in the drawer, the settings index, the Desktop-mode page
+# and both web documents — which is the duplication the owner then asked to be
+# removed. It now has one home, Settings → Appearance, on both platforms.
+# One page, one pair of cards: Settings → Appearance.
 assert "Interface style" in bento_settings
-assert 'BentoChip("Classic"' in bento_settings and 'BentoChip("Bento"' in bento_settings
-assert "BentoUiStyleCard(" in bento_settings
-assert "appViewModel.setUiStyle(UiStyle.CLASSIC)" in bento_settings
-assert "appViewModel.setUiStyle(UiStyle.BENTO)" in bento_settings
-assert "Interface style" in bento_document
-assert 'BentoChip("Classic", active = uiStyle == UiStyle.CLASSIC' in bento_document
-assert 'BentoChip("Bento", active = uiStyle == UiStyle.BENTO' in bento_document
-assert "Interface style" in web_classic_settings
-assert "switchUi('classic')" in web_classic_settings and "switchUi('bento')" in web_classic_settings
-assert "open: id === 'appearance'" in web_classic_settings
+appearance = bento_settings.split('"appearance" ->', 1)[1].split('"engine" ->', 1)[0]
+assert appearance.count("BentoUiStyleCard(") == 2, "Appearance lost or repeated the style cards"
+assert bento_settings.count("BentoUiStyleCard(") == 2, "the style cards appear more than once"
 assert "Interface style" in web_bento_settings
 assert "UI_STYLES.map" in web_bento_settings and "switchUi(style.id)" in web_bento_settings
+# ...and nothing else may offer it. The drawer is a map of the app; Desktop mode
+# is about the server; the classic settings page links here instead of repeating.
+assert "Interface style" not in bento_drawer, "the drawer repeats the settings page"
+assert 'BentoChip("Classic"' not in bento_drawer
+assert "Interface style" not in bento_server, "Desktop mode repeats the settings page"
+assert "Interface style" not in web_bento_drawer
+assert "switchUi(" not in web_classic_settings, "the classic page repeats the UI switch"
+assert "switchUi(" not in web_bento_drawer
+# The one surviving switch, in Bento's Appearance page, still works both ways.
+assert "UI_STYLES.map" in web_bento_settings
 
 # --------------------------------------------------- API and preview parity
 assert '.put("uiStyle", settings.uiStyle.name)' in remote_json
@@ -159,5 +188,5 @@ assert "Exact mobile rebuild" in docs
 
 print(f"OK — native Bento covers {len(DESTINATIONS)} classic destinations, "
       f"{len(WEB_ROUTES)} web routes plus the nested surfaces, Classic is "
-      "preserved, and the phone-wide style switch is in Settings, the API, "
-      "the drawer, both Settings pages and the preview")
+      "preserved, and the phone-wide style switch has one home — Settings → "
+      "Appearance — with the API and the preview still serving it")

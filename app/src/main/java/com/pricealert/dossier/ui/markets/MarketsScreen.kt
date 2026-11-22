@@ -2863,9 +2863,9 @@ private fun ChartLookDialog(
                         "body" -> current.copy(showBody = value); "border" -> current.copy(showBorder = value); else -> current.copy(showWick = value)
                     } } })
                     Text(label, modifier = Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = palette.bone)
-                    ColorSwatch(up, "$label up color") { editingColor = "${part}Up" }
+                    ColorSwatch(up, "$label up color", onClick = { editingColor = "${part}Up" })
                     Spacer(Modifier.width(8.dp))
-                    ColorSwatch(down, "$label down color") { editingColor = "${part}Down" }
+                    ColorSwatch(down, "$label down color", onClick = { editingColor = "${part}Down" })
                 }
             }
             Spacer(Modifier.height(8.dp))

@@ -63,6 +63,14 @@ data class ServerStatus(
     /** Loopback address for the browser on this very phone. Loopback never enters a VPN tunnel, so unlike the LAN address it works with a VPN switched on. */
     val loopbackUrl: String? get() = if (running) "http://127.0.0.1:${boundPort.takeIf { it > 0 } ?: configuredPort}" else null
     val running: Boolean get() = state == ServerState.RUNNING
+    /**
+     * True when the phone holds an address on a network a peer could share.
+     *
+     * `false` means "reachable by nobody", and is only ever set from the live status:
+     * a freshly constructed [ServerStatus] has not looked yet, and reading "not
+     * joinable" from a default would answer 503 to everything.
+     */
+    val joinable: Boolean = true
     val uptimeMs: Long get() = if (startedAt <= 0L) 0L else System.currentTimeMillis() - startedAt
 }
 
@@ -180,6 +188,11 @@ class ServerManager(private val app: PriceAlertApp) {
                     }
                     sync.start()
                     watchNetwork()
+                    // The engine is up, so the phone is reachable until the network
+                    // says otherwise. `refreshNetwork` is synchronous but reaches
+                    // Android's connectivity services, which can refuse; a refusal
+                    // must not be read as "no address".
+                    _status.update { it.copy(joinable = true) }
                     refreshNetwork()
                     Log.i(TAG, "remote server listening on ${url ?: "port $boundPort"}")
                     StartOutcome.Started(boundPort, url)
@@ -404,8 +417,13 @@ class ServerManager(private val app: PriceAlertApp) {
             val addressChanged = current.addresses.firstOrNull { !it.ipv6 }?.host !=
                 all.firstOrNull { !it.ipv6 }?.host
             val hostnameUrl = current.hostnameUrl.takeIf { reachable && !addressChanged }
+            // Whether this phone is on a network someone else could be on. It is
+            // separate from `url`, which keeps the last good address so the pane can
+            // still show the user what to reconnect to once Wi-Fi returns.
+            val joinable = primary != null
             current.copy(
                 addresses = all,
+                joinable = joinable,
                 address = primary?.host,
                 ipUrl = ipUrl,
                 transport = primary?.transport.orEmpty(),
@@ -473,6 +491,10 @@ class ServerManager(private val app: PriceAlertApp) {
         return JSONObject()
             .put("state", current.state.name)
             .put("running", current.running)
+            // Unreachable means reachable-by-nobody: the listener is up, but this
+            // phone has no address on a shared link, so the next request can only
+            // arrive from this device.
+            .put("reachable", current.running && current.joinable)
             .put("port", port)
             .put("loopbackUrl", LocalNetwork.loopbackUrl(port))
             .put("ipUrl", current.ipUrl ?: JSONObject.NULL)

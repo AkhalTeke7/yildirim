@@ -130,8 +130,50 @@ private suspend fun PipelineContext<Unit, ApplicationCall>.guard(deps: ServerDep
         finish()
         return
     }
+    // The request reached the phone, the token in it is fine, and the answer to the
+    // question "can anything but this device reach me" is now no: the phone has no
+    // address on a shared link, so this is the last request that will arrive from
+    // where it came. That means "the handset is out of reach", and a browser asking
+    // for a page should be told so in the page's own words.
+    if (!deps.manager.status.value.joinable && !isOnThisPhone(address)) {
+        val path = call.request.path()
+        // Only a *page* is the phone being out of reach. A lost stylesheet, an icon
+        // or an API call arriving after Wi-Fi dropped is an ordinary failure, and
+        // answering it with a full document would either break the caller or paint
+        // the 503 into a page that is already loaded.
+        if (call.wantsDocument(path)) {
+            // The page is built by the same path that just reported the failure, so
+            // it must not be able to take the process down with it: a throw here is
+            // the 503 quietly turning into a 500 about a missing template.
+            val written = runCatching {
+                call.errorPage(deps, ServerErrorPages.State.PHONE_UNREACHABLE, path)
+                true
+            }.getOrElse { error ->
+                Log.e("Yildirim.Remote", "the 503 answer itself failed for $path", error)
+                false
+            }
+            if (!written) {
+                // Nothing has been sent yet, so the status goes out without a body
+                // rather than with a page that lies about what happened.
+                call.response.status(HttpStatusCode.ServiceUnavailable)
+            }
+            finish()
+            return
+        }
+    }
     deps.manager.noteRequest()
 }
+
+/**
+ * True when the peer is this very device.
+ *
+ * The dashboard is browsable on the phone itself, and there the loopback address is
+ * all that is needed — losing Wi-Fi does not make the phone out of reach of its own
+ * browser, and a page saying so would be nonsense.
+ */
+private fun isOnThisPhone(host: String?): Boolean = runCatching {
+    java.net.InetAddress.getByName(host?.trim().orEmpty()).isLoopbackAddress
+}.getOrDefault(false)
 
 /**
  * A browser page may only talk to the server it was served from. This is not
@@ -595,6 +637,25 @@ internal suspend fun ApplicationCall.fail(status: HttpStatusCode, message: Strin
             .put("description", status.description),
         status,
     )
+}
+
+/**
+ * True when this request is a person asking for a page, rather than a page asking
+ * for one of its parts.
+ *
+ * [wantsHtml] alone is not enough for the guard: a browser that lost Wi-Fi will
+ * re-request the stylesheet and the favicon of the page it is showing, and those
+ * carry `text/html` in their `Accept` like any navigation. The path is what tells
+ * them apart — a document either has no extension (`/`, `/bento.html`, a deep link
+ * that the shell answers) or is an `.html` — and an API call never qualifies, no
+ * matter what it says it accepts.
+ */
+internal fun ApplicationCall.wantsDocument(path: String): Boolean {
+    if (path == "/api" || path.startsWith("/api/")) return false
+    if (!wantsHtml()) return false
+    val file = path.substringAfterLast('/')
+    val extension = file.substringAfterLast('.', "")
+    return extension.isEmpty() || extension.equals("html", ignoreCase = true)
 }
 
 /**

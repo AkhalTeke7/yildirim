@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the parts of the error pages that a build would only catch by running them.
 
-Three things here are easy to get subtly wrong and impossible to see from a
+Four things here are easy to get subtly wrong and impossible to see from a
 screenshot, so they are asserted against the real files:
 
 1. Every `@name@` a template uses has a value in `ServerErrorPages`, and every value
@@ -13,6 +13,9 @@ screenshot, so they are asserted against the real files:
    what keeps a path like `/<script>` from becoming markup. The reference
    implementation is ported here in four lines and checked against cases the Kotlin
    side is documented to handle.
+4. The 503 is reachable and stays narrow: a lost stylesheet or an API call must not
+   be answered with a page, a browser on the phone itself must not be told the phone
+   is out of reach, and `joinable` must never default to "unreachable".
 """
 from __future__ import annotations
 
@@ -139,6 +142,49 @@ if not cookie_name:
 elif f"'{cookie_name.group(1)}'" not in js:
     fail(f"js/ui-style.js does not write the {cookie_name.group(1)} cookie")
 
+# ------------------------------------------------- 4. the 503 is reachable, and narrow
+routes = (ROOT / "app/src/main/java/com/pricealert/dossier/remote/ServerRoutes.kt").read_text(
+    encoding="utf-8")
+
+if "ServerErrorPages.State.PHONE_UNREACHABLE" not in routes:
+    fail("no route answers with the 503 state: the page exists but nothing serves it")
+
+# The guard must only cover requests for a *page*. A browser that lost Wi-Fi keeps
+# asking for its stylesheet and its favicon, and those say text/html too — giving
+# them a document is how a 503 ends up painting over an already-loaded page.
+if "fun ApplicationCall.wantsDocument(" not in routes:
+    fail("wantsDocument is missing: the 503 would answer stylesheet requests too")
+
+body = re.search(r"internal fun ApplicationCall\.wantsDocument\(path: String\): Boolean \{(.*?)\n\}",
+                 routes, re.S)
+if not body:
+    fail("could not read wantsDocument")
+else:
+    text = body.group(1)
+    if 'startsWith("/api/")' not in text:
+        fail("wantsDocument no longer excludes /api/: an API call would get a page")
+    if 'extension.isEmpty() || extension.equals("html"' not in text:
+        fail("wantsDocument no longer limits itself to documents (extension-less or .html)")
+
+# A loopback browser is the phone itself; Wi-Fi being down does not put the phone out
+# of its own reach, and a page saying so would be nonsense.
+if "isOnThisPhone(address)" not in routes:
+    fail("the 503 does not exempt a browser running on the phone itself")
+
+# `joinable` is what the guard reads, and a default of false would 503 everything.
+manager = (ROOT / "app/src/main/java/com/pricealert/dossier/remote/ServerManager.kt").read_text(
+    encoding="utf-8")
+if "val joinable: Boolean = true" not in manager:
+    fail("ServerStatus.joinable does not default to true: every request would answer 503")
+if "val joinable = primary != null" not in manager:
+    fail("refreshNetwork does not record whether the phone is on a shared link")
+if 'put("reachable", current.running && current.joinable)' not in manager:
+    fail("/api/status no longer reports reachability, so a script cannot tell why it failed")
+
+# The guard's own 503 must not be able to turn into a 500 about a missing template.
+if "the 503 answer itself failed" not in routes:
+    fail("the 503 page is not guarded against its own failure")
+
 # Every state the enum defines must be one the page can actually be served with.
 states = re.findall(r"^        ([A-Z_]+)\(\n            (\d{3}),", kotlin, re.M)
 if [code for _, code in states] != ["404", "401", "500", "503"]:
@@ -150,4 +196,4 @@ if problems:
         print("FAIL:", problem)
     print(f"\n{len(problems)} problem(s)")
     sys.exit(1)
-print("\nOK — placeholders, stylesheet classes, rendering and the style cookie agree")
+print("\nOK — placeholders, stylesheet classes, rendering, the style cookie and the 503 rule agree")

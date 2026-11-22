@@ -91,8 +91,22 @@ const sheet = openSendToJournalSheet(ctx, {
   timeframeOptions: tfOptions, fetchTimeframeCandles,
 });
 const doc = window.document;
-const label = [...doc.querySelectorAll('.b-label, .b-tile__label, label, div')]
-  .find((n) => n.children.length === 0 && /ALSO CAPTURE/.test(n.textContent || ''));
+const journalCard = doc.querySelector('.b-send-card--rose');
+assert(journalCard && !/Add journal/i.test(journalCard.textContent), 'Send journal to only selects an existing journal');
+const plus = doc.querySelector('.b-send-attach');
+const filePicker = doc.querySelector('.b-send-card--amber input[type="file"]');
+assert(plus && plus.getAttribute('contenteditable') === 'true', 'the compact plus target accepts clipboard paste');
+assert(filePicker && filePicker.accept === 'image/*', 'the same card has an image file picker');
+let pickerOpened = false;
+filePicker.click = () => { pickerOpened = true; };
+plus.click();
+assert(pickerOpened, 'clicking the plus opens the image file picker');
+const pasteEvent = new window.Event('paste', { bubbles: true, cancelable: true });
+Object.defineProperty(pasteEvent, 'clipboardData', { value: { items: [] } });
+plus.dispatchEvent(pasteEvent);
+assert(pasteEvent.defaultPrevented, 'the plus target handles paste instead of inserting clipboard text');
+const label = [...doc.querySelectorAll('.b-send-card__label, .b-label, .b-tile__label, label, div')]
+  .find((n) => n.children.length === 0 && /ALSO CAPTURE/i.test(n.textContent || ''));
 assert(label, 'the ALSO CAPTURE tile renders in the Bento sheet');
 const tile = label.closest('.b-tile') || label.parentElement;
 const chip = [...tile.querySelectorAll('.b-chip, button')].find((n) => n.textContent.trim() === '30M');

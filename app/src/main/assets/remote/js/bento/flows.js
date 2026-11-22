@@ -13,7 +13,7 @@ import { formatRealisedPnl, realisedPnl, tradeOutcome } from '../journal-values.
 
 import {
   api, report, getSessions, getTrades, getFolders, getStrategies, getJournalPairs,
-  saveTrade, updateTrade, deleteTrade, duplicateTrade, createFolder, createStrategy,
+  saveTrade, updateTrade, deleteTrade, duplicateTrade, createStrategy,
   deleteStrategy, saveSettings, getHistory, getHistoryProgress, controlHistory,
   markInboxRead, clearInbox, getNewsCountries,
 } from './actions.js';
@@ -591,7 +591,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   sheet.panel.classList.add('b-send-sheet');
   sheet.root.classList.add('b-send-journal');
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
-  const note = textarea({ value: noteDrawing?.note || '', label: 'Note', onInput: () => {} });
+  const note = textarea({ value: noteDrawing?.note || '', label: 'Note', class: 'b-send-note__field', onInput: () => {} });
   const chosen = new Set();
   const extraImages = [];
   const strategyRow = el('div', { class: 'b-row b-row--wrap' });
@@ -601,17 +601,62 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   let folders = [];
   let known = [];
   const attachInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
-  attachInput.addEventListener('change', async () => {
-    for (const file of Array.from(attachInput.files || []).slice(0, extraBudget())) {
+  async function addAttachmentFiles(files) {
+    const images = Array.from(files || []).filter((file) => file && (!file.type || file.type.startsWith('image/')));
+    const budget = extraBudget();
+    if (!images.length) {
+      error.textContent = 'No image found — paste an image or choose a photo.';
+      return;
+    }
+    if (!budget) {
+      error.textContent = 'Up to 5 extra photos and timeframes.';
+      return;
+    }
+    error.textContent = '';
+    for (const file of images.slice(0, budget)) {
       try { extraImages.push(await downscaleImage(file)); } catch (e) { error.textContent = e.message; }
     }
-    attachInput.value = '';
+    if (images.length > budget) error.textContent = 'Up to 5 extra photos and timeframes.';
     paintAttachments();
+  }
+  function pasteAttachment(event) {
+    const files = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    event.preventDefault();
+    if (!files.length) {
+      error.textContent = 'No image found — copy an image, then paste it in the + box.';
+      return;
+    }
+    void addAttachmentFiles(files);
+  }
+  function newAttachmentTarget() {
+    const target = el('div', {
+      class: 'b-send-attach', role: 'button', tabindex: '0', contenteditable: 'true', spellcheck: 'false',
+      'aria-label': 'Add a photo: paste an image or click to choose',
+      title: 'Paste an image here, or click to choose a photo',
+    }, icon('plus', 22, { bare: true }));
+    target.addEventListener('click', () => attachInput.click());
+    target.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        attachInput.click();
+      }
+    });
+    target.addEventListener('paste', pasteAttachment);
+    return target;
+  }
+  attachInput.addEventListener('change', () => {
+    const files = Array.from(attachInput.files || []);
+    attachInput.value = '';
+    if (files.length) void addAttachmentFiles(files);
   });
   function paintAttachments() {
-    render(attachmentRow, ...extraImages.map((src, index) => tile({ pad: 'sm' },
+    const previews = extraImages.map((src, index) => tile({ pad: 'sm' },
       el('img', { src, alt: `Attachment ${index + 1}`, style: { width: '100%', borderRadius: '10px' } }),
-      btn('Remove', { sm: true, variant: 'quiet', onClick: () => { extraImages.splice(index, 1); paintAttachments(); } }))));
+      btn('Remove', { sm: true, variant: 'quiet', onClick: () => { extraImages.splice(index, 1); paintAttachments(); } })));
+    render(attachmentRow, ...previews, extraBudget() > 0 ? newAttachmentTarget() : null);
   }
   function paintStrategies() {
     render(strategyRow, ...known.map((name) => chip(name, {
@@ -627,7 +672,6 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       active: journalSel === entry.id, onClick: () => { journalSel = entry.id; paintJournals(); },
     })));
   }
-  const newFolder = input({ label: 'New journal', placeholder: 'Scalp live' });
   async function save(event) {
     const button = event.currentTarget; // currentTarget is null after the first await.
     button.disabled = true;
@@ -721,19 +765,12 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
     (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
       ? sendCard('04', 'lime', 'clock', 'Also capture · timeframes', true,
         el('p', { class: 'b-send-sub', text: 'Rendered automatically with your tools — no screenshots to take by hand.' }), tfRow) : null,
-    sendCard('05', 'rose', 'send', 'Send journal to', false, journalRow, continuous(newFolder,
-      btn('Add journal', { sm: true, icon: 'plus', onClick: async () => {
-        const name = newFolder.value.trim(); if (!name) return;
-        const answer = await report(ctx, () => createFolder(name), 'Journal created');
-        if (!answer.ok) return;
-        folders.push(answer.result); journalSel = answer.result.id; paintJournals();
-      } }))),
+    sendCard('05', 'rose', 'send', 'Send journal to', false, journalRow),
     sendCard('06', 'teal', 'dossierStrategy', 'Strategies · pick one or more', false,
       strategyRow, el('p', { class: 'b-send-sub', text: 'At least one is needed for Analyze.' })),
     sendCard('07', 'ink', 'dossierNote', 'Note', true, note),
     sendCard('08', 'amber', 'share', 'Extra photos & timeframes · up to 5', true,
-      attachmentRow, attachInput,
-      btn('Attach photo', { class: 'b-send-attach', icon: 'image', onClick: () => attachInput.click() })));
+      attachmentRow, attachInput));
   sheet.repaint(
     el('div', { class: 'b-send-topbar' },
       el('span', { class: 'b-send-topbar__title', text: 'Send to journal' }),

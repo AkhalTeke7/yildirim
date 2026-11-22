@@ -372,18 +372,11 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(18.dp))
                 MonoLabel("CUSTOM THEME", palette.muted)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Two colours run the whole page. Text, panels, lines and states derive themselves — the button label always stays readable on its button.",
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 11.sp,
-                    color = palette.dim,
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 CustomThemeColorRow(label = "Page", hex = draftBg) { pickColor = "background" }
-                Spacer(Modifier.height(8.dp))
-                CustomThemeColorRow(label = "Button", hex = draftFilled) { pickColor = "filled" }
                 Spacer(Modifier.height(10.dp))
+                CustomThemeColorRow(label = "Button", hex = draftFilled) { pickColor = "filled" }
+                Spacer(Modifier.height(14.dp))
                 DossierButton(
                     "Apply custom theme",
                     { ThemePreview.clear(); onCustomTheme(draftBg, draftFilled) },
@@ -961,7 +954,7 @@ private fun CustomThemeColorRow(label: String, hex: String, onPick: () -> Unit) 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ColorSwatch(rgb?.or(0xFF000000L) ?: 0xFF000000L, label, onPick)
+        ColorSwatch(rgb?.or(0xFF000000L) ?: 0xFF000000L, label, onPick, size = 32.dp)
         Column(Modifier.weight(1f)) {
             MonoLabel(label.uppercase(), palette.dim)
             Spacer(Modifier.height(2.dp))

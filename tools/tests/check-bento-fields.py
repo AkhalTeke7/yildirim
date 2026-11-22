@@ -32,6 +32,7 @@ flows_js = (remote / "js/bento/flows.js").read_text(encoding="utf-8")
 kotlin = root / "app/src/main/java/com/pricealert/dossier"
 design_kt = (kotlin / "ui/bento/BentoDesign.kt").read_text(encoding="utf-8")
 palette_kt = (kotlin / "ui/theme/BentoPalette.kt").read_text(encoding="utf-8")
+glyphs_kt = (kotlin / "ui/bento/BentoGlyphs.kt").read_text(encoding="utf-8")
 
 bento_sources = sorted((remote / "js/bento").rglob("*.js"))
 
@@ -146,26 +147,34 @@ for path in sorted((kotlin / "ui/bento").glob("*.kt")):
         offenders.append(path.name)
 assert not offenders, f"a bare text field outside the tile: {offenders}"
 
-# A badge catalogue that names a glyph the sheet does not draw is a silent link
-# glyph in the corner of a field — check every name against the sheet itself.
+# A badge catalogue that names a glyph neither the sheet nor the line paths
+# draw is a silent fallback in the corner of a field — check both registries.
 sheet_js = (remote / "js/bento/icon-sheet.js").read_text(encoding="utf-8")
 sheet_names = set(re.findall(r"\n  ([a-z][a-z0-9]*): \{", sheet_js.split("export const SHEET = {", 1)[1]))
 assert len(sheet_names) >= 60, f"the sheet names did not parse: {sorted(sheet_names)[:5]}"
 
 field_icons_block = kit_js.split("const FIELD_ICONS = [", 1)[1].split("];", 1)[0]
-targets = re.findall(r", '([a-z][a-z0-9]*)'\]", field_icons_block)
+targets = re.findall(r", '([a-z][A-Za-z0-9]*)'\]", field_icons_block)
 assert len(targets) >= 20, f"the catalogue did not parse: {targets[:5]}"
-bad = sorted(set(targets) - sheet_names)
-assert not bad, f"FIELD_ICONS names glyphs the sheet does not draw: {bad}"
+# Field badges resolve against both Bento's decorative sheet and its line-glyph
+# paths. Some meanings (for example candles and RSI activity) are paths only.
+path_block = icons_js.split("const PATHS = {", 1)[1].split("\n};", 1)[0]
+path_names = set(re.findall(r"^\s{2}([a-z][A-Za-z0-9]*): \[", path_block, re.M))
+web_glyph_names = sheet_names | path_names
+bad = sorted(set(targets) - web_glyph_names)
+assert not bad, f"FIELD_ICONS names glyphs absent from both the sheet and line paths: {bad}"
 
 sheet_kt = (kotlin / "ui/bento/BentoIconSheet.kt").read_text(encoding="utf-8")
-kt_names = set(re.findall(r'\n\s+"([a-z][a-z0-9]*)" to BentoSheetGlyph', sheet_kt))
+kt_names = set(re.findall(r'\n\s+"([a-z][A-Za-z0-9]*)" to BentoSheetGlyph', sheet_kt))
 assert len(kt_names) >= 60, f"the phone's sheet names did not parse: {len(kt_names)}"
+kt_path_block = glyphs_kt.split("val PATHS: Map<String, List<String>> = mapOf(", 1)[1].split("\n    )", 1)[0]
+kt_path_names = set(re.findall(r'^\s+"([a-z][A-Za-z0-9]*)" to listOf\(', kt_path_block, re.M))
+kt_glyph_names = kt_names | kt_path_names
 kt_block = design_kt.split("internal fun bentoFieldIcon", 1)[1].split("\n}\n", 1)[0]
-kt_targets = re.findall(r'-> "([a-z][a-z0-9]*)"', kt_block)
+kt_targets = re.findall(r'-> "([a-z][A-Za-z0-9]*)"', kt_block)
 assert len(kt_targets) >= 20, f"the phone's catalogue did not parse: {kt_targets[:5]}"
-bad_kt = sorted(set(kt_targets) - kt_names)
-assert not bad_kt, f"bentoFieldIcon names glyphs the phone's sheet does not draw: {bad_kt}"
+bad_kt = sorted(set(kt_targets) - kt_glyph_names)
+assert not bad_kt, f"bentoFieldIcon names glyphs absent from both the sheet and line paths: {bad_kt}"
 
 # Nothing may have been left behind as a "temporary" input style.
 for legacy in (".b-input, .b-textarea, .b-select {"):

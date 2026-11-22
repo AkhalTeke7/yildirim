@@ -32,6 +32,7 @@ bento_settings = read("ui/bento/BentoSystemScreens.kt")
 web_classic_settings = (ROOT / "app/src/main/assets/remote/js/views/settings.js").read_text(encoding="utf-8")
 web_bento_settings = (ROOT / "app/src/main/assets/remote/js/bento/views/settings.js").read_text(encoding="utf-8")
 web_bento_drawer = (ROOT / "app/src/main/assets/remote/js/bento/app.js").read_text(encoding="utf-8")
+web_ui_style = (ROOT / "app/src/main/assets/remote/js/ui-style.js").read_text(encoding="utf-8")
 
 
 def function_body(source: str, signature: str) -> str:
@@ -160,9 +161,18 @@ assert "BentoDrawer(" in bento_shell
 assert "Interface style" in bento_settings
 appearance = bento_settings.split('"appearance" ->', 1)[1].split('"engine" ->', 1)[0]
 assert appearance.count("BentoUiStyleCard(") == 2, "Appearance lost or repeated the style cards"
+custom_theme = appearance.split('BentoLabel("Custom theme")', 1)[1].split('BentoLabel("Interface style")', 1)[0]
+assert 'trailing = {' in custom_theme and '.size(34.dp)' in custom_theme
+assert 'BentoHint(' not in custom_theme, "the crossed-out helper copy returned above the color fields"
+assert 'BentoGlyph("palette", size = 15.dp' in custom_theme
+assert 'Spacer(Modifier.height(4.dp))' in custom_theme, "the apply action needs a little separation from the fields"
+classic_theme_row = function_body(settings, "private fun CustomThemeColorRow(")
+assert 'ColorSwatch(' in classic_theme_row and 'size = 32.dp' in classic_theme_row
+assert 'Two colours run the whole page.' not in settings
 assert bento_settings.count("BentoUiStyleCard(") == 2, "the style cards appear more than once"
 assert "Interface style" in web_bento_settings
-assert "UI_STYLES.map" in web_bento_settings and "switchUi(style.id)" in web_bento_settings
+assert "createStyleChoices()" in web_bento_settings
+assert "for (const style of UI_STYLES)" in web_ui_style and "switchUi(style.id)" in web_ui_style
 # ...and nothing else may offer it. The drawer is a map of the app; Desktop mode
 # is about the server; the classic settings page links here instead of repeating.
 assert "Interface style" not in bento_drawer, "the drawer repeats the settings page"
@@ -171,8 +181,9 @@ assert "Interface style" not in bento_server, "Desktop mode repeats the settings
 assert "Interface style" not in web_bento_drawer
 assert "switchUi(" not in web_classic_settings, "the classic page repeats the UI switch"
 assert "switchUi(" not in web_bento_drawer
-# The one surviving switch, in Bento's Appearance page, still works both ways.
-assert "UI_STYLES.map" in web_bento_settings
+# The one surviving switch, in Bento's Appearance page, delegates to the
+# shared renderer whose buttons switch in both directions.
+assert "createStyleChoices()" in web_bento_settings
 
 # --------------------------------------------------- API and preview parity
 assert '.put("uiStyle", settings.uiStyle.name)' in remote_json

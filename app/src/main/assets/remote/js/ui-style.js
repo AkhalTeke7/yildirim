@@ -29,7 +29,24 @@ export function getUiStyle() {
 export function setUiStyle(style) {
   const value = style === 'bento' ? 'bento' : 'classic';
   try { localStorage.setItem(KEY, value); } catch { /* private mode */ }
+  rememberForServer(value);
   return value;
+}
+
+/**
+ * The same choice, in a cookie, for the server.
+ *
+ * An error page is the phone's own answer to a request that failed — it is sent
+ * before any of this JavaScript runs, so it cannot read `localStorage`. A cookie
+ * travels with the navigation instead, and `ServerRoutes` draws Classic or Bento
+ * from it. Name and lifetime match `ServerErrorPages.STYLE_COOKIE`.
+ */
+const COOKIE = 'yildirim_ui_style';
+
+function rememberForServer(style) {
+  try {
+    document.cookie = `${COOKIE}=${style === 'bento' ? 'bento' : 'classic'}; path=/; max-age=31536000; samesite=strict`;
+  } catch { /* private mode, or cookies refused: the phone's own style is the fallback */ }
 }
 
 export function isMobileViewport() {

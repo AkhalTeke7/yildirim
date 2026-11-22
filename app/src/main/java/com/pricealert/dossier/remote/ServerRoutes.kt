@@ -3,6 +3,7 @@ package com.pricealert.dossier.remote
 import android.util.Log
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.R
+import com.pricealert.dossier.ui.theme.UiStyle
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -32,6 +33,7 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.close
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -74,10 +76,14 @@ fun Application.remoteModule(deps: ServerDeps) {
         exception<Throwable> { call, cause ->
             if (cause is CancellationException) throw cause
             Log.e("Yildirim.Remote", "request failed: ${call.request.path()}", cause)
-            call.fail(
-                HttpStatusCode.InternalServerError,
-                cause.message?.take(300) ?: cause::class.java.simpleName,
-            )
+            if (call.wantsHtml()) {
+                call.errorPage(deps, ServerErrorPages.State.SERVER_FAULT, call.request.path())
+            } else {
+                call.fail(
+                    HttpStatusCode.InternalServerError,
+                    cause.message?.take(300) ?: cause::class.java.simpleName,
+                )
+            }
         }
     }
 
@@ -463,7 +469,11 @@ private fun Route.dashboardAssets(deps: ServerDeps) {
     get("/{path...}") {
         val requested = call.parameters.getAll("path")?.joinToString("/").orEmpty()
         if (requested.startsWith("api/") || requested == "api" || requested.startsWith("ws")) {
-            call.fail(HttpStatusCode.NotFound, "No such endpoint: /$requested")
+            if (call.wantsHtml()) {
+                call.errorPage(deps, ServerErrorPages.State.NOT_FOUND, "/$requested")
+            } else {
+                call.fail(HttpStatusCode.NotFound, "No such endpoint: /$requested")
+            }
             return@get
         }
         call.serveAsset(deps, requested)
@@ -530,8 +540,11 @@ private suspend fun ApplicationCall.serveAsset(deps: ServerDeps, relativePath: S
                 return
             }
         }
-        if (clean.startsWith("api/")) {
-            respondText(NOT_FOUND_HTML, ContentType.Text.Html, HttpStatusCode.NotFound)
+        // A page asks for a document and a script asks for data: the Accept header
+        // says which, so a browser gets the error surface and `fetch` keeps getting
+        // the one JSON shape the dashboard parses.
+        if (wantsHtml()) {
+            errorPage(deps, ServerErrorPages.State.NOT_FOUND, "/$clean")
         } else {
             fail(HttpStatusCode.NotFound, "Not found: /$clean")
         }
@@ -584,6 +597,103 @@ internal suspend fun ApplicationCall.fail(status: HttpStatusCode, message: Strin
     )
 }
 
+/**
+ * True when the caller is a browser asking for a document rather than a script or a
+ * test asking for data.
+ *
+ * The dashboard's own `api.js` always sends `Accept: application/json`, which is what
+ * keeps a failed API call answering with the JSON shape it parses. A navigation sends
+ * `text/html`, and anything that sends no preference at all gets the page, because a
+ * message in a browser's address bar is read by a person.
+ */
+internal fun ApplicationCall.wantsHtml(): Boolean {
+    // An upgrade is a socket, never a page.
+    if (request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)) return false
+    val accept = request.headers[HttpHeaders.Accept]?.lowercase(Locale.ROOT) ?: return true
+    if (accept.contains("text/html")) return true
+    if (accept.contains("application/json")) return false
+    return true
+}
+
+/**
+ * Sends one of the two error surfaces, in the style this browser last chose.
+ *
+ * The templates are read from `assets/remote/` every time rather than cached: this
+ * path only runs after something already went wrong, the files are a few kilobytes,
+ * and a stale copy of an error page is exactly the thing that would keep describing
+ * a failure that has been fixed. A missing or unreadable asset is not allowed to
+ * turn a 404 into a 500 — it falls back to the plain text the old page was.
+ */
+internal suspend fun ApplicationCall.errorPage(
+    deps: ServerDeps,
+    state: ServerErrorPages.State,
+    path: String,
+    action: ServerErrorPages.Action = ServerErrorPages.Action(),
+) {
+    val wanted = ServerErrorPages.styleFor(
+        query = request.queryParameters[ServerErrorPages.STYLE_QUERY],
+        cookie = ServerErrorPages.styleCookieValue(request.headers[HttpHeaders.Cookie]),
+        header = request.headers[ServerErrorPages.STYLE_HEADER],
+        fallback = currentUiStyle(deps),
+    )
+    val asset = if (wanted == UiStyle.BENTO) "error-bento.html" else "error-classic.html"
+    val template = runCatching {
+        deps.app.assets.open("remote/$asset").use { it.readBytes() }
+    }.getOrNull()
+
+    if (template == null) {
+        Log.e("Yildirim.Remote", "error template $asset could not be read")
+        (if (state == ServerErrorPages.State.UNAUTHORISED) {
+            fail(HttpStatusCode.Unauthorized, PAIR_HINT)
+        } else {
+            fail(HttpStatusCode.NotFound, "Not found: $path")
+        })
+        return
+    }
+
+    // The page is the last thing this request does, so nothing here may throw: a
+    // status read that fails would turn the 404 the reader needs into the 500 they
+    // are already looking at.
+    val handset = runCatching {
+        val current = deps.manager.status.value
+        ServerErrorPages.handsetLine(
+            running = current.running,
+            state = current.state.name,
+            error = current.error,
+            paired = deps.auth.deviceFor(bearerToken()) != null,
+        )
+    }.getOrDefault("paired · unknown")
+
+    val report = ServerErrorPages.Report(
+        state = state,
+        path = path,
+        requestId = ServerErrorPages.requestId(path),
+        handset = handset,
+        action = action,
+    )
+    val html = ServerErrorPages.page(template.decodeToString(), report)
+
+    response.headers.append(HttpHeaders.CacheControl, "no-store")
+    // Remember the choice for the next navigation: the page just told the browser
+    // which style it drew, and a reload should not flip back to the phone's default.
+    response.headers.append(HttpHeaders.SetCookie, ServerErrorPages.styleCookie(wanted))
+    respondBytes(
+        html.toByteArray(Charsets.UTF_8),
+        ContentType.Text.Html,
+        HttpStatusCode.fromValue(state.code),
+    )
+}
+
+/**
+ * The style the phone itself is drawing in.
+ *
+ * Settings are read once per page rather than observed: an error page is a snapshot
+ * of one failure, and the flow's first value is the same one the app has been
+ * showing. A failure to read settings is not worth failing the page over.
+ */
+private suspend fun currentUiStyle(deps: ServerDeps): UiStyle =
+    runCatching { deps.app.settings.settings.first().uiStyle }.getOrDefault(UiStyle.BENTO)
+
 /** One success shape for actions that have nothing to return but a message. */
 internal suspend fun ApplicationCall.ok(message: String, extra: JSONObject.() -> Unit = {}) {
     json(JSONObject().put("ok", true).put("message", message).apply(extra))
@@ -600,7 +710,13 @@ internal suspend fun ApplicationCall.bodyObject(): JSONObject {
 internal suspend fun ApplicationCall.require(deps: ServerDeps): PairedDevice? {
     val device = deps.auth.deviceFor(bearerToken())
     if (device == null) {
-        fail(HttpStatusCode.Unauthorized, PAIR_HINT)
+        // A document request has nowhere to show a JSON body: it gets the pairing
+        // page instead, which is what the dashboard would have drawn anyway.
+        if (wantsHtml()) {
+            errorPage(deps, ServerErrorPages.State.UNAUTHORISED, request.path())
+        } else {
+            fail(HttpStatusCode.Unauthorized, PAIR_HINT)
+        }
         return null
     }
     deps.auth.touch(device, request.origin.remoteHost)
@@ -711,9 +827,3 @@ internal fun defaultDeviceName(address: String): String {
     return if (tail.isBlank() || tail == address) "Browser" else "Browser · $tail"
 }
 
-private val NOT_FOUND_HTML = """
-    <!doctype html><meta charset="utf-8"><title>Yildirim · not found</title>
-    <body style="background:#0a0a0a;color:#e9e4d6;font:14px/1.6 ui-monospace,monospace;padding:40px">
-    <p style="color:#d13b2f">404 — nothing is served at that path.</p>
-    <p><a href="/" style="color:#e9e4d6">Open the Yildirim dashboard</a></p></body>
-""".trimIndent()

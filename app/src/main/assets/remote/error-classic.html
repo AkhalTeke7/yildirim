@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="{lang}" dir="{dir}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="robots" content="noindex, nofollow">
+<title>@code@ @name@ — Yildirim Classic</title>
+<link rel="stylesheet" href="/styles/error-pages.css">
+<link rel="icon" type="image/svg+xml" href="/images/app-icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/images/launcher-favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/images/launcher-favicon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/images/launcher-touch-icon.png">
+</head>
+<!--
+  The Classic error surface. Served by the phone for a request that failed, so it
+  carries no script and requests nothing but this stylesheet and the favicon: the
+  page has to look finished even when the app behind it is in trouble.
+
+  Every state's words are filled in by ServerRoutes before the bytes are sent; the
+  markup here is the frame the reference design defines.
+-->
+<body class="err-page err-page--classic" data-state="@code@">
+
+<div class="shell">
+  <header class="masthead">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">Y</span>
+      <span>Yildirim</span>
+      <span class="brand__path">/ desktop mode</span>
+    </div>
+    <div class="mastmeta">
+      <span class="mastmeta__dot"></span>
+      <span>Classic</span>
+      <span class="mastmeta__sep"></span>
+      <span>Night</span>
+    </div>
+  </header>
+
+  <main class="stage">
+    <article class="sheet" aria-labelledby="err--title">
+      <aside class="rail">
+        <div class="rail__top">
+          <span>Response</span>
+          <span><b>HTTP</b> / 1.1</span>
+        </div>
+
+        <div class="rail__hero">
+          <div class="rail__code">@code@</div>
+          <div class="rail__status">@name@</div>
+        </div>
+
+        <dl class="rail__meta">
+          <div class="rail__row"><dt>Path</dt><dd>@path@</dd></div>
+          <div class="rail__row"><dt>Request</dt><dd>@request@</dd></div>
+          <div class="rail__row"><dt>Handset</dt><dd>@handset@</dd></div>
+        </dl>
+
+        <div class="stamp">
+          <span>Error surface</span>
+          <b>No. @code@</b>
+        </div>
+      </aside>
+
+      <section class="message">
+        <div class="section-label">
+          <span>Yildirim · desktop mode</span>
+          <span class="section-label__rule"></span>
+        </div>
+
+        <p class="kicker">HTTP @code@ · @kicker@</p>
+        <h1 id="err--title">@title@</h1>
+        <p class="lede">@lede@</p>
+
+        <div class="actions">
+          <a class="button" href="@primary_href@">
+            <span>@primary@</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+          </a>
+          <a class="button button--ghost" href="@secondary_href@"><span>@secondary@</span></a>
+        </div>
+
+        <div class="help"@help_hidden@>
+          <p class="help__label">@help_label@</p>
+          @steps@
+        </div>
+
+        <p class="note">@note@</p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <span>Yildirim · classic — error surface</span>
+    <span class="foot__links"><span>Status</span><span>Pairing</span><span>Journal</span></span>
+  </footer>
+</div>
+</body>
+</html>

@@ -174,8 +174,16 @@ if "isOnThisPhone(address)" not in routes:
 # `joinable` is what the guard reads, and a default of false would 503 everything.
 manager = (ROOT / "app/src/main/java/com/pricealert/dossier/remote/ServerManager.kt").read_text(
     encoding="utf-8")
-if "val joinable: Boolean = true" not in manager:
+if "val joinable: Boolean = true," not in manager:
     fail("ServerStatus.joinable does not default to true: every request would answer 503")
+if re.search(r"^\) \{", manager, re.M) is None:
+    fail("could not read the ServerStatus class body")
+# It must be a constructor parameter: `copy` ignores properties declared in the body,
+# which is how the first attempt failed to compile at all.
+body_start = manager.index("data class ServerStatus(")
+ctor_end = manager.index(") {", body_start)
+if "joinable" not in manager[body_start:ctor_end]:
+    fail("joinable is not a constructor property: `copy(joinable = ...)` will not compile")
 if "val joinable = primary != null" not in manager:
     fail("refreshNetwork does not record whether the phone is on a shared link")
 if 'put("reachable", current.running && current.joinable)' not in manager:

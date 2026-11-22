@@ -59,18 +59,20 @@ data class ServerStatus(
     val devices: Int = 0,
     val autoStart: Boolean = false,
     val requestsServed: Long = 0L,
+    /**
+     * True when the phone holds an address on a network a peer could share. It lives
+     * in the constructor because every write is a `copy`, and `copy` only knows
+     * constructor properties.
+     *
+     * `false` means "reachable by nobody", and is only ever set from the live status:
+     * a freshly built [ServerStatus] has not looked at the network yet, and reading
+     * "not joinable" from a default would answer 503 to everything.
+     */
+    val joinable: Boolean = true,
 ) {
     /** Loopback address for the browser on this very phone. Loopback never enters a VPN tunnel, so unlike the LAN address it works with a VPN switched on. */
     val loopbackUrl: String? get() = if (running) "http://127.0.0.1:${boundPort.takeIf { it > 0 } ?: configuredPort}" else null
     val running: Boolean get() = state == ServerState.RUNNING
-    /**
-     * True when the phone holds an address on a network a peer could share.
-     *
-     * `false` means "reachable by nobody", and is only ever set from the live status:
-     * a freshly constructed [ServerStatus] has not looked yet, and reading "not
-     * joinable" from a default would answer 503 to everything.
-     */
-    val joinable: Boolean = true
     val uptimeMs: Long get() = if (startedAt <= 0L) 0L else System.currentTimeMillis() - startedAt
 }
 

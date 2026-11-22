@@ -162,8 +162,10 @@ if "openCalendarDayModal(" not in analysis_js or "export function openCalendarDa
 
 # 6. Full-screen phone alarm UI matches the Yildirim alarm design (live clock, bolt & rings, card, Snooze/Dismiss)
 alarm_activity = (ROOT / "app/src/main/java/com/pricealert/dossier/alert/AlertAlarmActivity.kt").read_text(encoding="utf-8")
-for token in ('"YILDIRIM  ·  ALERT"', '"Snooze"', '"Dismiss"', "LightningBoltGlyph", "rose to ", "fell to "):
+for token in ('"YILDIRIM  ·  ALERT"', '"Snooze"', '"Dismiss"', 'R.drawable.ic_launcher_foreground', 'ColorFilter.tint(c.onAction)', 'rose to ', 'fell to '):
     if token not in alarm_activity:
         fail(f"AlertAlarmActivity.kt missing Yildirim phone alarm UI token: {token}")
+if alarm_activity.count("drawOval(") != 2:
+    fail("AlertAlarmActivity.kt must draw the two thin, tilted orbital ellipses behind its badge")
 
 print("OK — chart modes, top-level Test phone sound, 1R=1% Journal P&L, and Journal header/folder bar verified")

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +53,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -75,7 +73,6 @@ import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 internal fun formatAlarmNumber(raw: String): String {
@@ -234,21 +231,6 @@ class AlertAlarmActivity : ComponentActivity() {
     )
 }
 
-private val alarmMotifResources = listOf(
-    R.drawable.journal_leaf_motif_01, R.drawable.journal_leaf_motif_02,
-    R.drawable.journal_leaf_motif_03, R.drawable.journal_leaf_motif_04,
-    R.drawable.journal_leaf_motif_05, R.drawable.journal_leaf_motif_06,
-    R.drawable.journal_leaf_motif_07, R.drawable.journal_leaf_motif_08,
-    R.drawable.journal_leaf_motif_09, R.drawable.journal_leaf_motif_10,
-    R.drawable.journal_leaf_motif_11, R.drawable.journal_leaf_motif_12,
-    R.drawable.journal_leaf_motif_13, R.drawable.journal_leaf_motif_14,
-    R.drawable.journal_leaf_motif_15, R.drawable.journal_leaf_motif_16,
-    R.drawable.journal_leaf_motif_17, R.drawable.journal_leaf_motif_18,
-    R.drawable.journal_leaf_motif_19, R.drawable.journal_leaf_motif_20,
-    R.drawable.journal_leaf_motif_21, R.drawable.journal_leaf_motif_22,
-    R.drawable.journal_leaf_motif_23, R.drawable.journal_leaf_motif_24,
-)
-
 /** The alarm's own palette; Bento swaps every token for its tile voices. */
 private data class AlarmColors(
     val bg: Color,
@@ -309,9 +291,6 @@ private fun AlarmScreen(
     onDismiss: () -> Unit,
 ) {
     val c = alarmColors()
-    val motif = remember(pair, subtitle) {
-        Triple(alarmMotifResources.random(), Random.nextFloat() * 28f - 14f, Random.nextFloat() * 0.08f + 0.08f)
-    }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -379,70 +358,49 @@ private fun AlarmScreen(
                 color = c.clock,
             )
 
-            // Central concentric ripple rings + orange Yildirim lightning disc.
+            // Two tilted orbital ellipses behind the adaptive Yildirim lightning badge.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(motif.first),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        alpha = motif.third
-                        rotationZ = motif.second
-                    },
-                    colorFilter = ColorFilter.tint(Color.White),
-                )
-
-                // Layered, perspective-tilted elliptical orbits: offset shadow,
-                // dark lower rim and a moving highlight make the rings feel raised.
+                // Two tilted orbital ellipses echo the Bento mark: one muted
+                // graphite orbit and one in the action colour, crossing behind the badge.
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val unit = size.minDimension
                     val pulse = 1f + ringWave * 0.012f
-                    repeat(8) { index ->
-                        val fraction = index / 7f
-                        val rx = unit * (0.20f + 0.04f * index) * pulse
-                        val ry = unit * (0.16f + 0.037f * index) * pulse
-                        val ovalSize = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
-                        val topLeft = Offset(center.x - rx, center.y - ry)
-                        val tilt = (if (index % 2 == 0) -19f else 17f) + ringWave * (if (index % 2 == 0) 2f else -2f)
-                        val strokePx = (1.2f + (1f - fraction) * 0.7f).dp.toPx()
-                        rotate(tilt, center) {
-                            drawOval(
-                                color = Color.Black.copy(alpha = 0.32f - fraction * 0.12f),
-                                topLeft = topLeft + Offset(0f, 3.dp.toPx()),
-                                size = ovalSize,
-                                style = Stroke(width = strokePx + 1.5.dp.toPx()),
-                            )
-                            drawOval(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.25f - fraction * 0.12f),
-                                        c.action.copy(alpha = 0.17f - fraction * 0.10f),
-                                        Color.White.copy(alpha = 0.06f),
-                                        c.action.copy(alpha = 0.27f - fraction * 0.16f),
-                                    ),
-                                    start = Offset(center.x - rx, center.y - ry),
-                                    end = Offset(center.x + rx, center.y + ry),
+                    val rx = unit * 0.48f * pulse
+                    val ry = unit * 0.32f * pulse
+                    val orbitSize = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
+                    val topLeft = Offset(center.x - rx, center.y - ry)
+                    val orbitTilt = 32f + ringWave * 2f
+                    val orbitStroke = 1.25.dp.toPx()
+
+                    rotate(-orbitTilt, center) {
+                        drawOval(
+                            color = Color(0xFF9B98A6).copy(alpha = 0.58f),
+                            topLeft = topLeft,
+                            size = orbitSize,
+                            style = Stroke(width = orbitStroke),
+                        )
+                    }
+                    rotate(orbitTilt, center) {
+                        drawOval(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    c.action.copy(alpha = 0.98f),
+                                    c.action.copy(alpha = 0.62f),
+                                    c.action.copy(alpha = 0.90f),
                                 ),
-                                topLeft = topLeft,
-                                size = ovalSize,
-                                style = Stroke(width = strokePx),
-                            )
-                            drawArc(
-                                color = Color.White.copy(alpha = 0.32f - fraction * 0.20f),
-                                startAngle = -142f + index * 9f + ringWave * 8f,
-                                sweepAngle = 38f,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = ovalSize,
-                                style = Stroke(width = strokePx * 0.8f),
-                            )
-                        }
+                                start = Offset(center.x - rx, center.y - ry),
+                                end = Offset(center.x + rx, center.y + ry),
+                            ),
+                            topLeft = topLeft,
+                            size = orbitSize,
+                            style = Stroke(width = orbitStroke),
+                        )
                     }
                 }
 
@@ -460,7 +418,7 @@ private fun AlarmScreen(
                         painter = painterResource(R.drawable.ic_launcher_foreground),
                         contentDescription = "Yildirim",
                         contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(Color.White),
+                        colorFilter = ColorFilter.tint(c.onAction),
                         modifier = Modifier.size(88.dp),
                     )
                 }

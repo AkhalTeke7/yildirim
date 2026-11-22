@@ -35,7 +35,7 @@ import {
   clampLookbackMonths, nextSpeed, normalizeMinutes,
 } from '../replay-timeframes.js';
 import {
-  btn, chip, continuous, crumb, el, eyebrow, hint, input, label, mono, numberTile, openSheet, render,
+  btn, chip, continuous, crumb, el, eyebrow, hint, icon, input, label, mono, numberTile, openSheet, render,
   scrollRow, select, textarea, tile, titleRow, candleChart, bar, toast,
 } from './kit.js';
 
@@ -587,12 +587,9 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       },
     })));
   }
-  const tfSection = (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
-    ? tile({ wide: true, pad: 'lg' }, label('ALSO CAPTURE · TIMEFRAMES'),
-        hint('Rendered automatically with your tools — no screenshots to take by hand.'),
-        tfRow)
-    : null;
   const sheet = bentoSheet({ chart: ctx.chartSheets === true, eyebrow: 'Send to journal', title: snapshot.symbol, onClose: ctx.onChartSheetClose });
+  sheet.panel.classList.add('b-send-sheet');
+  sheet.root.classList.add('b-send-journal');
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
   const note = textarea({ value: noteDrawing?.note || '', label: 'Note', onInput: () => {} });
   const chosen = new Set();
@@ -693,26 +690,59 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       button.disabled = false;
     }
   }
-  sheet.repaint(
-    crumb('Markets', () => sheet.close()),
-    titleRow('Send to journal'),
-    captured ? tile({ wide: true, pad: 'sm' }, el('img', { src: captured, alt: 'Chart snapshot', style: { width: '100%', borderRadius: '10px' } })) : null,
-    tile({ wide: true, pad: 'lg' }, label('Plan'),
-      hint(`${hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis'} · entry ${entry != null ? number(entry) : '—'} · stop ${stop != null ? number(stop) : '—'} · target ${target != null ? number(target) : '—'}`),
-      hint(decided ? `The chart decided this trade: ${decidedResult}` : 'Files as OPEN until the box reaches its stop, target or right edge.')),
-    tfSection,
-    tile({ wide: true, pad: 'lg' }, label('Journal'), journalRow, continuous(newFolder,
+  // The reference uses numbered, coloured Bento cards; all controls and the
+  // existing save/capture paths remain the same as before.
+  function sendCard(number, tone, glyph, title, wide, ...children) {
+    return el('section', { class: `b-send-card b-send-card--${tone}${wide ? ' b-send-card--wide' : ''}` },
+      el('div', { class: 'b-send-card__top' },
+        el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, icon(glyph, 22, { bare: true })),
+        el('span', { class: 'b-send-card__index', text: number })),
+      title ? el('div', { class: 'b-send-card__label', text: title }) : null, ...children);
+  }
+  const stat = (name, value, tone = '') => el('div', { class: 'b-send-stat' },
+    el('span', { text: name }), el('strong', { class: tone, text: value }));
+  const resultText = decided && Number.isFinite(verdict.rMultiple)
+    ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`
+    : decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS';
+  const resultDetail = decided ? `${decidedResult}${Number.isFinite(verdict.price) ? ` @ ${number(verdict.price)}` : ''}`
+    : hasPlan ? 'Files as OPEN until the box reaches its stop, target or right edge.' : 'No trade plan detected.';
+  const grid = el('div', { class: 'b-send-grid' },
+    captured ? sendCard('01', 'blue', 'image', null, true,
+      el('img', { class: 'b-send-snapshot', src: captured, alt: 'Chart snapshot' })) : null,
+    sendCard('02', 'violet', 'trendUp', 'Trade setup', false,
+      el('div', { class: 'b-send-stats' },
+        stat('Side', hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis', isShort ? 'is-red' : ''),
+        stat('Entry', entry != null ? number(entry) : '—'),
+        stat('Target', target != null ? number(target) : '—', 'is-green'),
+        stat('Stop', stop != null ? number(stop) : '—', 'is-red'))),
+    sendCard('03', 'green', 'check', 'Result', false,
+      el('strong', { class: 'b-send-result', text: resultText }),
+      el('p', { class: 'b-send-sub', text: resultDetail })),
+    (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
+      ? sendCard('04', 'lime', 'clock', 'Also capture · timeframes', true,
+        el('p', { class: 'b-send-sub', text: 'Rendered automatically with your tools — no screenshots to take by hand.' }), tfRow) : null,
+    sendCard('05', 'rose', 'send', 'Send journal to', false, journalRow, continuous(newFolder,
       btn('Add journal', { sm: true, icon: 'plus', onClick: async () => {
         const name = newFolder.value.trim(); if (!name) return;
         const answer = await report(ctx, () => createFolder(name), 'Journal created');
         if (!answer.ok) return;
         folders.push(answer.result); journalSel = answer.result.id; paintJournals();
       } }))),
-    tile({ wide: true, pad: 'lg' }, label('Strategies'), strategyRow, hint('At least one is needed for Analyze.')),
-    tile({ wide: true, pad: 'lg' }, label('Note'), note),
-    tile({ wide: true, pad: 'lg' }, label('Extra photos & timeframes · up to 5'), attachmentRow, attachInput,
-      btn('Attach', { sm: true, variant: 'ghost', onClick: () => attachInput.click() })),
-    error, btn('Pin to journal', { icon: 'check', wide: true, onClick: save }));
+    sendCard('06', 'teal', 'dossierStrategy', 'Strategies · pick one or more', false,
+      strategyRow, el('p', { class: 'b-send-sub', text: 'At least one is needed for Analyze.' })),
+    sendCard('07', 'ink', 'dossierNote', 'Note', true, note),
+    sendCard('08', 'amber', 'share', 'Extra photos & timeframes · up to 5', true,
+      attachmentRow, attachInput,
+      btn('Attach photo', { class: 'b-send-attach', icon: 'image', onClick: () => attachInput.click() })));
+  sheet.repaint(
+    el('div', { class: 'b-send-topbar' },
+      el('span', { class: 'b-send-topbar__title', text: 'Send to journal' }),
+      el('span', { class: 'b-send-topbar__meta', text: `${snapshot.symbol} · ${snapshot.intervalLabel || snapshot.interval || ''}` }),
+      btn('Cancel', { variant: 'ghost', onClick: () => sheet.close() })),
+    grid, error,
+    el('div', { class: 'b-send-actions' },
+      btn('Cancel', { variant: 'ghost', onClick: () => sheet.close() }),
+      btn('Pin to journal', { icon: 'check', onClick: save })));
   paintStrategies(); paintJournals(); paintAttachments(); paintTimeframes();
   Promise.all([
     getFolders().then((p) => { folders = p.folders || []; paintJournals(); }).catch(() => {}),

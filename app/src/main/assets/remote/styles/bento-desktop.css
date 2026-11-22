@@ -302,9 +302,8 @@ body { background: var(--page); }
 .b-route-view--settings .b-tile__value--md { font-size: 20px; }
 .b-workspace--server { grid-template-columns: minmax(300px, 40%) minmax(0, 1fr); }
 .b-workspace--server > .b-region--status { grid-column: 1 / -1; }
-.b-workspace--server .b-region--status > .b-tile { display: grid; grid-template-columns: 1fr 2fr; align-items: center; gap: 10px; }
-.b-workspace--server .b-region--status .b-label { grid-column: 1; }
-.b-workspace--server .b-region--status .b-grid { grid-column: 2; grid-row: 1 / 4; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 !important; }
+.b-workspace--server .b-region--status > .b-server-status { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.b-workspace--server .b-region--status .b-server-stats { grid-column: 1 / -1; grid-row: auto; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .b-workspace--server > :is(.b-region--address, .b-region--pairing) { grid-column: 1; }
 .b-workspace--server > .b-region--devices { grid-column: 2; grid-row: 2 / 4; align-self: stretch; }
 .b-workspace--server .b-region--devices > .b-tile { min-height: 440px; }
@@ -415,8 +414,6 @@ body { background: var(--page); }
   .b-settings-nav a { padding: 12px; font-size: 11px; }
   .b-workspace--server { grid-template-columns: 1fr; }
   .b-workspace--server > .b-region { grid-column: 1; grid-row: auto; }
-  .b-workspace--server .b-region--status > .b-tile { grid-template-columns: 1fr; }
-  .b-workspace--server .b-region--status .b-grid { grid-column: 1; grid-row: auto; }
   .b-route-view--inbox, .b-route-view--capabilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .b-route-view--feedback { grid-template-columns: 1fr; }
   .b-pairing { grid-template-columns: 1fr 1fr; }

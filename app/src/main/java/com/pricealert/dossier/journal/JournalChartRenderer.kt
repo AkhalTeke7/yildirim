@@ -22,16 +22,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The picture a **Send to journal** action attaches: a redrawn snapshot of the
- * dashboard chart — the light grey canvas, vivid green against ink-black candles, the
- * symbol legend with the bar count, the right price scale and the position tool —
- * steel-skin styled after the web dashboard's reference skin.
- *
- * Why a renderer here at all: the journal image is web-true when possible —
- * [JournalWebExporter] captures the dashboard's own canvas at send time. This native
- * renderer is the **fallback** for when the phone's loopback server is not running
- * or the capture fails, so the send never silently loses its picture. Re-deriving the
- * same geometry here gives the same picture at a print-ready resolution (`2x`).
+ * A styled fallback for **Send to journal** and its optional extra-timeframe
+ * pictures. The primary snapshot is cropped from the live Compose chart window;
+ * this renderer is used only if that capture is unavailable and for timeframes
+ * that are not currently on screen. It honors the user's chart and candle colors,
+ * and keeps the position drawing without printing target / entry / stop chips.
  *
  * It mirrors the web layout (steel background, ink/green candles, grid, right price
  * scale, axis bars and the position tool) so the fallback picture is still the chart,
@@ -46,6 +41,26 @@ import kotlin.math.roundToInt
  * already stores for a picked or uploaded image, so the entry shows it beside the
  * notes without a second rendering path.
  */
+data class JournalChartStyle(
+    val background: Int? = null,
+    val grid: Int? = null,
+    val axis: Int? = null,
+    val title: Int? = null,
+    val subtitle: Int? = null,
+    val bull: Int? = null,
+    val bear: Int? = null,
+    val wickBull: Int? = null,
+    val wickBear: Int? = null,
+    val borderBull: Int? = null,
+    val borderBear: Int? = null,
+    val position: Int? = null,
+    val reward: Int? = null,
+    val risk: Int? = null,
+    val showBody: Boolean? = null,
+    val showBorder: Boolean? = null,
+    val showWick: Boolean? = null,
+)
+
 internal object JournalChartRenderer {
     /** Authored at 1200x680 and drawn at [SCALE]x. */
     private const val WIDTH = 1200
@@ -85,6 +100,7 @@ internal object JournalChartRenderer {
         drawings: List<ChartDrawing>,
         symbol: String,
         timeframeLabel: String,
+        style: JournalChartStyle = JournalChartStyle(),
     ): String? = runCatching {
         val bars = candles.filter { it.close.isFinite() && it.close > 0.0 }.takeLast(MAX_BARS)
         if (bars.size < 2) return@runCatching null
@@ -145,7 +161,7 @@ internal object JournalChartRenderer {
         val bitmap = Bitmap.createBitmap((WIDTH * SCALE).toInt(), (HEIGHT * SCALE).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.scale(SCALE, SCALE)
-        canvas.drawColor(BACKGROUND)
+        canvas.drawColor(style.background ?: BACKGROUND)
 
         val typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         val typefaceBold = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -168,20 +184,20 @@ internal object JournalChartRenderer {
 
         // ---- legend, exactly where the web puts it: symbol, then bars
         paint.style = Paint.Style.FILL
-        paint.color = TITLE
+        paint.color = style.title ?: TITLE
         paint.typeface = typefaceBold
         paint.textSize = 29f
         paint.textAlign = Paint.Align.LEFT
         canvas.drawText(symbol.ifBlank { "CHART" }, 30f, 46f, paint)
         paint.typeface = typeface
         paint.textSize = 16.5f
-        paint.color = SUBTITLE
+        paint.color = style.subtitle ?: SUBTITLE
         canvas.drawText("$timeframeLabel · ${bars.size} bars", 30f, 72f, paint)
 
         // ---- dotted grid, horizontal and at the date ticks
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f
-        paint.color = GRID
+        paint.color = style.grid ?: GRID
         paint.pathEffect = DashPathEffect(floatArrayOf(2f, 3.4f), 0f)
         val gridRows = 5
         for (row in 0..gridRows) {
@@ -200,15 +216,37 @@ internal object JournalChartRenderer {
         val body = (slot * 0.64f).coerceAtLeast(1f)
         bars.forEachIndexed { index, bar ->
             val up = bar.close >= bar.open
-            paint.color = if (up) BULL else BEAR
+            val bodyColor = if (up) (style.bull ?: BULL) else (style.bear ?: BEAR)
+            val wickColor = if (up) (style.wickBull ?: bodyColor) else (style.wickBear ?: bodyColor)
+            val borderColor = if (up) (style.borderBull ?: bodyColor) else (style.borderBear ?: bodyColor)
             val x = xOf(index)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.3f
-            canvas.drawLine(x, yOf(bar.high), x, yOf(bar.low), paint)
-            paint.style = Paint.Style.FILL
-            val top = yOf(max(bar.open, bar.close))
-            val bottom = yOf(min(bar.open, bar.close))
-            canvas.drawRect(x - body / 2f, top, x + body / 2f, max(bottom, top + 1f), paint)
+            if (style.showWick != false) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.3f
+                paint.color = wickColor
+                canvas.drawLine(x, yOf(bar.high), x, yOf(bar.low), paint)
+            }
+            if (style.showBody != false) {
+                val top = yOf(max(bar.open, bar.close))
+                val bottom = yOf(min(bar.open, bar.close))
+                val bodyRect = RectF(x - body / 2f, top, x + body / 2f, max(bottom, top + 1f))
+                if (style.showBorder == true) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 1f
+                    paint.color = borderColor
+                    canvas.drawRect(bodyRect, paint)
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = bodyColor
+                val inset = if (style.showBorder == true) 0.6f else 0f
+                canvas.drawRect(
+                    bodyRect.left + inset,
+                    bodyRect.top + inset,
+                    max(bodyRect.left + inset + 0.1f, bodyRect.right - inset),
+                    max(bodyRect.top + inset + 1f, bodyRect.bottom - inset),
+                    paint,
+                )
+            }
         }
 
         // ---- right price scale, aligned to the grid rows
@@ -216,7 +254,7 @@ internal object JournalChartRenderer {
             val y = plot.top + plot.height() * row / gridRows
             val price = high - span * row / gridRows
             paint.style = Paint.Style.FILL
-            paint.color = AXIS
+            paint.color = style.axis ?: AXIS
             paint.typeface = typeface
             paint.textSize = 13f
             paint.textAlign = Paint.Align.LEFT
@@ -228,7 +266,7 @@ internal object JournalChartRenderer {
         for (tick in 0 until dateTickCount) {
             val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1)).roundToInt()
             paint.style = Paint.Style.FILL
-            paint.color = AXIS
+            paint.color = style.axis ?: AXIS
             paint.typeface = typeface
             paint.textSize = 13f
             paint.textAlign = if (tick == 0) {
@@ -250,7 +288,7 @@ internal object JournalChartRenderer {
         fun parseDrawingColor(value: String?): Int? = value?.let {
             runCatching { android.graphics.Color.parseColor(it) }.getOrNull()
         }
-        fun toolColor(drawing: ChartDrawing): Int = parseDrawingColor(drawing.color) ?: INK
+        fun toolColor(drawing: ChartDrawing): Int = parseDrawingColor(drawing.color) ?: (style.position ?: INK)
         fun fillColor(drawing: ChartDrawing): Int = parseDrawingColor(drawing.fillColor) ?: toolColor(drawing)
         fun strokeOn(drawing: ChartDrawing, alpha: Float) {
             paint.style = Paint.Style.STROKE
@@ -437,22 +475,24 @@ internal object JournalChartRenderer {
             // Position zones follow the tool's time anchors, like the web chart;
             // they must not become full-width price bands in the journal image.
             paint.style = Paint.Style.FILL
-            paint.color = withAlpha(GREEN_ACCENT, 0.20f)
+            val rewardColor = parseDrawingColor(position.targetColor) ?: (style.reward ?: GREEN_ACCENT)
+            val riskColor = parseDrawingColor(position.stopColor) ?: (style.risk ?: RED_ACCENT)
+            paint.color = withAlpha(rewardColor, 0.20f)
             canvas.drawRect(boxLeft, min(entryY, targetY), boxRight, max(entryY, targetY), paint)
             if (stopY != null) {
-                paint.color = withAlpha(RED_ACCENT, 0.20f)
+                paint.color = withAlpha(riskColor, 0.20f)
                 canvas.drawRect(boxLeft, min(entryY, stopY), boxRight, max(entryY, stopY), paint)
             }
 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1.6f
-            paint.color = INK
+            paint.color = parseDrawingColor(position.color) ?: (style.position ?: INK)
             canvas.drawLine(boxLeft, entryY, boxRight, entryY, paint)
 
             // The dashed diagonal is the tool's spine on the web view.
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2.4f
-            paint.color = INK
+            paint.color = parseDrawingColor(position.color) ?: (style.position ?: INK)
             paint.pathEffect = DashPathEffect(floatArrayOf(7f, 5f), 0f)
             canvas.drawLine(anchor1X, entryY, anchor2X, targetY, paint)
             paint.pathEffect = null
@@ -469,50 +509,13 @@ internal object JournalChartRenderer {
                 canvas.drawCircle(ax, ay, 6.4f, paint)
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 2.2f
-                paint.color = INK
+                paint.color = parseDrawingColor(position.color) ?: (style.position ?: INK)
                 canvas.drawCircle(ax, ay, 6.4f, paint)
             }
 
-            // Each pill sits on its OWN line, whatever the direction is: a long has
-            // target above entry and stop below, a short the reverse. Sorting by
-            // line Y and forcing a minimum gap keeps the pills readable when the
-            // levels are close; the ladder is clamped inside the plot.
-            val risk = stop?.let { kotlin.math.abs(entry - it) }
-            val reward = kotlin.math.abs(target - entry)
-            val ratio = if (risk != null && risk > 0.0) reward / risk else null
-            val chipItems = mutableListOf<Pair<String, Float>>(
-                "Target ${format(target, precision)}" to targetY,
-                "Entry ${format(entry, precision)}" + (ratio?.let { String.format(Locale.US, " · R:R %.2f", it) } ?: "") to entryY,
-            )
-            if (stop != null && stopY != null) chipItems += "Stop ${format(stop, precision)}" to stopY
-            chipItems.sortBy { it.second }
-            val chipHeight = 25f
-            val chipPad = 12f
-            val chipGap = 6f
-            val chipStep = chipHeight + chipGap
-            val centers = chipItems.map { it.second }.toMutableList()
-            for (i in 1 until centers.size) {
-                if (centers[i] - centers[i - 1] < chipStep) centers[i] = centers[i - 1] + chipStep
-            }
-            val topOverflow = (plot.top + 2f) - (centers.first() - chipHeight / 2f)
-            if (topOverflow > 0f) for (i in centers.indices) centers[i] += topOverflow
-            val bottomOverflow = (centers.last() + chipHeight / 2f) - (plot.bottom - 2f)
-            if (bottomOverflow > 0f) for (i in centers.indices) centers[i] -= bottomOverflow
-            paint.typeface = mono
-            paint.textSize = 13.5f
-            paint.textAlign = Paint.Align.LEFT
-            val chipWidth = chipItems.maxOf { paint.measureText(it.first) } + chipPad * 2f
-            var chipX = boxRight + 16f
-            if (chipX + chipWidth > plot.right) chipX = boxLeft - 16f - chipWidth
-            chipX = chipX.coerceIn(plot.left, max(plot.left, plot.right - chipWidth))
-            chipItems.forEachIndexed { index, (label, _) ->
-                val rowTop = centers[index] - chipHeight / 2f
-                paint.style = Paint.Style.FILL
-                paint.color = INK
-                canvas.drawRoundRect(RectF(chipX, rowTop, chipX + chipWidth, rowTop + chipHeight), 5f, 5f, paint)
-                paint.color = CHIP_TEXT
-                canvas.drawText(label, chipX + chipPad, rowTop + chipHeight - 7.5f, paint)
-            }
+            // The journal image is a clean chart view, not a trade-plan
+            // report: keep the position zones and handles, but never print
+            // Stop / Entry / Target price labels over the candles.
         }
 
         // ---- notes, attached to any tool — the web prints them the same way
@@ -567,6 +570,22 @@ internal object JournalChartRenderer {
             bitmap.recycle()
         }
     }.getOrNull()
+
+    /** Persist an on-screen chart bitmap without changing its dimensions or viewport. */
+    fun saveSnapshot(context: Context, bitmap: Bitmap): String? {
+        if (bitmap.isRecycled || bitmap.width < 2 || bitmap.height < 2) return null
+        val directory = File(context.filesDir, "journal").apply { mkdirs() }
+        val target = File(directory, "j_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.png")
+        return runCatching {
+            target.outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Could not encode chart snapshot" }
+            }
+            target.absolutePath
+        }.getOrElse {
+            target.delete()
+            null
+        }
+    }
 
     /**
      * Removes a file [render] wrote when the entry it belonged to failed to save,

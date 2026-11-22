@@ -1,6 +1,10 @@
 package com.pricealert.dossier.ui.bento
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -251,16 +256,22 @@ fun BentoSettingsScreen(
                     }
                 }
                 BentoLabel("Custom theme")
-                BentoHint("Two colours run the whole Bento page. Text, tiles, hairlines and states derive themselves.")
+                BentoHint("Tap either colour swatch to pick a colour, or type a HEX value. Text, tiles and states adapt automatically.")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Page" to backgroundHex, "Button" to filledHex).forEach { (name, hex) ->
                         val color = hex.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF000000L
                         BentoInput(hex, { if (name == "Page") backgroundHex = it else filledHex = it },
                             "$name hex", compact = true, trailing = {
-                                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(color))
-                                    .border(1.dp, b.hairline, CircleShape).clickable { pickedArgb = color; pickColor = name },
-                                    contentAlignment = Alignment.Center) {
-                                    BentoGlyph("palette", size = 16.dp, tint = b.ink, decorated = false)
+                                Box(
+                                    Modifier.size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(color))
+                                        .border(1.dp, b.hairline, CircleShape)
+                                        .clickable(role = Role.Button) { pickedArgb = color; pickColor = name }
+                                        .semantics { contentDescription = "Choose $name colour" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BentoGlyph("palette", size = 18.dp, tint = b.ink, decorated = false)
                                 }
                             })
                     }
@@ -732,10 +743,28 @@ fun BentoServerScreen(
     viewModel: RemoteAccessViewModel,
     onNavigate: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val status by viewModel.status.collectAsState()
     val devices by viewModel.devices.collectAsState()
+    val busy by viewModel.busy.collectAsState()
     val qr by viewModel.qr.collectAsState()
     val pairing by viewModel.pairing.collectAsState()
+    val remainingSeconds by produceState(
+        initialValue = pairing?.remainingSeconds ?: 0L,
+        key1 = pairing?.expiresAt,
+    ) {
+        val expiresAt = pairing?.expiresAt ?: return@produceState
+        while (true) {
+            val remaining = ((expiresAt - System.currentTimeMillis()) / 1_000L).coerceAtLeast(0L)
+            value = remaining
+            if (remaining == 0L) break
+            delay(1_000L)
+        }
+    }
+    val expiresLabel = remember(pairing?.expiresAt) {
+        pairing?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.expiresAt)) }
+    }
     val b = Dossier.bento
     var hostname by remember { mutableStateOf(status.hostname) }
     var workspaceSheet by remember { mutableStateOf(false) }
@@ -760,10 +789,7 @@ fun BentoServerScreen(
             cell { BentoTileCard(tone = BentoTone.NAVY, art = "b") { BentoLabel("State"); BentoValue(status.state.name, fontSize = 20.sp); BentoHint("Ktor + CIO on the phone") } }
         }
         BentoTileCard(wide = true, pad = BentoPad.LARGE, art = "a") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                BentoLabel("Pair a browser")
-                BentoCircleButton("refresh", { viewModel.newPairingCode() }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
-            }
+            BentoLabel("Pair a browser")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (qr != null) {
                     Image(qr!!, "Pairing QR", Modifier.size(112.dp).background(Color.White).padding(6.dp))
@@ -771,10 +797,48 @@ fun BentoServerScreen(
                     BentoFlowerMark(size = 96.dp, color = b.accent, glyphIcon = "wifi", glyphColor = b.onAccent)
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    BentoHint("Scan the code, or type the six digits into the pairing screen.")
-                    BentoChip(if (pairing != null) "Code on the phone" else "Pairing ready", active = true, sm = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.material3.Text(
+                        pairing?.code ?: "------",
+                        fontFamily = Dossier.fonts.spaceGrotesk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 32.sp,
+                        letterSpacing = 3.sp,
+                        color = if (pairing != null && remainingSeconds > 0L) b.ink else b.inkDim,
+                        maxLines = 1,
+                    )
+                    BentoHint("Scan the QR or enter these six digits in the browser.")
+                    if (pairing != null) {
+                        BentoMono(
+                            if (remainingSeconds > 0L) "Expires $expiresLabel · ${remainingSeconds / 60}:${(remainingSeconds % 60).toString().padStart(2, '0')} left"
+                            else "Code expired · generate another",
+                            color = if (remainingSeconds > 0L) b.inkDim else b.rose,
+                        )
+                    }
                 }
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoPillButton(
+                    "Copy code",
+                    onClick = {
+                        pairing?.code?.takeIf { remainingSeconds > 0L }?.let { code ->
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim pairing code", code))
+                            Toast.makeText(context, "Pairing code copied", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = BentoButtonVariant.GHOST,
+                    leadingIcon = "copy",
+                    enabled = pairing != null && remainingSeconds > 0L,
+                )
+                BentoPillButton(
+                    if (busy) "Working…" else if (pairing == null || remainingSeconds == 0L) "Generate code" else "New code",
+                    onClick = { viewModel.newPairingCode() },
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = BentoButtonVariant.ACTION,
+                    leadingIcon = "refresh",
+                    enabled = !busy,
+                )
             }
         }
         BentoTileCard(wide = true, pad = BentoPad.LARGE) {

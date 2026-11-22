@@ -48,7 +48,7 @@ class RemoteSync(
         /** Subscription topics a browser can narrow its stream to. */
         val TOPICS = listOf(
             "quotes", "chart", "alerts", "journal", "news",
-            "ai", "indicators", "settings", "checklist", "server", "devices",
+            "ai", "indicators", "settings", "theme", "checklist", "server", "devices",
         )
 
         /** Coalescing windows. Quotes move every second; a trade list does not. */
@@ -285,6 +285,17 @@ class RemoteSync(
 
     private fun collectSettings(): Job = scope.launch {
         app.settings.settings.coalesced(DATA_WINDOW_MS).collect { settings ->
+            // Theme is the only settings data every open route needs. Keep it a
+            // small shell event; send the full (secret-masked) settings snapshot
+            // only to clients currently viewing settings, chart or the AI console.
+            sockets.broadcast(
+                "theme.changed",
+                JSONObject()
+                    .put("themeMode", settings.themeMode.name)
+                    .put("themeBackground", settings.themeBackground)
+                    .put("themeFilled", settings.themeFilled),
+                topic = "theme",
+            )
             sockets.broadcast("settings.changed", RemoteJson.settings(settings), topic = "settings")
         }
     }

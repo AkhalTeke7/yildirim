@@ -123,6 +123,8 @@ internal fun PriceChart(
     barReveal: Boolean = false,
     /** Horizontal inset pushed onto the top-left OHLC legend when a left tool rail is open. */
     legendStartOffset: Dp = 0.dp,
+    /** Journal-only capture mode omits position price chips without changing the visible chart. */
+    suppressPositionPriceLabels: Boolean = false,
 ) {
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
@@ -1257,6 +1259,7 @@ internal fun PriceChart(
                     thin = false,
                     pricePrecision = axisScale.decimals,
                     selected = drawing.id in selectedDrawingIds,
+                    suppressPositionPriceLabels = suppressPositionPriceLabels,
                     trace = trace,
                     visualPrice = visualClose?.takeIf { it.first == candles.lastOrNull()?.time }?.second,
                     rewardDefault = rewardDefault,
@@ -1633,6 +1636,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     thin: Boolean,
     pricePrecision: Int,
     selected: Boolean,
+    suppressPositionPriceLabels: Boolean,
     trace: PositionTrace?,
     visualPrice: Double?,
     rewardDefault: Color,
@@ -1703,43 +1707,45 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 val b = Offset(to.x - length * kotlin.math.cos(angle + 0.5).toFloat(), to.y - length * kotlin.math.sin(angle + 0.5).toFloat())
                 drawLine(arrowColor, a, to, strokeWidth = 1.2.dp.toPx())
                 drawLine(arrowColor, to, b, strokeWidth = 1.2.dp.toPx())
-                // ── Outcome, printed at the box's own right edge ──────────────
-                // The box ends at `t2`; the candle closing there decides whether the
-                // stop or the target came first, and when neither did the trade is
-                // marked at that close. "Was I stopped?" has to be readable off the
-                // drawing itself — a stray arrow is not an answer.
-                val verdict = when (trace.outcome) {
-                    PositionOutcome.STOP -> "STOP ${formatPrice(stop, pricePrecision)}"
-                    PositionOutcome.TARGET -> "TARGET ${formatPrice(drawing.p2, pricePrecision)}"
-                    PositionOutcome.EXPIRED -> "CLOSED ${formatPrice(trace.price, pricePrecision)}"
-                    PositionOutcome.OPEN -> "OPEN"
+                if (!suppressPositionPriceLabels) {
+                    // ── Outcome, printed at the box's own right edge ──────────────
+                    // The box ends at `t2`; the candle closing there decides whether the
+                    // stop or the target came first, and when neither did the trade is
+                    // marked at that close. "Was I stopped?" has to be readable off the
+                    // drawing itself — a stray arrow is not an answer.
+                    val verdict = when (trace.outcome) {
+                        PositionOutcome.STOP -> "STOP ${formatPrice(stop, pricePrecision)}"
+                        PositionOutcome.TARGET -> "TARGET ${formatPrice(drawing.p2, pricePrecision)}"
+                        PositionOutcome.EXPIRED -> "CLOSED ${formatPrice(trace.price, pricePrecision)}"
+                        PositionOutcome.OPEN -> "OPEN"
+                    }
+                    val rText = trace.rMultiple?.let { value ->
+                        " · " + String.format(Locale.US, "%+.2fR", value)
+                    } ?: ""
+                    val tone = when (trace.outcome) {
+                        PositionOutcome.STOP -> riskColor
+                        PositionOutcome.TARGET -> rewardColor
+                        PositionOutcome.EXPIRED -> chartFurniture
+                        PositionOutcome.OPEN -> color
+                    }
+                    val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = tone.toArgb(); textSize = 10.sp.toPx()
+                        typeface = Typeface.create("monospace", Typeface.NORMAL)
+                    }
+                    val badgeText = verdict + rText
+                    val canvas = drawContext.canvas.nativeCanvas
+                    val badgeWidth = badgePaint.measureText(badgeText) + 10.dp.toPx()
+                    val badgeX = if (right + 10.dp.toPx() + badgeWidth <= plotRight) right + 10.dp.toPx()
+                        else maxOf(plotLeft, right - badgeWidth - 4.dp.toPx())
+                    val badgeY = yOf(trace.price).coerceIn(plotTop + 8.dp.toPx(), plotBottom - 8.dp.toPx())
+                    canvas.drawRect(badgeX, badgeY - 8.dp.toPx(), badgeX + badgeWidth, badgeY + 8.dp.toPx(), badgePaint)
+                    badgePaint.color = onColorArgb(tone)
+                    canvas.drawText(badgeText, badgeX + 5.dp.toPx(), badgeY + 3.5.dp.toPx(), badgePaint)
                 }
-                val rText = trace.rMultiple?.let { value ->
-                    " · " + String.format(Locale.US, "%+.2fR", value)
-                } ?: ""
-                val tone = when (trace.outcome) {
-                    PositionOutcome.STOP -> riskColor
-                    PositionOutcome.TARGET -> rewardColor
-                    PositionOutcome.EXPIRED -> chartFurniture
-                    PositionOutcome.OPEN -> color
-                }
-                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    this.color = tone.toArgb(); textSize = 10.sp.toPx()
-                    typeface = Typeface.create("monospace", Typeface.NORMAL)
-                }
-                val badgeText = verdict + rText
-                val canvas = drawContext.canvas.nativeCanvas
-                val badgeWidth = badgePaint.measureText(badgeText) + 10.dp.toPx()
-                val badgeX = if (right + 10.dp.toPx() + badgeWidth <= plotRight) right + 10.dp.toPx()
-                    else maxOf(plotLeft, right - badgeWidth - 4.dp.toPx())
-                val badgeY = yOf(trace.price).coerceIn(plotTop + 8.dp.toPx(), plotBottom - 8.dp.toPx())
-                canvas.drawRect(badgeX, badgeY - 8.dp.toPx(), badgeX + badgeWidth, badgeY + 8.dp.toPx(), badgePaint)
-                badgePaint.color = onColorArgb(tone)
-                canvas.drawText(badgeText, badgeX + 5.dp.toPx(), badgeY + 3.5.dp.toPx(), badgePaint)
             }
             // Only the entry line; the position has no perimeter border.
             drawLine(color, Offset(left, entry), Offset(right, entry), strokeWidth = stroke)
-            if (selected) {
+            if (selected && !suppressPositionPriceLabels) {
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     this.color = Color.White.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)
                 }

@@ -13,7 +13,7 @@ import {
   getProviders, saveProvider, activateProvider, testProvider, removeProvider,
   getSkills, saveSkill, deleteSkill,
 } from '../actions.js';
-import { getUiStyle, switchUi, UI_STYLES } from '../../ui-style.js';
+import { createStyleChoices } from '../../ui-style.js';
 import { createColorPicker } from '../../color-picker.js';
 import {
   applyBentoTheme, BENTO_THEMES, getBentoTheme, getCustomDraft, previewBentoCustom,
@@ -123,19 +123,6 @@ async function appearance(ctx) {
     return el('div', { class: 'b-custom-color' }, field, picker.trigger);
   }
 
-  function styleChoice(style) {
-    const bento = style.id === 'bento';
-    return tile({ selected: style.id === getUiStyle(), pad: 'lg', class: `b-style-choice b-style-choice--${style.id}`,
-      click: () => switchUi(style.id) },
-      el('div', { class: 'b-ui-preview', 'aria-hidden': 'true' },
-        el('div', { class: 'b-ui-preview__head' }, el('i'), el('i')),
-        el('div', { class: 'b-ui-preview__body' },
-          el('div', { class: 'b-ui-preview__main' }, el('i'), el('i'), el('i'), el('i')),
-          el('div', { class: 'b-ui-preview__side' }, el('i'), el('i')))),
-      el('strong', { class: 'b-tile__value b-tile__value--md', text: style.label }),
-      hint(bento ? 'Rounded tiles, bright actions and Bento marks.' : 'The original dossier, compact panels and chart.'));
-  }
-
   function body() {
     return [
       crumb('Settings / Preferences', () => ctx.go('settings')),
@@ -154,7 +141,7 @@ async function appearance(ctx) {
           ctx.toast('Custom theme applied — to Bento only', { tone: 'ok' });
         } })),
       label('Interface style'),
-      el('div', { class: 'b-grid' }, ...UI_STYLES.map(styleChoice)),
+      createStyleChoices(),
     ];
   }
 

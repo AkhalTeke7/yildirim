@@ -14,8 +14,8 @@
 const KEY = 'yildirim.ui.style';
 
 export const UI_STYLES = [
-  { id: 'classic', label: 'Classic', hint: 'The original dossier layout and its phone-wide themes.' },
-  { id: 'bento', label: 'Bento', hint: 'Big rounded tiles, lime ink and flower marks. Mobile first.' },
+  { id: 'classic', label: 'Classic' },
+  { id: 'bento', label: 'Bento' },
 ];
 
 export function getUiStyle() {
@@ -70,3 +70,28 @@ export function followSavedStyle() {
 
 // Keep the former export for integrations using the old name.
 export const followSavedStyleOnMobile = followSavedStyle;
+
+/** Identical style previews and controls in both dashboard documents. */
+export function createStyleChoices() {
+  const grid = document.createElement('div');
+  grid.className = 'ui-style-grid';
+  for (const style of UI_STYLES) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `ui-style-choice ui-style-choice--${style.id}`;
+    button.setAttribute('aria-pressed', String(style.id === getUiStyle()));
+    button.addEventListener('click', () => switchUi(style.id));
+    const preview = document.createElement('div');
+    preview.className = 'ui-style-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    preview.innerHTML = '<div class="ui-style-preview__head"><i></i><i></i></div>' +
+      '<div class="ui-style-preview__body"><div class="ui-style-preview__main"><i></i><i></i><i></i><i></i></div>' +
+      '<div class="ui-style-preview__side"><i></i><i></i></div></div>';
+    const label = document.createElement('strong');
+    label.className = 'ui-style-choice__label';
+    label.textContent = style.label;
+    button.append(preview, label);
+    grid.append(button);
+  }
+  return grid;
+}

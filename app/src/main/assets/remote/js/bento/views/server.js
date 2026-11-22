@@ -36,19 +36,29 @@ export default async function serverView(ctx) {
     return tile({ pad: 'lg', class: 'b-client-card' }, label('Browser connection'),
       el('strong', { text: name || 'Unnamed browser' }), detail ? hint(detail) : null, action);
   }
+  function serverStat(name, value, suffix = '') {
+    return el('div', { class: 'b-server-stat' }, label(name),
+      el('span', { class: 'b-server-stat__value' },
+        el('span', { text: String(value) }),
+        suffix ? el('small', { class: 'b-server-stat__suffix', text: suffix }) : null));
+  }
   function paint() {
     if (!status) return;
     const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim', icon: 'globe' });
     renderWorkspace(page, 'server',
       region('heading', titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) })),
-      region('status', tile({ tone: status.running ? 'lime' : 'plum', wide: true, art: 'ab', pad: 'lg' },
-        label('Server'), el('span', { class: 'b-tile__value', text: status.running ? 'Serving' : status.error ? 'Failed to bind' : status.state || 'Stopped' }),
-        hint(status.url || location.origin),
-        el('div', { class: 'b-grid b-server-stats', style: { marginTop: '12px' } },
-          tile({ flat: true, pad: 'sm', class: 'b-server-stat' }, label('Port'), mono(String(status.port || status.configuredPort || '—'))),
-          tile({ flat: true, pad: 'sm', class: 'b-server-stat' }, label('Requests'), mono(String(status.requestsServed ?? 0))),
-          tile({ flat: true, pad: 'sm', class: 'b-server-stat' }, label('Browsers'), mono(String(status.clients ?? (devices.sessions || []).length))),
-          tile({ flat: true, pad: 'sm', class: 'b-server-stat' }, label('Paired'), mono(`${status.devices ?? (devices.devices || []).length} / ${status.maxDevices || 24}`))))),
+      region('status',
+        el('div', { class: 'b-server-kicker b-mono', text: '02 · Server status' }),
+        tile({ tone: status.running ? 'lime' : 'plum', wide: true, pad: 'lg', class: 'b-server-status' },
+          label('Server'),
+          el('span', { class: 'b-tile__value b-server-status__value',
+            text: status.running ? 'Serving' : status.error ? 'Failed to bind' : status.state || 'Stopped' }),
+          hint(status.url || location.origin, 'b-server-status__url'),
+          el('div', { class: 'b-server-stats' },
+            serverStat('Port', status.port || status.configuredPort || '—'),
+            serverStat('Requests', status.requestsServed ?? 0),
+            serverStat('Browsers', status.clients ?? (devices.sessions || []).length),
+            serverStat('Paired', status.devices ?? (devices.devices || []).length, `/ ${status.maxDevices || 24}`)))),
       region('address', tile({ wide: true, pad: 'lg', class: 'b-address-card b-form-card' }, label('01 · Reach this phone'), titleRow('Connection addresses'),
         ...[['Dashboard', status.url], ['Direct IP', status.ipUrl], ['VPN-safe', status.loopbackUrl]]
           .filter(([, value]) => value && value !== location.origin)

@@ -19,7 +19,8 @@ import { applyCustomTheme, clearCustomTheme, isValidHex } from './theme-custom.j
 import { followSavedStyle } from './ui-style.js';
 import { loadTranslations, t } from './i18n.js';
 import { api, logoutDevice, pairDevice, session } from './api.js';
-import { createSocket } from './socket.js';
+import { createSocket, topicsForRoute } from './socket.js';
+import { prefetchModules } from './prefetch.js';
 import { createRouter, takePairingCode } from './router.js';
 import {
   adoptTitles, button, chip, el, field, icon, installTitleAdoption, installToasts, installTooltips, mono, pill, pulse, render,
@@ -120,6 +121,7 @@ async function boot() {
   mountShell(status);
   startRouter();
   socket.connect();
+  prefetchModules(VIEWS, { preferred: [router?.current?.id] });
 }
 
 function unreachable(error) {
@@ -509,6 +511,7 @@ function startRouter() {
     routes,
     fallback: features[0]?.id || 'capabilities',
     onNavigate: (route) => {
+      socket.setTopics(topicsForRoute(route?.id));
       markActive(route?.id);
       // Back, forward and a deep link all change destination too — none of them should
       // leave the drawer sitting over the new page.
@@ -612,9 +615,9 @@ async function applyTheme() {
   } catch (error) {
     setTheme('night');
   }
-  bus.on('settings.changed', (data) => {
-    // The phone broadcasts the full settings object, so a custom pair arriving
-    // over the socket repaints every open dashboard immediately.
+  bus.on('theme.changed', (data) => {
+    // Theme fields travel as a tiny shell update; full settings are only sent to
+    // a route that is actively using them.
     applyWebTheme({ ...lastKnownSettings, ...(data || {}) });
   });
 }

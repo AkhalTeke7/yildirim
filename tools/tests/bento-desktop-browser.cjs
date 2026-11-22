@@ -90,6 +90,60 @@ async function main() {
     await page.setViewportSize({ width, height: 1000 });
     for (const route of ROUTES) {
       await go(route);
+      if (route === 'news') {
+        await page.locator('.b-region--events .b-news-event').first().waitFor();
+        const patterns = await page.locator('.b-workspace--news [data-art-pattern], .b-workspace--news .b-motif[data-motif]')
+          .evaluateAll((nodes) => nodes.map((node) => node.dataset.artPattern || node.dataset.motif));
+        assert(patterns.length >= 2, 'News week and event tiles keep decorative artwork');
+        assert(patterns.every((name) => name === 'circle' || name === 'flower' || name === 'cloud'
+          || /^orkhon-(?:0[1-9]|1\d|2[0-4])$/.test(name)), `News must not use Journal/Dossier artwork (${patterns.join(', ')})`);
+        assert(patterns.some((name) => name.startsWith('orkhon-')), 'News cards include the Orkhon set');
+        const fit = await page.locator('.b-region--events .b-news-event .b-motif--orkhon').evaluateAll((nodes) => nodes.map((art) => {
+          const card = art.closest('.b-news-event'), svg = art.querySelector('svg');
+          const cardBox = card.getBoundingClientRect(), artBox = art.getBoundingClientRect();
+          return { visibleWidth: Math.max(0, Math.min(cardBox.right, artBox.right) - Math.max(cardBox.left, artBox.left)),
+            visibleHeight: Math.max(0, Math.min(cardBox.bottom, artBox.bottom) - Math.max(cardBox.top, artBox.top)),
+            viewBox: svg?.getAttribute('viewBox'), aspect: svg?.getAttribute('preserveAspectRatio'),
+            rotation: svg?.style.transform, stroke: svg?.getAttribute('stroke'),
+            opacity: getComputedStyle(art).opacity,
+            contentZ: getComputedStyle(card.querySelector('.b-news-event__copy')).zIndex };
+        }));
+        assert(fit.length > 0, 'At least one event card carries an Orkhon mark');
+        for (const mark of fit) {
+          assert(mark.visibleWidth > 0 && mark.visibleHeight > 0, 'Orkhon art is clipped only at the card edge, not lost');
+          assert.equal(mark.viewBox, '0 0 120 160');
+          assert.equal(mark.aspect, 'xMidYMid meet', 'Portrait glyphs preserve their proportions in wide cards');
+          assert.equal(mark.rotation, 'rotate(-6deg)');
+          assert.equal(mark.stroke, 'currentColor');
+          assert.equal(mark.opacity, '0.11', 'Orkhon art stays ghosted under the card copy');
+          assert.equal(mark.contentZ, '1', 'Event text stays above the decoration');
+        }
+      } else if (route === 'server') {
+        await page.locator('.b-server-status').waitFor();
+        const status = await page.evaluate(() => {
+          const card = document.querySelector('.b-server-status');
+          const stats = document.querySelector('.b-server-stats');
+          const boxes = [...stats.children].map((node) => node.getBoundingClientRect().toJSON());
+          return { text: card.innerText, kicker: document.querySelector('.b-server-kicker').textContent,
+            kickerCase: getComputedStyle(document.querySelector('.b-server-kicker')).textTransform,
+            borderRadius: getComputedStyle(card).borderRadius, art: card.querySelectorAll('.b-motif').length,
+            columns: getComputedStyle(stats).gridTemplateColumns.split(' ').length, boxes,
+            scroll: document.documentElement.scrollWidth, viewport: innerWidth };
+        });
+        assert(status.text.includes('Serving'));
+        assert.equal(status.kicker, '02 · Server status');
+        assert.equal(status.kickerCase, 'uppercase');
+        assert.equal(status.borderRadius, width <= 560 ? '28px' : '40px');
+        assert.equal(status.art, 0, 'The clean status hero does not get a random card ornament');
+        assert.equal(status.columns, width <= 560 ? 2 : 4);
+        assert(status.scroll <= status.viewport + 1, `Server status overflows at ${width}px`);
+        if (width > 720) {
+          assert(status.boxes.every((box) => Math.abs(box.y - status.boxes[0].y) < 1), 'Desktop counters share one rail');
+        } else if (width <= 560) {
+          assert(Math.abs(status.boxes[0].y - status.boxes[1].y) < 1
+            && Math.abs(status.boxes[2].y - status.boxes[3].y) < 1, 'Mobile counters wrap into two balanced rows');
+        }
+      }
       const geometry = await page.evaluate(() => {
         const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect().toJSON();
         const visible = (selector) => { const style = getComputedStyle(document.querySelector(selector)); return style.display !== 'none' && style.visibility !== 'hidden'; };

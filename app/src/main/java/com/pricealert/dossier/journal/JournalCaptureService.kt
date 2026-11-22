@@ -1,6 +1,7 @@
 package com.pricealert.dossier.journal
 
 import android.content.Context
+import android.graphics.Bitmap
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
@@ -44,6 +45,10 @@ data class JournalCapture(
     val timeframeLabel: String,
     val candles: List<Candle>,
     val drawings: List<ChartDrawing>,
+    /** Exact pixel crop of the native chart as it looked when Send to journal was tapped. */
+    val chartSnapshot: Bitmap? = null,
+    /** User-selected theme and candle palette used only if a redraw fallback is necessary. */
+    val chartStyle: JournalChartStyle = JournalChartStyle(),
     val note: String = "",
     val strategies: List<String> = emptyList(),
     /** A P&L the trader typed. Blank means "derive it from the plan's R:R". */
@@ -78,10 +83,10 @@ sealed interface JournalSendResult {
  *
  * Everything the user would otherwise type is derived here: the direction, entry,
  * target and stop come from the position tool, the session and the clock come from
- * [MarketSessions] and the press instant, and the picture comes from the web
- * dashboard's live canvas via [JournalWebExporter] (the native reference renderer
- * [JournalChartRenderer] stands in when the phone's server is not running). The
- * note is the only free text, and it is optional.
+ * [MarketSessions] and the press instant, and the picture is the native chart's
+ * captured on-screen pixels. [JournalChartRenderer] is only a styled fallback for
+ * devices where a window snapshot is unavailable. The note is the only free text,
+ * and it is optional.
  *
  * Lives outside the composable for the same reason [JournalRepository] does: the
  * phone and the Remote Access dashboard must file the same entry from the same
@@ -186,12 +191,10 @@ object JournalCaptureService {
                 it.pair.equals(capture.pair, ignoreCase = true)
         }?.fixed ?: 2
 
-        // Encoding a 2400x1360 PNG and writing it is tens of milliseconds of real
-        // work; it must not run on the frame the button was tapped on. On the live
-        // chart the picture comes from the web dashboard's own canvas when running;
-        // during phone replay we render `capture.candles` directly so the loopback
-        // live feed never replaces the replay tape.
-        val renderReplayOrFallback: suspend () -> String? = {
+        // Use the exact pixels captured from the chart window when available. The
+        // renderer is a fallback only; it receives the same user-selected palette
+        // and never adds the position's TP / entry / stop price chips.
+        val renderFallback: suspend () -> String? = {
             withContext(Dispatchers.IO) {
                 JournalChartRenderer.render(
                     context = context,
@@ -199,11 +202,13 @@ object JournalCaptureService {
                     drawings = capture.drawings,
                     symbol = capture.symbol,
                     timeframeLabel = capture.timeframeLabel,
+                    style = capture.chartStyle,
                 )
             }
         }
-        val imagePath = if (isReplayCapture) renderReplayOrFallback()
-        else JournalWebExporter.captureOrFallback(context, renderReplayOrFallback)
+        val imagePath = capture.chartSnapshot?.let { snapshot ->
+            withContext(Dispatchers.IO) { JournalChartRenderer.saveSnapshot(context, snapshot) }
+        } ?: renderFallback()
 
         // The automatic timeframe pictures: candles prepared by the caller, the
         // same drawings the chart carries — the tools ride along in every one,
@@ -212,7 +217,14 @@ object JournalCaptureService {
         val timeframeImages = capture.extraTimeframes.mapNotNull { tf ->
             if (tf.candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
             withContext(Dispatchers.IO) {
-                JournalChartRenderer.render(context, tf.candles, capture.drawings, capture.symbol, tf.label)
+                JournalChartRenderer.render(
+                    context = context,
+                    candles = tf.candles,
+                    drawings = capture.drawings,
+                    symbol = capture.symbol,
+                    timeframeLabel = tf.label,
+                    style = capture.chartStyle,
+                )
             }?.let { path -> JournalImageRef(src = path, caption = tf.label, slot = -1) }
         }
         // One snapshot + at most five extras, whatever the mix of photos and

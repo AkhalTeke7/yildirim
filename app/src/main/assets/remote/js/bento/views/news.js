@@ -174,7 +174,7 @@ export default async function newsView(ctx) {
     const released = event.time <= (currentTime()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const level = Number(event.importance) || 0;
-    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, art: 'ab', pad: 'lg', class: 'b-news-event',
+    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, art: 'news', pad: 'lg', class: 'b-news-event',
       attrs: { 'data-event': `${event.time}:${event.title}` },
       click: () => eventSheet(event, released, utc4) },
       el('div', { class: 'b-row b-row--wrap' },
@@ -233,7 +233,7 @@ export default async function newsView(ctx) {
     });
     renderWorkspace(page, 'news',
       region('heading', titleRow('Weekly events')),
-      region('week', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+      region('week', tile({ tone: 'violet', wide: true, art: 'news', pad: 'lg' },
         label(`Week ${String(week ?? 0).padStart(2, '0')}`),
         el('span', { class: 'b-tile__value b-tile__value--xl', text: weekTitle }),
         hint(`${rows.length} visible · ${events.length} fetched · ${timeZone}${savedCopy ? ' · saved copy' : ''}`),

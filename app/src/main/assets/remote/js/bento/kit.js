@@ -12,6 +12,7 @@ import { flower, icon } from './icons.js';
 import { appendBadgeShape } from './icon-badge.js';
 import { appIcon } from './app-icon.js';
 import { LEAF_MOTIF_MARKUP } from './leaf-motifs.js';
+import { ORKHON_MOTIFS } from './orkhon-motifs.js';
 
 export { flower, icon, appIcon };
 
@@ -117,9 +118,10 @@ export function titleRow(title, opts = {}) {
 
 /**
  * A card's background is dealt from the original circle/flower/cloud marks and
- * the extended journal motif pool. A page gets a random starting selection and
- * each card in a paint takes the next design, so adjacent cards stay varied.
- * The native Bento tile uses the matching 24 vector assets and line motifs.
+ * the extended Journal/Dossier motif pool. News has a separate set: the classic
+ * marks plus the attached Orkhon line art, never the Journal/Dossier motifs.
+ * A page gets a random starting selection and each card in a paint takes the
+ * next design, so adjacent cards stay varied.
  */
 const CARD_PATTERNS = ['circle', 'flower', 'cloud'];
 const EXTENDED_CARD_MOTIFS = [
@@ -127,6 +129,10 @@ const EXTENDED_CARD_MOTIFS = [
   ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`),
 ];
 const EXTENDED_CARD_ART = [...CARD_PATTERNS, ...EXTENDED_CARD_MOTIFS];
+const NEWS_CARD_ART = [
+  ...CARD_PATTERNS,
+  ...ORKHON_MOTIFS.map(({ number }) => `orkhon-${number}`),
+];
 const ART_SEED = (() => {
   try {
     if (globalThis.crypto?.getRandomValues) {
@@ -182,13 +188,15 @@ function artSpots(count, random) {
 
 export function art(variant = 'ab') {
   const seat = artSeat();
-  // Preserve the original circle / flower / cloud cards while giving every
-  // existing art-bearing Bento tile a turn through the newer journal motifs.
-  const pattern = EXTENDED_CARD_ART[(ART_SEED + seat) % EXTENDED_CARD_ART.length];
+  const newsCard = variant === 'news';
+  // News uses its own Orkhon pool so Journal/Dossier ornaments cannot leak into
+  // the calendar. Other Bento tiles keep their existing expanded selection.
+  const artPool = newsCard ? NEWS_CARD_ART : EXTENDED_CARD_ART;
+  const pattern = artPool[(ART_SEED + seat) % artPool.length];
   if (!CARD_PATTERNS.includes(pattern)) {
     return motif(pattern, { seed: `tile-${ART_SEED}-${seat}` });
   }
-  const count = Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
+  const count = newsCard ? 3 : Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
   const shapes = artSpots(count, artRandom(seat)).map((spot) => {
     const shape = svgEl('svg', { class: 'b-card-pattern__shape', viewBox: '0 0 100 100',
       'data-motif': pattern, 'aria-hidden': 'true' });
@@ -911,6 +919,9 @@ export function motif(name = 'random', options = {}) {
   const selected = name === 'random' ? EXTENDED_CARD_MOTIFS[Math.floor(random() * EXTENDED_CARD_MOTIFS.length)] : name;
   const isLeaf = /^leaf-(?:0[1-9]|1\d|2[0-4])$/.test(selected);
   const leafIndex = isLeaf ? Number(selected.slice(5)) - 1 : -1;
+  const orkhonMatch = selected.match(/^orkhon-(0[1-9]|1\d|2[0-4])$/);
+  const orkhon = orkhonMatch ? ORKHON_MOTIFS[Number(orkhonMatch[1]) - 1] : null;
+  const isOrkhon = Boolean(orkhon);
   const [corner, rotation, mirror, scale] = [Math.floor(random() * 4), Math.round((random() * 28 - 14) * 10) / 10,
     random() > .52, .88 + random() * .3];
   const width = Math.round(62 + random() * 26);
@@ -921,18 +932,32 @@ export function motif(name = 'random', options = {}) {
     { top: null, right: '-7%', bottom: '-12%', left: null },
     { top: null, right: null, bottom: '-12%', left: '-7%' },
   ];
+  const ornamentStyle = isOrkhon
+    ? { top: 'auto', right: '-10%', bottom: '-13%', left: 'auto', width: '84%', height: '90%', opacity: '.11' }
+    : { ...anchors[corner], width: `${width}%`, height: `${height}%`, opacity: isLeaf ? '.18' : '.2' };
   const ornament = el('div', {
-    class: `b-motif b-motif--${selected}`,
+    class: `b-motif b-motif--${selected}${isOrkhon ? ' b-motif--orkhon' : ''}`,
     dataset: { motif: selected },
     'aria-hidden': 'true',
-    style: { ...anchors[corner], width: `${width}%`, height: `${height}%`, opacity: isLeaf ? '.18' : '.2' },
+    style: ornamentStyle,
   });
   const svg = svgEl('svg', {
-    viewBox: isLeaf ? '0 0 120 160' : '0 0 400 240',
-    preserveAspectRatio: isLeaf ? 'xMidYMid meet' : 'xMidYMid slice',
-    style: { transform: `rotate(${rotation}deg) scale(${scale})${mirror ? ' scaleX(-1)' : ''}`, transformOrigin: '50% 50%' },
+    viewBox: isLeaf || isOrkhon ? '0 0 120 160' : '0 0 400 240',
+    preserveAspectRatio: isLeaf || isOrkhon ? 'xMidYMid meet' : 'xMidYMid slice',
+    ...(isOrkhon ? {
+      fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    } : {}),
+    ...(!isOrkhon ? {
+      style: { transform: `rotate(${rotation}deg) scale(${scale})${mirror ? ' scaleX(-1)' : ''}`, transformOrigin: '50% 50%' },
+    } : {}),
   });
+  if (isOrkhon) {
+    svg.style.transform = 'rotate(-6deg)';
+    svg.style.transformOrigin = '50% 50%';
+  }
   if (isLeaf) svg.innerHTML = LEAF_MOTIF_MARKUP[leafIndex];
+  else if (isOrkhon) svg.innerHTML = orkhon.markup;
   else (shapes[selected] || shapes.plain).forEach((shape) => svg.appendChild(shape));
   ornament.appendChild(svg);
   return ornament;

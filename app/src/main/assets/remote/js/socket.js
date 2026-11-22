@@ -14,6 +14,27 @@ const BACKOFF_START = 600;
 const BACKOFF_MAX = 8000;
 const PING_MS = 20000;
 
+// The phone keeps state; an open browser only needs live deltas for the route
+// the person is looking at. Keep the small server/theme signals for the shell,
+// and add the feature feeds required by each live view.
+const ROUTE_TOPICS = {
+  markets: ['quotes', 'chart', 'alerts', 'indicators', 'settings'],
+  alerts: ['quotes', 'alerts'],
+  journal: ['journal'],
+  analysis: ['journal'],
+  checklist: ['checklist'],
+  indicators: ['chart', 'indicators'],
+  'chart-style': ['settings'],
+  ai: ['ai', 'settings'],
+  settings: ['settings'],
+  remote: ['devices', 'server'],
+  server: ['devices', 'server'],
+};
+
+export function topicsForRoute(routeId) {
+  return [...new Set(['server', 'theme', ...(ROUTE_TOPICS[routeId] || [])])];
+}
+
 export function createSocket() {
   let socket = null;
   let attempt = 0;

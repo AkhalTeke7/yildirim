@@ -7,6 +7,7 @@ import com.pricealert.dossier.ui.bento.BentoGlyph
 import android.app.Activity
 import android.app.Application
 import android.graphics.drawable.ColorDrawable
+import android.graphics.Bitmap
 import android.os.Build
 import android.content.Context
 import android.content.ContextWrapper
@@ -150,6 +151,7 @@ import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
+import com.pricealert.dossier.journal.JournalChartStyle
 import com.pricealert.dossier.journal.JournalTimeframeImage
 import com.pricealert.dossier.data.local.CandleSnapshotter
 import com.pricealert.dossier.ui.journal.JournalImageRef
@@ -192,6 +194,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -910,6 +914,38 @@ private fun MarketCard(
     // One Bento-aware skin for every nested chart control, legend and drawing
     // fallback in this card; Classic still gets its steel / night / custom pair.
     val chartSkin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
+    // Keep renderer-only captures (for example, the optional extra timeframes)
+    // on the same theme and candle colors as the visible Compose chart.
+    val defaultBentoCandles = Dossier.bentoMode &&
+        settings.candleBull == DEFAULT_CANDLE_BULL && settings.candleBear == DEFAULT_CANDLE_BEAR
+    val journalCandleAppearance = if (defaultBentoCandles) {
+        BENTO_CANDLE_THEME.applyTo(settings.candleAppearance)
+    } else {
+        settings.candleAppearance
+    }
+    val journalChartStyle = remember(
+        chartSkin, journalCandleAppearance, Dossier.bentoMode, Dossier.bento,
+    ) {
+        JournalChartStyle(
+            background = chartSkin.background.toArgb(),
+            grid = chartSkin.grid.toArgb(),
+            axis = chartSkin.axisText.toArgb(),
+            title = chartSkin.legendTitle.toArgb(),
+            subtitle = chartSkin.legendLabel.toArgb(),
+            bull = journalCandleAppearance.bodyUp.toInt(),
+            bear = journalCandleAppearance.bodyDown.toInt(),
+            wickBull = journalCandleAppearance.wickUp.toInt(),
+            wickBear = journalCandleAppearance.wickDown.toInt(),
+            borderBull = journalCandleAppearance.borderUp.toInt(),
+            borderBear = journalCandleAppearance.borderDown.toInt(),
+            position = chartSkin.axisText.toArgb(),
+            reward = if (Dossier.bentoMode) Dossier.bento.action.toArgb() else 0xFF22A86D.toInt(),
+            risk = if (Dossier.bentoMode) Dossier.bento.rose.toArgb() else 0xFFE34F57.toInt(),
+            showBody = journalCandleAppearance.showBody,
+            showBorder = journalCandleAppearance.showBorder,
+            showWick = journalCandleAppearance.showWick,
+        )
+    }
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
@@ -949,6 +985,11 @@ private fun MarketCard(
     // Send to journal: the file write runs on the card's scope, and the flag keeps
     // a second tap from filing the same chart twice while the first is encoding.
     val journalScope = rememberCoroutineScope()
+    val journalChartCapture = remember(market.symbol) { ChartSnapshotCaptureController() }
+    val fullscreenJournalChartCapture = remember(market.symbol) { ChartSnapshotCaptureController() }
+    var journalChartSnapshot by remember(market.symbol) { mutableStateOf<Bitmap?>(null) }
+    var journalOpening by remember(market.symbol) { mutableStateOf(false) }
+    var journalCaptureMode by remember(market.symbol) { mutableStateOf(false) }
     var journalBusy by remember(market.symbol) { mutableStateOf(false) }
     // While a replay runs the chart shows revealed history instead of the live
     // feed. Declared at the card's own scope — not inside a layout lambda — because
@@ -1037,6 +1078,8 @@ private fun MarketCard(
                             timeframeLabel = timeframeLabel,
                             candles = chartBars,
                             drawings = drawings,
+                            chartSnapshot = journalChartSnapshot,
+                            chartStyle = journalChartStyle,
                             note = note,
                             strategies = strategies,
                             extraImages = extras,
@@ -1049,6 +1092,7 @@ private fun MarketCard(
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
                 journalBusy = false
                 journalSheetOpen = false
+                journalChartSnapshot = null
                 Toast.makeText(
                     context,
                     when (result) {
@@ -1069,7 +1113,30 @@ private fun MarketCard(
             }
         }
     }
-    val openJournalSheet: () -> Unit = { journalSheetOpen = true }
+    val openJournalSheet: () -> Unit = {
+        if (!journalOpening && !journalBusy && !journalSheetOpen) {
+            journalOpening = true
+            journalScope.launch {
+                val controller = if (fullscreen) fullscreenJournalChartCapture else journalChartCapture
+                journalCaptureMode = true
+                // Let the chart repaint without the selected position's price
+                // chips, then copy those actual window pixels before the sheet
+                // covers the chart.
+                androidx.compose.runtime.withFrameNanos { }
+                androidx.compose.runtime.withFrameNanos { }
+                journalChartSnapshot = try {
+                    withTimeoutOrNull(1_200L) { controller.capture() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                journalCaptureMode = false
+                journalOpening = false
+                journalSheetOpen = true
+            }
+        }
+    }
 
     // Bento's compact quick-action row drives the very same chart states as the
     // Classic controls. A SharedFlow keeps both front ends on one chart card
@@ -1102,7 +1169,14 @@ private fun MarketCard(
             // The rail files into Live; a replay files into Backtest — both overridable.
             defaultJournal = if (replaying) "backtest" else "live",
             timeframeOptions = timeframeOptions,
-            onDismiss = { if (!journalBusy) journalSheetOpen = false },
+            chartSnapshot = journalChartSnapshot,
+            chartStyle = journalChartStyle,
+            onDismiss = {
+                if (!journalBusy) {
+                    journalSheetOpen = false
+                    journalChartSnapshot = null
+                }
+            },
             onSend = { note, strategies, extraUris, journal, tfs -> saveJournalEntry(note, strategies, extraUris, journal, tfs) },
         )
     }
@@ -1569,7 +1643,10 @@ private fun MarketCard(
 
         Spacer(Modifier.height(2.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
-        Box(Modifier.fillMaxWidth().height(effectiveChartHeight).onSizeChanged { chartSize = it }) {
+        ChartSnapshotCaptureArea(
+            controller = journalChartCapture,
+            modifier = Modifier.fillMaxWidth().height(effectiveChartHeight).onSizeChanged { chartSize = it },
+        ) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools and the
                 // alert line, and the extra panes show candles. Every pane still
@@ -1597,6 +1674,7 @@ private fun MarketCard(
                     onTool = { tool = it },
                     settings = settings,
                     onDrawings = onDrawings,
+                    suppressPositionPriceLabels = journalCaptureMode,
                 )
             } else {
                 PriceChart(
@@ -1632,6 +1710,7 @@ private fun MarketCard(
                     // ease each new tail in instead of letting it flash.
                     barReveal = replaying,
                     legendStartOffset = if (toolsOpen) 56.dp else 0.dp,
+                    suppressPositionPriceLabels = journalCaptureMode,
                     // While the alert line is armed the chart places it on its own
                     // price scale; nothing is drawn in a separate overlay layer, so
                     // the line and the alert value always agree.
@@ -1877,6 +1956,8 @@ private fun MarketCard(
             onBars = onBars,
             onClose = { setFullscreen(false) },
             onSendToJournal = openJournalSheet,
+            journalSnapshotCapture = fullscreenJournalChartCapture,
+            suppressPositionPriceLabels = journalCaptureMode,
             journalBusy = journalBusy,
             onOpenReplay = { if (replaying) replay?.exit() else replayPrompt = true },
             replay = replay.takeIf { replaying },
@@ -2952,6 +3033,8 @@ private fun FullscreenChartDialog(
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit,
     onClose: () -> Unit,
+    journalSnapshotCapture: ChartSnapshotCaptureController,
+    suppressPositionPriceLabels: Boolean = false,
     /** Files the chart exactly as the card's rail does; the dialog draws the same rail. */
     onSendToJournal: () -> Unit = {},
     journalBusy: Boolean = false,
@@ -3167,7 +3250,10 @@ private fun FullscreenChartDialog(
                 // strip and duplicate OHLC legend so the plot fills the remaining screen.
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     var chartSize by remember { mutableStateOf(IntSize.Zero) }
-                    Box(Modifier.fillMaxSize().onSizeChanged { chartSize = it }) {
+                    ChartSnapshotCaptureArea(
+                        controller = journalSnapshotCapture,
+                        modifier = Modifier.fillMaxSize().onSizeChanged { chartSize = it },
+                    ) {
                         PriceChart(
                             candles = chart.candles,
                             precision = precision,
@@ -3197,6 +3283,7 @@ private fun FullscreenChartDialog(
                             backgroundColor = settings.chartBackground,
                             barReveal = barReveal,
                             legendStartOffset = if (toolsOpen) 60.dp else 0.dp,
+                            suppressPositionPriceLabels = suppressPositionPriceLabels,
                             alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
                             onPlaceAlert = if (alertArmed) {
                                 { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }
@@ -3864,6 +3951,7 @@ private fun SplitChartGrid(
     onTool: (DrawingTool) -> Unit,
     settings: AppSettings,
     onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
+    suppressPositionPriceLabels: Boolean = false,
 ) {
     // Any rows x columns the layout asks for: pane 0 is the shared chart, the
     // rest are the extra feeds in order. Each cell receives its own indicator
@@ -3875,8 +3963,13 @@ private fun SplitChartGrid(
                 for (column in 0 until layout.columns) {
                     val index = row * layout.columns + column
                     val paneUi = panes.getOrNull(index)
-                    if (index == 0) PaneChart(primary, 0, style, paneUi, tool, onTool, settings, onDrawings)
-                    else FeedPane(extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings)
+                    if (index == 0) PaneChart(
+                        primary, 0, style, paneUi, tool, onTool, settings, onDrawings,
+                        suppressPositionPriceLabels = suppressPositionPriceLabels,
+                    ) else FeedPane(
+                        extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings,
+                        suppressPositionPriceLabels = suppressPositionPriceLabels,
+                    )
                 }
             }
         }
@@ -3894,13 +3987,17 @@ private fun RowScope.FeedPane(
     onTool: (DrawingTool) -> Unit,
     settings: AppSettings,
     onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
+    suppressPositionPriceLabels: Boolean = false,
 ) {
     if (feed == null) {
         Spacer(Modifier.weight(1f))
         return
     }
     val snapshot by feed.state.collectAsStateCompat()
-    PaneChart(snapshot, index, style, paneUi, tool, onTool, settings, onDrawings)
+    PaneChart(
+        snapshot, index, style, paneUi, tool, onTool, settings, onDrawings,
+        suppressPositionPriceLabels = suppressPositionPriceLabels,
+    )
 }
 
 /** One cell: candles, the pane's own symbol label, overlays and quick indicator list. */
@@ -3914,6 +4011,7 @@ private fun RowScope.PaneChart(
     onTool: (DrawingTool) -> Unit = {},
     settings: AppSettings? = null,
     onDrawings: ((String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit)? = null,
+    suppressPositionPriceLabels: Boolean = false,
 ) {
     val palette = Dossier.colors
     val focused = index == style.focused
@@ -3986,6 +4084,7 @@ private fun RowScope.PaneChart(
             intervalMs = intervalMillis(snapshot.interval),
             skinId = style.skinId,
             backgroundColor = style.background,
+            suppressPositionPriceLabels = suppressPositionPriceLabels,
         )
         Text(
             "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}",

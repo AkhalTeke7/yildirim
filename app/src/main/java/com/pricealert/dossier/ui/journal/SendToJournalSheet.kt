@@ -74,7 +74,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -690,7 +689,7 @@ private fun BentoGradientCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(if (wide) 24.dp else 22.dp)
+    val shape = Dossier.corner(if (wide) 24.dp else 22.dp)
     val ink = bentoToneInk(tone)
     val base = bentoToneSurface(tone)
     Column(
@@ -744,9 +743,9 @@ private fun RowScope.BentoStatChip(label: String, value: String, tone: Color) {
     Column(
         Modifier
             .weight(1f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(Color.Black.copy(alpha = 0.18f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), Dossier.corner(10.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -780,12 +779,12 @@ private fun BentoGlassChip(
 ) {
     Row(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(if (active) Color.White else Color.Black.copy(alpha = 0.20f))
             .border(
                 1.dp,
                 if (active) Color.Transparent else Color.White.copy(alpha = 0.20f),
-                RoundedCornerShape(999.dp),
+                Dossier.corner(999.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 8.dp),
@@ -992,9 +991,9 @@ internal fun BentoSendToJournalSheet(
                         letterSpacing = 1.1.sp,
                         color = Color(0xFFFF7A5C),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(Dossier.corner(999.dp))
                             .background(Color(0xFFFF7A5C).copy(alpha = 0.08f))
-                            .border(1.dp, Color(0xFFFF7A5C).copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                            .border(1.dp, Color(0xFFFF7A5C).copy(alpha = 0.22f), Dossier.corner(999.dp))
                             .padding(horizontal = 13.dp, vertical = 9.dp),
                     )
                     Text(
@@ -1025,7 +1024,7 @@ internal fun BentoSendToJournalSheet(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 150.dp, max = 300.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(Dossier.corner(10.dp))
                                 .background(Color(0xFFD7DADE)),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1271,8 +1270,8 @@ internal fun BentoSendToJournalSheet(
                                 Box(
                                     Modifier
                                         .size(120.dp, 92.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                                        .clip(Dossier.corner(12.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), Dossier.corner(12.dp)),
                                 ) {
                                     AttachmentThumb(context = context, uri = uri, modifier = Modifier.fillMaxSize())
                                     Box(
@@ -1280,7 +1279,7 @@ internal fun BentoSendToJournalSheet(
                                             .align(Alignment.TopEnd)
                                             .padding(4.dp)
                                             .size(22.dp)
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(Dossier.corner(999.dp))
                                             .background(Color.Black.copy(alpha = 0.65f))
                                             .clickable { extras.removeAt(index) },
                                         contentAlignment = Alignment.Center,
@@ -1294,9 +1293,9 @@ internal fun BentoSendToJournalSheet(
                                     Column(
                                         Modifier
                                             .size(120.dp, 92.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(Dossier.corner(12.dp))
                                             .background(Color.Black.copy(alpha = 0.16f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.28f), Dossier.corner(12.dp))
                                             .clickable(onClickLabel = "Add a photo") { attachmentMenuExpanded = true },
                                         verticalArrangement = Arrangement.Center,
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1413,12 +1412,12 @@ internal fun BentoSendToJournalSheet(
 private fun LimeChip(text: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(if (active) Color(0xFF141806) else Color.Black.copy(alpha = 0.08f))
             .border(
                 1.dp,
                 if (active) Color.Transparent else Color(0xFF141806).copy(alpha = 0.24f),
-                RoundedCornerShape(999.dp),
+                Dossier.corner(999.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 8.dp),

@@ -161,11 +161,15 @@ fun ColorPickerDialog(
             ).forEach { colors ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     colors.forEach { color ->
-                        ColorSwatch(color, String.format(Locale.US, "#%06X", color and 0xFFFFFF)) {
-                            val nextHsv = FloatArray(3)
-                            android.graphics.Color.colorToHSV(color.toInt(), nextHsv)
-                            publish(nextHsv[0], nextHsv[1] * 100f, nextHsv[2] * 100f)
-                        }
+                        ColorSwatch(
+                            value = color,
+                            description = String.format(Locale.US, "#%06X", color and 0xFFFFFF),
+                            onClick = {
+                                val nextHsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(color.toInt(), nextHsv)
+                                publish(nextHsv[0], nextHsv[1] * 100f, nextHsv[2] * 100f)
+                            },
+                        )
                     }
                 }
             }

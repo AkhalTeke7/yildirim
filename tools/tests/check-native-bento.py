@@ -25,6 +25,7 @@ classic_shell = read("ui/nav/AppScaffold.kt")
 bento_shell = read("ui/nav/BentoAppScaffold.kt")
 bento_kit = read("ui/components/BentoKit.kt")
 bento_document = read("ui/bento/BentoDesign.kt")
+bento_tools = read("ui/bento/BentoToolScreens.kt")
 bento_glyphs = read("ui/bento/BentoGlyphs.kt")
 bento_router = read("ui/bento/BentoNativeScreen.kt")
 bento_workspaces = read("ui/bento/BentoWorkspaces.kt")
@@ -125,6 +126,27 @@ for classic in ("AlertScreen(", "JournalScreen(", "MarketsScreen(", "SettingsScr
 assert "BentoSettingsControls(scope)" in bento_workspaces
 assert "vm.saveProvider(" in bento_workspaces
 assert "vm.applyPort(" in bento_workspaces
+# The AI prompt dock carries live skill/provider context and keeps all three actions native.
+ai_screen = bento_tools.split("fun BentoAiScreen(", 1)[1].split("internal fun bentoAiModelLabel", 1)[0]
+for token in (
+    "BentoChatComposer(", "skillName = activeSkill?.name", "skillTagline = activeSkill?.tagline",
+    'onAdd = { workspaceSheet = true }', 'onChooseModel = { onNavigate("settings/ai") }',
+    "viewModel.send(prompt)", "sending = stream.sending", "enabled = activeSkill != null",
+):
+    assert token in ai_screen, f"native AI composer lost its live context/action: {token}"
+ai_composer = bento_document.split("fun BentoChatComposer(", 1)[1].split("\n/**", 1)[0]
+for token in (
+    "BasicTextField(", "ImeAction.Send", "More AI actions", "AI model: $modelLabel",
+    "Send message", "value.isNotBlank()", "onClick = onChooseModel", "onClick = onAdd", "onSend()",
+):
+    assert token in ai_composer, f"native AI composer lost its interaction: {token}"
+assert "reverseLayout = true" in ai_screen and "listState.firstVisibleItemIndex == 0" in ai_screen
+assert "This turn · tools" not in ai_screen and 'thread.filterNot { it.role.equals("tool", ignoreCase = true) }' in ai_screen
+assert "MarkdownContent(message.content)" in bento_tools, "native assistant replies must retain Markdown rendering"
+assert 'composable("settings/ai/custom")' in bento_shell
+assert 'routeParts.getOrNull(1) == "custom"' in bento_settings
+assert 'PROVIDER_CATALOG.filter { it.id == "custom" }' in bento_settings
+assert 'savedConfig?.baseUrl' in bento_settings and 'BentoInput(baseUrlValue' in bento_settings
 # Same FeatureGate rules as Classic, on routes, drawer and bottom nav.
 assert "Gated(feature) { screen() }" in bento_shell
 assert "fun bentoGateFor(route: String): String?" in bento_document

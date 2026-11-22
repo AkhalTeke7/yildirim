@@ -37,6 +37,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -84,6 +85,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -1217,6 +1219,152 @@ fun BentoInput(
             }
         }
         trailing?.invoke()
+    }
+}
+
+/** Chat composer shared by Bento AI screens: context, reply field and actions in one dock. */
+@Composable
+fun BentoChatComposer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    skillName: String,
+    skillTagline: String,
+    modelLabel: String,
+    placeholder: String,
+    onAdd: () -> Unit,
+    onChooseModel: () -> Unit,
+    onSend: () -> Unit,
+    sending: Boolean,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val b = Dossier.bento
+    val shape = RoundedCornerShape(24.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val canSend = enabled && !sending && value.isNotBlank()
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(b.surface)
+            .border(1.dp, if (focused) b.accent else b.hairline, shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(.44f), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(b.rose.copy(alpha = .12f).compositeOver(b.surface))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    BentoGlyph("sparkles", size = 14.dp, tint = b.rose, decorated = false)
+                    Text(
+                        skillName.ifBlank { "Choose a skill" },
+                        fontFamily = Dossier.fonts.inter,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = b.rose,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(4.dp).clip(CircleShape).background(b.inkDim))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                skillTagline.ifBlank { "AI brief" },
+                Modifier.weight(.56f),
+                fontFamily = Dossier.fonts.inter,
+                fontSize = 12.sp,
+                color = b.inkDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 120.dp)) {
+            if (value.isEmpty()) {
+                Text(
+                    placeholder,
+                    fontFamily = Dossier.fonts.inter,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    color = b.inkDim,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 120.dp),
+                enabled = enabled && !sending,
+                interactionSource = interaction,
+                textStyle = TextStyle(
+                    fontFamily = Dossier.fonts.inter,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    color = b.ink,
+                ),
+                cursorBrush = SolidColor(b.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(b.surface)
+                    .border(1.dp, b.hairline, RoundedCornerShape(13.dp))
+                    .clickable(role = Role.Button, onClick = onAdd)
+                    .semantics { contentDescription = "More AI actions" },
+                contentAlignment = Alignment.Center,
+            ) {
+                BentoGlyph("plus", size = 20.dp, tint = b.inkSoft, decorated = false)
+            }
+            Spacer(Modifier.width(12.dp))
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onChooseModel)
+                    .semantics { contentDescription = "AI model: $modelLabel. Change model." }
+                    .padding(horizontal = 7.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    modelLabel,
+                    Modifier.weight(1f),
+                    fontFamily = Dossier.fonts.inter,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = b.inkSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BentoGlyph("chevronDown", size = 15.dp, tint = b.inkDim, decorated = false)
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (canSend) b.ink else b.surface2)
+                    .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
+                    .semantics { contentDescription = "Send message" },
+                contentAlignment = Alignment.Center,
+            ) {
+                BentoGlyph("arrowUp", size = 20.dp, tint = if (canSend) b.page else b.inkDim, decorated = false)
+            }
+        }
     }
 }
 

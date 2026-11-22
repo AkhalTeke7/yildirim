@@ -134,6 +134,7 @@ fun BentoAppScaffold(
                     composable("settings/engine") { BentoRouteBody("settings/engine", settings, appViewModel, viewModels, nav) }
                     composable("settings/bots") { BentoRouteBody("settings/bots", settings, appViewModel, viewModels, nav) }
                     composable("settings/ai") { BentoRouteBody("settings/ai", settings, appViewModel, viewModels, nav) }
+                    composable("settings/ai/custom") { BentoRouteBody("settings/ai/custom", settings, appViewModel, viewModels, nav) }
                     composable("settings/skills") { BentoRouteBody("settings/skills", settings, appViewModel, viewModels, nav) }
                     composable("settings/remote") { BentoRouteBody("settings/remote", settings, appViewModel, viewModels, nav) }
                     composable("inbox") { BentoRouteBody("inbox", settings, appViewModel, viewModels, nav) }

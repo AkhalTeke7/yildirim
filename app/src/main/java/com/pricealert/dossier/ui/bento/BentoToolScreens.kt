@@ -1,11 +1,25 @@
 package com.pricealert.dossier.ui.bento
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,8 +27,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,10 +49,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -48,6 +67,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,18 +79,23 @@ import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.ui.components.ColorPickerDialog
 import com.pricealert.dossier.data.EconEvent
+import com.pricealert.dossier.data.ai.AlertProposal
 import com.pricealert.dossier.data.ai.Skill
+import com.pricealert.dossier.data.ai.providerById
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.checklist.ChecklistCategory
 import com.pricealert.dossier.data.checklist.ChecklistItem
 import com.pricealert.dossier.data.checklist.ChecklistState
 import com.pricealert.dossier.data.checklist.PreTradeChecklist
+import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.pine.PineInputKind
 import com.pricealert.dossier.pine.PineInputSpec
 import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.ui.ai.AiViewModel
+import com.pricealert.dossier.ui.ai.MarkdownContent
+import com.pricealert.dossier.ui.ai.StreamUi
 import com.pricealert.dossier.ui.checklist.ChecklistViewModel
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
@@ -1575,7 +1602,7 @@ private fun aiSkillPattern(id: String): Int = when (id) {
 
 private fun DrawScope.aiSkillArt(id: String, ink: Color) {
     val pattern = aiSkillPattern(id)
-    val color = ink.copy(alpha = .16f)
+    val color = ink.copy(alpha = .22f)
     val x = size.width * .79f
     val y = size.height * .50f
     val unit = size.minDimension * .12f
@@ -1611,17 +1638,52 @@ private fun DrawScope.aiSkillArt(id: String, ink: Color) {
     }
 }
 
+private data class BentoAiSkillPalette(
+    val start: Color,
+    val end: Color,
+    val ink: Color,
+    val badge: Color,
+    val badgeInk: Color,
+)
+
+private val BENTO_AI_SKILL_PALETTES = listOf(
+    BentoAiSkillPalette(Color(0xFFF7F6F2L), Color(0xFFE9E7E0L), Color(0xFF1B1B22L), Color.White, Color(0xFF1B1B22L)),
+    BentoAiSkillPalette(Color(0xFF6B8399L), Color(0xFF4E6478L), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
+    BentoAiSkillPalette(Color(0xFF7B9C8BL), Color(0xFF5A7C6CL), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
+    BentoAiSkillPalette(Color(0xFFB98D9AL), Color(0xFF926C79L), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
+    BentoAiSkillPalette(Color(0xFFBBA9EBL), Color(0xFF9A88D0L), Color(0xFF211B2FL), Color(0xFF17171FL), Color(0xFFF5F5F8L)),
+    BentoAiSkillPalette(Color(0xFFA8907EL), Color(0xFF826C5DL), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
+    BentoAiSkillPalette(Color(0xFF9EA47CL), Color(0xFF7C8260L), Color(0xFF1B1B22L), Color(0xFF17171FL), Color(0xFFF5F5F8L)),
+)
+
 @Composable
 private fun BentoAiSkillCard(skill: Skill, active: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    val tones = listOf(BentoTone.OLIVE, BentoTone.NAVY, BentoTone.TEAL, BentoTone.PLUM, BentoTone.VIOLET, BentoTone.RUST, BentoTone.OLIVE)
-    val tone = if (active) BentoTone.LIME else tones[aiSkillPattern(skill.id)]
-    val ink = bentoToneInk(tone)
-    val surface = bentoToneSurface(tone)
-    BentoTileCard(modifier = Modifier.width(174.dp).heightIn(min = 104.dp), tone = tone, pad = BentoPad.SMALL,
-        ornament = { aiSkillArt(skill.id, ink) }, onClick = { if (enabled) onSelect() }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val palette = BENTO_AI_SKILL_PALETTES[aiSkillPattern(skill.id)]
+    val selectionColor by animateColorAsState(
+        targetValue = if (active) Dossier.bento.accent else Color.White.copy(alpha = .18f),
+        animationSpec = tween(220),
+        label = "ai-skill-selection",
+    )
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier
+            .width(174.dp)
+            .heightIn(min = 84.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(palette.start, palette.end)))
+            .border(if (active) 2.dp else 1.dp, selectionColor, shape)
+            .alpha(if (enabled) 1f else .58f)
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .semantics { selected = active },
+    ) {
+        Canvas(Modifier.matchParentSize()) { aiSkillArt(skill.id, palette.ink) }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             val glyph = when (skill.id) {
-                "daily-brief" -> "sun"
+                "daily-brief" -> "sparkles"
                 "global-macro" -> "globe"
                 "market-analyst" -> "candles"
                 "alert-architect" -> "bell"
@@ -1630,12 +1692,187 @@ private fun BentoAiSkillCard(skill: Skill, active: Boolean, enabled: Boolean, on
                 "order-blocks" -> "grid"
                 else -> "sparkles"
             }
-            BentoFlowerMark(size = 34.dp, color = ink, glyphIcon = glyph, glyphColor = surface)
-            Column(Modifier.weight(1f)) {
-                Text(skill.name, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                BentoMono(if (skill.builtin) "CORE" else "CUSTOM", color = ink.copy(alpha = .7f))
+            BentoFlowerMark(size = 40.dp, color = palette.badge, glyphIcon = glyph, glyphColor = palette.badgeInk)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    skill.name,
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = palette.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BentoMono(if (skill.builtin) "CORE" else "CUSTOM", color = palette.ink.copy(alpha = .65f))
             }
+        }
+    }
+}
+
+@Composable
+private fun BentoAiAddSkillCard(onClick: () -> Unit) {
+    val b = Dossier.bento
+    BentoTileCard(
+        modifier = Modifier.width(174.dp).heightIn(min = 84.dp),
+        tone = BentoTone.DASHED,
+        pad = BentoPad.SMALL,
+        onClick = onClick,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.matchParentSize()) {
+                    val stroke = 1.dp.toPx()
+                    drawRoundRect(
+                        color = b.hairlineStrong,
+                        topLeft = Offset(stroke / 2f, stroke / 2f),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(12.dp.toPx()),
+                        style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                    )
+                }
+                Text("+", fontFamily = Dossier.fonts.inter, fontSize = 22.sp, color = b.inkDim)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Add a skill", fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = b.ink)
+                Text("Create or connect your own", fontFamily = Dossier.fonts.inter, fontSize = 10.sp, color = b.inkDim, maxLines = 2)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoAiMessageBubble(message: AiMessageEntity) {
+    val b = Dossier.bento
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 12 },
+    ) {
+        if (message.role == "user") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(
+                    Modifier
+                        .widthIn(max = 310.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(b.surface2)
+                        .border(1.dp, b.hairline, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 20.sp, color = b.ink)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    BentoAppIcon(size = 28.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Yildirim AI", fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = b.ink)
+                    Spacer(Modifier.weight(1f))
+                    BentoMono(message.time.takeLast(5), color = b.inkDim)
+                }
+                BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.LARGE) {
+                    MarkdownContent(message.content)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoAiPulseDot(index: Int) {
+    val b = Dossier.bento
+    val transition = rememberInfiniteTransition(label = "bento-ai-thinking-dot-$index")
+    val alpha by transition.animateFloat(
+        initialValue = .28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 780, delayMillis = index * 135),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "bento-ai-thinking-alpha-$index",
+    )
+    Box(Modifier.size(6.dp).alpha(alpha).clip(CircleShape).background(b.accent))
+}
+
+@Composable
+private fun BentoAiPulseDots() {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { index -> BentoAiPulseDot(index) }
+    }
+}
+
+@Composable
+private fun BentoAiCaret() {
+    val b = Dossier.bento
+    val transition = rememberInfiniteTransition(label = "bento-ai-caret")
+    val alpha by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = .12f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        label = "bento-ai-caret-alpha",
+    )
+    Box(Modifier.padding(start = 4.dp, bottom = 3.dp).width(2.dp).height(17.dp).alpha(alpha).background(b.accent))
+}
+
+@Composable
+private fun BentoAiStreamCard(stream: StreamUi) {
+    val b = Dossier.bento
+    val transition = rememberInfiniteTransition(label = "bento-ai-scan")
+    val scan by transition.animateFloat(
+        initialValue = -.18f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(tween(1_600), RepeatMode.Restart),
+        label = "bento-ai-scan-position",
+    )
+    val scanArt: (DrawScope.() -> Unit)? = if (stream.sending) {
+        {
+            drawRect(
+                color = b.accent.copy(alpha = .08f),
+                topLeft = Offset(0f, size.height * scan),
+                size = Size(size.width, 22.dp.toPx()),
+            )
+        }
+    } else null
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 12 },
+    ) {
+        BentoTileCard(wide = true, tone = BentoTone.TEAL, art = "a", pad = BentoPad.LARGE, ornament = scanArt) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BentoLabel(when {
+                    stream.error != null -> "Could not complete"
+                    stream.text.isNotBlank() -> "Yildirim AI · streaming"
+                    stream.tool != null -> "Reading live data"
+                    else -> "Thinking"
+                })
+                Spacer(Modifier.weight(1f))
+                if (stream.sending) BentoAiPulseDots()
+            }
+            when {
+                stream.error != null -> BentoHint(stream.error.orEmpty())
+                stream.text.isBlank() -> BentoHint(if (stream.tool != null) "Checking current market data…" else "Thinking through your request…")
+                else -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    Text(stream.text, Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 14.sp,
+                        lineHeight = 22.sp, color = bentoInkForTile())
+                    BentoAiCaret()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoAiProposalCard(proposal: AlertProposal, viewModel: AiViewModel) {
+    BentoTileCard(wide = true, tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE) {
+        BentoLabel("Proposed alert")
+        BentoValue("${proposal.pair} @ ${proposal.level}", fontSize = 20.sp)
+        BentoHint(proposal.note)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BentoPillButton("Save", { viewModel.saveProposal(proposal.id) }, Modifier.weight(1f), BentoButtonVariant.ACTION, "check")
+            BentoPillButton("Discard", { viewModel.discardProposal(proposal.id) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "close")
         }
     }
 }
@@ -1654,24 +1891,45 @@ fun BentoAiScreen(
     val aiSettings by viewModel.settings.collectAsState()
     val b = Dossier.bento
     val activeSkill = skills.firstOrNull { it.id == activeSkillId }
+    val activeProviderId = aiSettings.activeProvider.ifBlank { "demo" }
+    val activeCatalog = remember(activeProviderId) { providerById(activeProviderId) }
+    val activeModelId = aiSettings.providers[activeProviderId]?.model?.trim().orEmpty()
+        .ifBlank { activeCatalog?.defaultModel.orEmpty() }
+    val modelLabel = bentoAiModelLabel(activeModelId, activeCatalog?.name ?: "Choose model")
+    val replyTarget = bentoAiReplyTarget(activeProviderId, activeModelId, activeCatalog?.name ?: "AI")
+    val visibleMessages = remember(thread) { thread.filterNot { it.role.equals("tool", ignoreCase = true) } }
+    val listState = rememberLazyListState()
     var prompt by remember { mutableStateOf("") }
     var workspaceSheet by remember { mutableStateOf(false) }
+    val showStream = stream.sending || stream.text.isNotBlank() || stream.error != null
+    val showWelcome = visibleMessages.isEmpty() && !showStream && proposals.isEmpty()
+    val feedItems = visibleMessages.size + proposals.size + (if (showStream) 1 else 0) + (if (showWelcome) 1 else 0)
 
     LaunchedEffect(Unit) { viewModel.bindThread() }
+    LaunchedEffect(activeSkillId) {
+        if (feedItems > 0) listState.scrollToItem(0)
+    }
+    LaunchedEffect(visibleMessages.size, visibleMessages.lastOrNull()?.id, stream.sending, stream.text, stream.error, proposals.size, showWelcome) {
+        if (feedItems > 0 && listState.firstVisibleItemIndex == 0) listState.scrollToItem(0)
+    }
 
-    BentoPage {
+    Column(
+        Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = 18.dp).padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
         BentoTitleRow("Ask the market", right = {
             BentoCircleButton("sliders", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
         })
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BentoLabel("Skills")
             Spacer(Modifier.weight(1f))
-            BentoChip("+ New skill", sm = true, onClick = { onNavigate("settings/skills") })
+            BentoMono("${skills.size.toString().padStart(2, '0')} ACTIVE", color = b.inkDim)
         }
         BentoScrollRow(Modifier.fillMaxWidth()) {
             skills.forEach { skill ->
                 BentoAiSkillCard(skill, skill.id == activeSkillId, enabled = !stream.sending) { viewModel.selectSkill(skill.id) }
             }
+            BentoAiAddSkillCard(onClick = { onNavigate("settings/skills") })
         }
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, pad = BentoPad.NORMAL, art = "ab") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1679,7 +1937,7 @@ fun BentoAiScreen(
                 Column(Modifier.weight(1f)) {
                     BentoLabel("Skill")
                     BentoValue(activeSkill?.name ?: "Select a skill", fontSize = 22.sp)
-                    BentoHint("Provider · ${aiSettings.activeProvider}")
+                    BentoHint("Provider · ${activeCatalog?.name ?: activeProviderId}")
                 }
                 BentoPillButton("New chat", { viewModel.newChat() }, variant = BentoButtonVariant.ACTION, enabled = !stream.sending)
             }
@@ -1693,91 +1951,57 @@ fun BentoAiScreen(
                 }
             }
         }
-        if (thread.isEmpty() && !stream.sending && stream.text.isBlank()) {
-            BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BentoAppIcon(size = 44.dp)
-                    Column {
-                        BentoValue("Yildirim AI", fontSize = 22.sp)
-                        BentoHint("Ask for your daily brief, live alerts, or strategy edge.")
-                    }
-                }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(b.surface)
+                .border(1.dp, b.hairline, RoundedCornerShape(26.dp)),
+            state = listState,
+            reverseLayout = true,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (showStream) item(key = "ai-stream") { BentoAiStreamCard(stream) }
+            items(proposals.asReversed(), key = { "ai-proposal-${it.id}" }) { proposal ->
+                BentoAiProposalCard(proposal, viewModel)
             }
-        }
-        thread.forEach { message ->
-            if (message.role == "user") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Box(
-                        Modifier
-                            .widthIn(max = 290.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(b.surface2)
-                            .border(1.dp, b.hairline, RoundedCornerShape(22.dp))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 20.sp, color = b.ink)
-                    }
-                }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BentoAppIcon(size = 28.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Yildirim AI", fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = b.ink)
-                        Spacer(Modifier.weight(1f))
-                        BentoMono(message.time.takeLast(5), color = b.inkDim)
-                    }
-                    BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.LARGE) {
-                        Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 22.sp, color = b.ink)
-                    }
-                }
+            items(visibleMessages.asReversed(), key = { "ai-message-${it.id}" }) { message ->
+                BentoAiMessageBubble(message)
             }
-        }
-        if (stream.sending || stream.text.isNotBlank() || stream.error != null) {
-            BentoTileCard(wide = true, tone = BentoTone.TEAL, art = "a", pad = BentoPad.LARGE) {
-                BentoLabel(stream.tool ?: if (stream.sending) "Thinking" else "Yildirim AI")
-                if (stream.error != null) BentoHint(stream.error.orEmpty())
-                else Text(stream.text.ifBlank { "Reading the phone's data…" }, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 22.sp, color = bentoInkForTile())
-            }
-        }
-        proposals.forEach { proposal ->
-            BentoTileCard(wide = true, tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE) {
-                BentoLabel("Proposed alert")
-                BentoValue("${proposal.pair} @ ${proposal.level}", fontSize = 20.sp)
-                BentoHint(proposal.note)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BentoPillButton("Save", { viewModel.saveProposal(proposal.id) }, Modifier.weight(1f), BentoButtonVariant.ACTION, "check")
-                    BentoPillButton("Discard", { viewModel.discardProposal(proposal.id) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "close")
-                }
-            }
-        }
-        BentoScrollRow {
-            listOf("Daily brief", "Order blocks · BTC 15m", "Macro news", "What is my edge?").forEach { suggestion ->
-                BentoChip(suggestion, sm = true, onClick = { prompt = suggestion })
-            }
-        }
-        // The composer is a field tile like every other place the app asks the
-        // user for something: its badge, a mono label, the value, and the send
-        // action living inside the tile instead of beside it.
-        BentoInput(
-            prompt,
-            { prompt = it },
-            "Message",
-            placeholder = "Ask the console…",
-            icon = "ai",
-            trailing = {
-                BentoCircleButton(
-                    "send",
-                    {
-                        if (prompt.isNotBlank() && !stream.sending) {
-                            viewModel.send(prompt)
-                            prompt = ""
+            if (showWelcome) item(key = "ai-welcome") {
+                BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BentoAppIcon(size = 44.dp)
+                        Column {
+                            BentoValue("Yildirim AI", fontSize = 22.sp)
+                            BentoHint("Ask for your daily brief, live alerts, or strategy edge.")
                         }
-                    },
-                    size = 42.dp,
-                    variant = BentoCircleVariant.ACCENT,
-                )
+                    }
+                    BentoScrollRow {
+                        listOf("Daily brief", "Order blocks · BTC 15m", "Macro news", "What is my edge?").forEach { suggestion ->
+                            BentoChip(suggestion, sm = true, onClick = { prompt = suggestion })
+                        }
+                    }
+                }
+            }
+        }
+        BentoChatComposer(
+            value = prompt,
+            onValueChange = { prompt = it },
+            skillName = activeSkill?.name ?: "Choose a skill",
+            skillTagline = activeSkill?.tagline ?: "Select a skill to start a conversation.",
+            modelLabel = modelLabel,
+            placeholder = "Reply to $replyTarget…",
+            onAdd = { workspaceSheet = true },
+            onChooseModel = { onNavigate("settings/ai") },
+            onSend = {
+                if (prompt.isNotBlank() && !stream.sending) {
+                    viewModel.send(prompt)
+                    prompt = ""
+                }
             },
+            sending = stream.sending,
+            enabled = activeSkill != null,
         )
     }
 
@@ -1787,10 +2011,25 @@ fun BentoAiScreen(
                 workspaceSheet = false
                 onNavigate("settings/ai")
             }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "sliders")
+            BentoPillButton("Custom API endpoint", {
+                workspaceSheet = false
+                onNavigate("settings/ai/custom")
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "key")
             BentoCapabilityWorkspace("ai")
         }
     }
 }
+
+internal fun bentoAiModelLabel(modelId: String, fallback: String): String = when (modelId.trim().lowercase(Locale.US)) {
+    "dossier-demo" -> "Dossier Demo"
+    "claude-sonnet-4-5" -> "Claude Sonnet 4.5"
+    "claude-haiku-4-5" -> "Claude Haiku 4.5"
+    "claude-opus-4-1" -> "Claude Opus 4.1"
+    else -> modelId.trim().ifBlank { fallback }
+}
+
+internal fun bentoAiReplyTarget(providerId: String, modelId: String, fallback: String): String =
+    if (providerId == "anthropic" || modelId.startsWith("claude-", ignoreCase = true)) "Claude" else fallback
 
 /* --------------------------------------------------------------- Indicators */
 

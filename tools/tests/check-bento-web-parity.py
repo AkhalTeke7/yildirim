@@ -59,6 +59,34 @@ flows = read(W / "flows.js")
 kit = read(W / "kit.js")
 markets = read(W / "views" / "markets.js")
 share = read(ASSETS / "share-card.js")
+ai_view = read(W / "views" / "ai.js")
+bento_css = read(ASSETS.parent / "styles" / "bento.css")
+desktop_css = read(ASSETS.parent / "styles" / "bento-desktop.css")
+
+# The AI reference composer stays stacked on desktop too; the separate desktop
+# sheet must not restore the previous side-by-side field / send-button layout.
+for token in (
+    "b-ai-composer__skill", "b-ai-composer__field", "b-ai-composer__actions",
+    "b-ai-composer__add", "b-ai-composer__model", "b-ai-composer__send",
+):
+    assert token in ai_view, f"AI composer lost its reference part: {token}"
+assert ".b-chat-workspace .b-ai-composer .b-ai-composer__field .b-textarea" in bento_css
+assert ".b-ai-composer__actions { display: flex;" in bento_css
+assert ".b-ai-composer__send {" in bento_css
+assert "grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px;" in desktop_css
+assert ".b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn" not in desktop_css
+assert "grid-template-columns: minmax(0, 1fr) auto" not in desktop_css
+for token in ("SKILL_PALETTES", "function addSkillCard()", "b-ai-skill-add", "b-ai-message--streaming", "followingBottom"):
+    assert token in ai_view, f"AI console lost its reference layout/streaming state: {token}"
+for retired in ("This turn · tools", "usedTools", "paintProposals"):
+    assert retired not in ai_view, f"retired tools-only panel returned: {retired}"
+settings_view = read(W / "views" / "settings.js")
+assert "ctx.parts[1] === 'custom'" in settings_view, "Custom API path lost its provider focus"
+assert "providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null)" in settings_view
+assert "allRows.filter((entry) => entry.id === focusedProviderId)" in settings_view
+assert "if (provider) openProvider(ctx, provider, reload)" in settings_view
+assert "provider.requiresBaseUrl ? 'Custom API endpoint · Base URL'" in settings_view
+
 for route in routes:
     key = f"'{route}'" if "-" in route else route
     assert f"{key}: () => import('./views/{route}.js')" in app, \

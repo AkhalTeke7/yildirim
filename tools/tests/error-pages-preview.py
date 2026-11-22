@@ -81,8 +81,11 @@ STATES = {
         steps=["Desktop mode shows Serving and the address",
                "The browser must be on the same Wi-Fi or hotspot",
                "The address in the bar must be the phone's IP, not localhost"],
-        path="/api/state", request="req_9a3d · 2c47", handset="paired · offline",
-        primary_href="/api/state", secondary_href="/",
+        # What the guard sends once the phone is on no shared network: the request
+        # that carries the page is the last one from outside, and the handset line
+        # is what the live status says about the address it no longer has.
+        path="/", request="req_9a3d · 2c47", handset="paired · offline",
+        primary_href="/", secondary_href="/",
     ),
 }
 

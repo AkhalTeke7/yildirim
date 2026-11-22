@@ -914,9 +914,11 @@ private fun MarketCard(
     // One Bento-aware skin for every nested chart control, legend and drawing
     // fallback in this card; Classic still gets its steel / night / custom pair.
     val chartSkin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
+    val bentoMode = Dossier.bentoMode
+    val bentoColors = Dossier.bento
     // Keep renderer-only captures (for example, the optional extra timeframes)
     // on the same theme and candle colors as the visible Compose chart.
-    val defaultBentoCandles = Dossier.bentoMode &&
+    val defaultBentoCandles = bentoMode &&
         settings.candleBull == DEFAULT_CANDLE_BULL && settings.candleBear == DEFAULT_CANDLE_BEAR
     val journalCandleAppearance = if (defaultBentoCandles) {
         BENTO_CANDLE_THEME.applyTo(settings.candleAppearance)
@@ -924,7 +926,7 @@ private fun MarketCard(
         settings.candleAppearance
     }
     val journalChartStyle = remember(
-        chartSkin, journalCandleAppearance, Dossier.bentoMode, Dossier.bento,
+        chartSkin, journalCandleAppearance, bentoMode, bentoColors,
     ) {
         JournalChartStyle(
             background = chartSkin.background.toArgb(),
@@ -939,8 +941,8 @@ private fun MarketCard(
             borderBull = journalCandleAppearance.borderUp.toInt(),
             borderBear = journalCandleAppearance.borderDown.toInt(),
             position = chartSkin.axisText.toArgb(),
-            reward = if (Dossier.bentoMode) Dossier.bento.action.toArgb() else 0xFF22A86D.toInt(),
-            risk = if (Dossier.bentoMode) Dossier.bento.rose.toArgb() else 0xFFE34F57.toInt(),
+            reward = if (bentoMode) bentoColors.action.toArgb() else 0xFF22A86D.toInt(),
+            risk = if (bentoMode) bentoColors.rose.toArgb() else 0xFFE34F57.toInt(),
             showBody = journalCandleAppearance.showBody,
             showBorder = journalCandleAppearance.showBorder,
             showWick = journalCandleAppearance.showWick,

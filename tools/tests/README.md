@@ -1097,7 +1097,10 @@ a bug fixed here.
 It checks desktop route compositions, seven viewport widths, a closed-by-default
 drawer with all navigation links and keyboard focus handling, chart split sizing
 and 2× backing stores, fullscreen, replay playback/journal/exit with sample
-history, pairing validation, keyboard and palette controls. Preview request
+history, pairing validation, keyboard and palette controls. News checks its
+dedicated Orkhon art pool, portrait proportions and foreground copy at each
+viewport; Journal/Dossier motifs remain excluded from the calendar. Server status
+checks the oversized lime hero, four-metric rail and narrow-screen wrapping. Preview request
 payloads are checked for checklist/alerts/Pine/journal/AI/hostname/feedback; all
 settings tabs and disabled-feature gates are exercised. Pairing, alert and
 journal failure paths must remain retryable. This is not an exhaustive test of

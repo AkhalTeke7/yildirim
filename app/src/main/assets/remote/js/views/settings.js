@@ -12,7 +12,7 @@ import { t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
 import { applyCustomTheme, clearCustomTheme, deriveCustomTheme, isValidHex } from '../theme-custom.js';
 import { createColorPicker } from '../color-picker.js';
-import { getUiStyle, switchUi, UI_STYLES } from '../ui-style.js';
+import { createStyleChoices } from '../ui-style.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -161,30 +161,6 @@ export default async function settingsView(ctx, container, feature) {
       onClick: () => { lastPreset = String(theme.id).toLowerCase(); save({ themeMode: theme.id }, `Theme set to ${theme.label}`); },
     }));
     if (activeIsCustom) presetChips.push(chip('Custom', { active: true, onClick: () => {} }));
-    function styleChoice(style) {
-      const active = style.id === getUiStyle();
-      const bento = style.id === 'bento';
-      return el('button', {
-        type: 'button',
-        class: 'settings-style-choice' + (active ? ' is-active' : '') + (bento ? ' settings-style-choice--bento' : ''),
-        onClick: () => switchUi(style.id),
-        'aria-pressed': String(active),
-      },
-        el('div', { class: 'settings-style-preview', 'aria-hidden': 'true' },
-          el('div', { class: 'settings-style-preview__head' },
-            el('i', { style: { width: '7px', height: '7px', borderRadius: '50%', background: bento ? 'var(--accent)' : '#c75151' } }),
-            el('i', { style: { width: '38px', height: '5px', borderRadius: '99px', background: bento ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.35)' } })),
-          el('div', { class: 'settings-style-preview__body' },
-            el('div', { class: 'settings-style-preview__main' },
-              el('i', { style: { background: bento ? '#604344' : '#604344', borderRadius: '3px' } }),
-              el('i', { style: { background: '#393336', borderRadius: '3px' } }),
-              el('i', { style: { background: '#393336', borderRadius: '3px' } })),
-            el('div', { class: 'settings-style-preview__side' },
-              el('i', { style: { background: bento ? '#c9ff36' : '#604344', borderRadius: '7px' } }),
-              el('i', { style: { background: '#393336', borderRadius: '3px' } })))),
-        el('strong', { class: 'settings-style__label', text: style.label }),
-        el('span', { class: 'settings-style__hint', text: style.hint }));
-    }
 
     render(themeRoot,
       sectionLabel('', 'Theme'),
@@ -208,8 +184,7 @@ export default async function settingsView(ctx, container, feature) {
           onClick: () => save({ themeMode: lastPreset }, `Back to ${lastPreset}`),
         })),
       sectionLabel('', 'Interface style'),
-      el('p', { class: 'hint hint--dim', text: 'Switch how this dashboard looks. Each style keeps its own theme, so changing one never recolours the other.' }),
-      el('div', { class: 'row row--wrap', style: { gap: '12px' } }, ...UI_STYLES.map(styleChoice)));
+      createStyleChoices());
   }
 
   function renderWatchlist() {

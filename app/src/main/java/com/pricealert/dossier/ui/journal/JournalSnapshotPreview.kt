@@ -13,11 +13,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.journal.JournalChartRenderer
-import com.pricealert.dossier.journal.JournalWebExporter
+import com.pricealert.dossier.journal.JournalChartStyle
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -35,17 +34,14 @@ import kotlinx.coroutines.withContext
  * Two rules replace it:
  *
  *  1. **A tick restarts nothing.** The preview is the chart as it stood when the
- *     sheet opened, the same as the web sheet's. It is redrawn only for what the
- *     trader would call a different picture — see [SnapshotPreviewKey].
- *  2. **The picture that is always available goes up first.** The native
- *     renderer needs no server and takes a fraction of a second; the web capture
- *     boots a whole page and can take its full timeout before admitting it has
- *     nothing. So the native picture is shown at once and the web one replaces it
- *     if and when it arrives.
+ *     sheet opened. If the window snapshot is unavailable, it is redrawn only
+ *     for a different chart, drawing set or user-selected palette — see
+ *     [SnapshotPreviewKey].
+ *  2. **The fallback is self-contained.** It uses the current chart colors and
+ *     never boots a second chart with a different viewport or settings.
  *
- * The PNGs the two sources write are by-products here. Each is decoded and
- * deleted in the same breath, so a sheet that is closed mid-render leaves
- * nothing in `files/journal/`.
+ * The fallback PNG is a by-product: it is decoded and deleted in the same
+ * breath, so a sheet that is closed mid-render leaves no orphan file.
  */
 internal data class SnapshotPreview(
     /** The picture on screen; null while there is none. */
@@ -69,6 +65,7 @@ internal data class SnapshotPreviewKey(
     val replay: Boolean,
     val drawable: Boolean,
     val drawings: List<ChartDrawing>,
+    val style: JournalChartStyle,
 )
 
 internal fun snapshotPreviewKey(
@@ -77,18 +74,18 @@ internal fun snapshotPreviewKey(
     candles: List<Candle>,
     drawings: List<ChartDrawing>,
     replay: Boolean,
+    style: JournalChartStyle = JournalChartStyle(),
 ): SnapshotPreviewKey = SnapshotPreviewKey(
     symbol = symbol,
     timeframeLabel = timeframeLabel,
     replay = replay,
     drawable = candles.size >= MIN_DRAWABLE_BARS,
     drawings = drawings,
+    style = style,
 )
 
 /**
- * The preview for the chart the sheet was opened on. [replay] keeps the web
- * capture out of it: the loopback page paints the live feed, never the replay
- * tape.
+ * The styled fallback preview for the chart the sheet was opened on.
  */
 @Composable
 internal fun rememberSnapshotPreview(
@@ -98,8 +95,9 @@ internal fun rememberSnapshotPreview(
     candles: List<Candle>,
     drawings: List<ChartDrawing>,
     replay: Boolean,
+    style: JournalChartStyle = JournalChartStyle(),
 ): SnapshotPreview {
-    val key = snapshotPreviewKey(symbol, timeframeLabel, candles, drawings, replay)
+    val key = snapshotPreviewKey(symbol, timeframeLabel, candles, drawings, replay, style)
     // A redraw keeps the old picture up until the new one is ready.
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     // The key whose pass has finished. Comparing it with the current one makes a
@@ -108,7 +106,7 @@ internal fun rememberSnapshotPreview(
     // The effect reads `candles` as they are when it starts; they are not a key.
     LaunchedEffect(key) {
         settledFor = null
-        val shown = renderSnapshotPreview(context, symbol, timeframeLabel, candles, drawings, replay) { image = it }
+        val shown = renderSnapshotPreview(context, symbol, timeframeLabel, candles, drawings, style) { image = it }
         if (!shown) image = null
         settledFor = key
     }
@@ -116,8 +114,8 @@ internal fun rememberSnapshotPreview(
 }
 
 /**
- * One pass: the native picture, then — on a live chart — the web's own.
- * [show] is called once per picture, in that order.
+ * One styled fallback pass. The preferred image is the actual chart-window
+ * crop supplied by the caller; this path runs only if that capture failed.
  *
  * @return whether anything was shown; false means the chart cannot be drawn.
  */
@@ -127,27 +125,18 @@ internal suspend fun renderSnapshotPreview(
     timeframeLabel: String,
     candles: List<Candle>,
     drawings: List<ChartDrawing>,
-    replay: Boolean,
+    style: JournalChartStyle,
     show: (ImageBitmap) -> Unit,
 ): Boolean {
-    var shown = false
-    attempt("native") { nativePreview(context, candles, drawings, symbol, timeframeLabel) }?.let { image ->
-        show(image)
-        shown = true
-    }
-    if (!replay) {
-        attempt("web") { webPreview(context) }?.let { image ->
-            show(image)
-            shown = true
-        }
-    }
-    return shown
+    val image = attempt("native") { nativePreview(context, candles, drawings, symbol, timeframeLabel, style) }
+        ?: return false
+    show(image)
+    return true
 }
 
 /**
- * A source that fails has no picture. It must not take the sheet down with it:
- * the web capture builds a `WebView`, and that constructor throws on a device
- * whose WebView package is missing or being updated.
+ * A failed fallback has no picture. It must not take the sheet down with it;
+ * rendering errors are logged and the send can still file the note and trade data.
  */
 private suspend fun attempt(source: String, block: suspend () -> ImageBitmap?): ImageBitmap? {
     val image = try {
@@ -171,6 +160,7 @@ private suspend fun nativePreview(
     drawings: List<ChartDrawing>,
     symbol: String,
     timeframeLabel: String,
+    style: JournalChartStyle,
 ): ImageBitmap? = withContext(Dispatchers.IO) {
     // Rendered, decoded and deleted without a suspension point in between: a
     // cancelled pass cannot leave the file behind.
@@ -180,14 +170,8 @@ private suspend fun nativePreview(
         drawings = drawings,
         symbol = symbol,
         timeframeLabel = timeframeLabel,
+        style = style,
     )?.let(::decodeAndDiscard)
-}
-
-private suspend fun webPreview(context: Context): ImageBitmap? {
-    val path = JournalWebExporter.capture(context) ?: return null
-    // The file exists now. Decode and delete it even if the sheet was closed
-    // while the page was painting.
-    return withContext(NonCancellable + Dispatchers.IO) { decodeAndDiscard(path) }
 }
 
 private fun decodeAndDiscard(path: String): ImageBitmap? =

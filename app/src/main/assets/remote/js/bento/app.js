@@ -14,7 +14,8 @@ import { getStatus, getFeatures } from './actions.js';
 import { on } from '../bus.js';
 import { loadTranslations } from '../i18n.js';
 import { takePairingCode } from '../router.js';
-import { createSocket } from '../socket.js';
+import { createSocket, topicsForRoute } from '../socket.js';
+import { prefetchModules } from '../prefetch.js';
 import { applyBentoTheme, getBentoTheme, setBentoTheme } from './theme.js';
 import {
   appIcon, brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
@@ -124,22 +125,10 @@ async function boot() {
   features = payload?.features || [];
   document.title = 'Yildirim · Bento';
   mountShell();
-  socket.connect();
   navigate();
+  socket.connect();
   window.addEventListener('hashchange', navigate);
-  prefetchViews();
-}
-
-/**
- * Pull every destination's module while the phone is idle. The first visit to a
- * page then costs the request it makes, not the request it makes *plus* a
- * module fetch — the difference between a page that arrives and a page that
- * assembles itself in front of you.
- */
-function prefetchViews() {
-  const warm = () => { Object.values(VIEWS).forEach((load) => { load().catch(() => { /* a dead module surfaces on its route */ }); }); };
-  if ('requestIdleCallback' in window) window.requestIdleCallback(warm, { timeout: 2500 });
-  else window.setTimeout(warm, 1200);
+  prefetchModules(VIEWS, { preferred: [currentRoute().id] });
 }
 
 on('auth:required', (reason) => {
@@ -298,6 +287,7 @@ function paintChrome(routeId) {
 async function navigate() {
   if (!mainEl) return;
   const { id, parts, params } = currentRoute();
+  socket.setTopics(topicsForRoute(id));
   const loader = VIEWS[id];
   const ticket = ++generation;
   if (disposeView) { try { disposeView(); } catch { /* a view may be gone */ } disposeView = null; }

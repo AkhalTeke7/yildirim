@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.journal
 import com.pricealert.dossier.ui.theme.corner
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +52,7 @@ import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
 import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.db.JournalFolderEntity
+import com.pricealert.dossier.journal.JournalChartStyle
 import com.pricealert.dossier.journal.hasLevels
 import com.pricealert.dossier.journal.isPositionTool
 import com.pricealert.dossier.journal.tradePlan
@@ -99,6 +101,10 @@ internal fun SendToJournalSheet(
     defaultJournal: String = "live",
     /** Timeframes offered under ALSO CAPTURE — every chart timeframe but the one on screen. */
     timeframeOptions: List<JournalTimeframeOption> = emptyList(),
+    /** Exact on-screen chart crop captured immediately before this sheet opened. */
+    chartSnapshot: Bitmap? = null,
+    /** User palette for the preview fallback and extra-timeframe images. */
+    chartStyle: JournalChartStyle = JournalChartStyle(),
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
@@ -167,21 +173,22 @@ internal fun SendToJournalSheet(
         }
     }
 
-    // Snapshot preview: the native picture first, then the web chart's own canvas
-    // when the loopback page can paint it. During replay only `candles` are drawn,
-    // so the loopback live feed never replaces the replay candles.
-    //
-    // `candles` is passed along but is deliberately not what restarts the preview:
-    // on a live chart the list changes with every tick, and a preview keyed on it
-    // was cancelled before it ever drew. See JournalSnapshotPreview.kt.
-    val preview = rememberSnapshotPreview(
-        context = context,
-        symbol = symbol,
-        timeframeLabel = timeframeLabel,
-        candles = candles,
-        drawings = drawings,
-        replay = isReplay,
-    )
+    // Show exactly the image that will be filed. If window capture was unavailable,
+    // render a styled fallback once; live ticks do not restart that work.
+    val capturedPreview = remember(chartSnapshot) { chartSnapshot?.asImageBitmap() }
+    val preview = if (capturedPreview != null) {
+        SnapshotPreview(image = capturedPreview, settled = true)
+    } else {
+        rememberSnapshotPreview(
+            context = context,
+            symbol = symbol,
+            timeframeLabel = timeframeLabel,
+            candles = candles,
+            drawings = drawings,
+            replay = isReplay,
+            style = chartStyle,
+        )
+    }
 
     // The strategy list is the journal's own — same source of truth as the web
     // sheet and the Analyze page. Seeded defaults cover a fresh install.

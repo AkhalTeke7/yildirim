@@ -86,6 +86,7 @@ async function send(method, path, body, options = {}) {
   try {
     response = await fetch(path, {
       method,
+      cache: 'no-store',
       signal: options.signal,
       headers: headers(body),
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -111,7 +112,7 @@ export const api = {
 
   /** Text endpoints (the journal export) stay text. */
   async text(path) {
-    const response = await fetch(path, { headers: headers() });
+    const response = await fetch(path, { cache: 'no-store', headers: headers() });
     const text = await response.text();
     if (!response.ok) {
       const payload = parse(text);

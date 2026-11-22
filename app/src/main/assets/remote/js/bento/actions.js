@@ -26,11 +26,12 @@ export { api, query };
  * shelf, so nothing can outlive the change that produced it.
  */
 const MEMO_TTL = 8000;
-// These resources can change on the phone or via a socket while this browser is
-// idle. In particular, caching checklist GETs replays old ticks over new ones,
-// caching News makes Refresh return an earlier response, and AI threads/skills
-// and provider state can also change on the phone or through another client.
-const MEMO_NEVER = /\/api\/(markets\/quotes|alerts\/triggered|status|features|replay|checklist(?:[/?]|$)|news\/events(?:[/?]|$)|indicators\/chart(?:[/?]|$)|ai(?:[/?]|$))/;
+// Only small catalog/reference responses use this short in-memory memo. State
+// owned by the phone (settings, alerts, journal, devices, drawings, inbox and
+// AI) is always read fresh so a browser never replays a snapshot after the phone
+// changed it while its route was inactive. Live prices, chart state, checklist,
+// news refreshes and the server registry are fresh for the same reason.
+const MEMO_NEVER = /\/api\/(?:markets\/(?:quotes|chart|drawings|panes|hidden)(?:[/?]|$)|alerts(?:[/?]|$)|status(?:[/?]|$)|features(?:[/?]|$)|replay(?:[/?]|$)|checklist(?:[/?]|$)|news\/events(?:[/?]|$)|indicators(?:[/?]|$)|ai(?:[/?]|$)|settings(?:[/?]|$)|journal(?:[/?]|$)|devices(?:[/?]|$)|inbox(?:[/?]|$)|remote(?:[/?]|$))/;
 const memo = new Map();
 
 function memoKey(path, options) {

@@ -15,6 +15,7 @@ import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.path
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -96,6 +97,11 @@ fun Application.remoteModule(deps: ServerDeps) {
 // --------------------------------------------------------------------- the guard
 
 private suspend fun PipelineContext<Unit, ApplicationCall>.guard(deps: ServerDeps) {
+    // API bodies include account and phone state, so let the UI's short-lived
+    // in-memory memo be the only cache; browsers and proxies must not persist them.
+    if (call.request.path() == "/api" || call.request.path().startsWith("/api/")) {
+        call.response.headers.append(HttpHeaders.CacheControl, "no-store")
+    }
     val address = call.request.origin.remoteHost
     // A VPN tunnel rewrites the peer address, so the range check alone would
     // refuse the laptop next to the phone. Remember whether a tunnel is up.
@@ -321,7 +327,6 @@ private fun Route.serverRoutes(deps: ServerDeps) {
                     call.fail(HttpStatusCode.InternalServerError, "QR rendering failed")
                     return@get
                 }
-                call.response.headers.append(HttpHeaders.CacheControl, "no-store")
                 call.respondBytes(png, ContentType.Image.PNG)
             }
 
@@ -445,10 +450,7 @@ private fun Route.dashboardAssets(deps: ServerDeps) {
             call.fail(HttpStatusCode.InternalServerError, "Font could not be read")
             return@get
         }
-        // `respond*` configure blocks expose an immutable `Headers`, so cache
-        // control is set on the response itself before the body is written.
-        call.response.headers.append(HttpHeaders.CacheControl, "public, max-age=86400")
-        call.respondBytes(bytes, ContentType("font", "ttf"))
+        call.respondCachedAsset(bytes, ContentType("font", "ttf"), "public, max-age=86400")
     }
 
     get("/") { call.serveAsset(deps, "index.html") }
@@ -465,6 +467,38 @@ private fun Route.dashboardAssets(deps: ServerDeps) {
             return@get
         }
         call.serveAsset(deps, requested)
+    }
+}
+
+private suspend fun ApplicationCall.respondCachedAsset(
+    bytes: ByteArray,
+    contentType: ContentType,
+    cacheControl: String,
+) {
+    val etag = assetEntityTag(bytes)
+    response.headers.append(HttpHeaders.CacheControl, cacheControl)
+    response.headers.append(HttpHeaders.ETag, etag)
+    val unchanged = request.headers[HttpHeaders.IfNoneMatch]
+        ?.split(',')
+        ?.any { candidate ->
+            val tag = candidate.trim()
+            tag == "*" || tag.removePrefix("W/") == etag
+        } == true
+    if (unchanged) respond(HttpStatusCode.NotModified)
+    else respondBytes(bytes, contentType)
+}
+
+private fun assetEntityTag(bytes: ByteArray): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+    val hex = "0123456789abcdef"
+    return buildString(digest.size * 2 + 2) {
+        append('"')
+        digest.forEach { byte ->
+            val value = byte.toInt() and 0xff
+            append(hex[value ushr 4])
+            append(hex[value and 0x0f])
+        }
+        append('"')
     }
 }
 
@@ -492,8 +526,7 @@ private suspend fun ApplicationCall.serveAsset(deps: ServerDeps, relativePath: S
                 deps.app.assets.open("remote/index.html").use { it.readBytes() }
             }.getOrNull()
             if (shell != null) {
-                response.headers.append(HttpHeaders.CacheControl, "no-cache")
-                respondBytes(shell, ContentType.Text.Html)
+                respondCachedAsset(shell, ContentType.Text.Html, "no-cache")
                 return
             }
         }
@@ -506,8 +539,7 @@ private suspend fun ApplicationCall.serveAsset(deps: ServerDeps, relativePath: S
     }
 
     val cache = if (clean == "index.html") "no-cache" else "public, max-age=60"
-    response.headers.append(HttpHeaders.CacheControl, cache)
-    respondBytes(bytes, contentTypeOf(clean))
+    respondCachedAsset(bytes, contentTypeOf(clean), cache)
 }
 
 private fun contentTypeOf(path: String): ContentType =

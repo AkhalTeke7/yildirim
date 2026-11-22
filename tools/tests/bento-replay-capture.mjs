@@ -117,8 +117,8 @@ await wait(400);
 
 const sheet = docAll('.b-sheet').pop();
 assert(sheet, 'the Bento send-to-journal sheet opened over the chart');
-const captureLabel = [...sheet.querySelectorAll('.b-tile__label, .b-label, div')]
-  .find((node) => node.children.length === 0 && /ALSO CAPTURE/.test(text(node)));
+const captureLabel = [...sheet.querySelectorAll('.b-send-card__label, .b-tile__label, .b-label, div')]
+  .find((node) => node.children.length === 0 && /ALSO CAPTURE/i.test(text(node)));
 assert(captureLabel, 'ALSO CAPTURE renders in the Bento replay journal sheet');
 const tile = captureLabel.closest('.b-tile') || captureLabel.parentElement;
 const chipTexts = [...tile.querySelectorAll('.b-chip')].map(text);

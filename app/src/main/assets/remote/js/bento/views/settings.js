@@ -41,7 +41,7 @@ export default async function settingsView(ctx) {
 
 /** A Bento tile with a real, labelled control inside it. */
 function control(title, caption, ...children) {
-  return tile({ wide: true, pad: 'lg' }, label(title), hint(caption), ...children);
+  return tile({ wide: true, pad: 'lg' }, label(title), caption ? hint(caption) : null, ...children);
 }
 
 /* ------------------------------------------------------------- the index */
@@ -120,7 +120,8 @@ async function appearance(ctx) {
       field.value = next;
       if (/^#[0-9a-f]{6}$/i.test(background) && /^#[0-9a-f]{6}$/i.test(filled)) previewBentoCustom(background, filled);
     } });
-    return el('div', { class: 'b-custom-color' }, field, picker.trigger);
+    field.appendChild(picker.trigger);
+    return el('div', { class: 'b-custom-color' }, field);
   }
 
   function body() {
@@ -130,7 +131,7 @@ async function appearance(ctx) {
       label('Bento theme'),
       hint('Bento keeps five palettes of its own in this browser; switching one never recolours the other.'),
       el('div', { class: 'b-grid' }, ...BENTO_THEMES.map((theme) => themeTile({ ...theme, bg: theme.page }))),
-      control('Custom Bento theme', 'Two colours run the whole Bento page, kept in this browser only.',
+      control('Custom Bento theme', '',
         el('div', { class: 'b-grid b-custom-colors' },
           colorField('Page', background, (value) => { background = value; }),
           colorField('Button', filled, (value) => { filled = value; })),

@@ -166,11 +166,10 @@ export default async function settingsView(ctx, container, feature) {
       sectionLabel('', 'Theme'),
       el('div', { class: 'row row--wrap' }, ...presetChips),
       sectionLabel('', 'Custom theme'),
-      el('p', { class: 'hint hint--dim', text: 'Two colours drive the whole page. Text, panels, lines and shadows derive from them automatically, and the label on a filled button always keeps strong contrast — it can never blend into the surface.' }),
-      el('div', { class: 'stack', style: { gap: '10px' } },
+      el('div', { class: 'stack', style: { gap: '12px' } },
         colorRow('Background', 'The page and its panels', customDraft.background, (value) => { customDraft.background = value; preview(); }),
         colorRow('Buttons', 'Filled chips, buttons and the main call to action', customDraft.filled, (value) => { customDraft.filled = value; preview(); })),
-      el('div', { class: 'row row--wrap' },
+      el('div', { class: 'row row--wrap custom-theme-actions' },
         button(activeIsCustom ? 'Update custom theme' : 'Apply custom theme', {
           icon: 'check',
           onClick: () => save({

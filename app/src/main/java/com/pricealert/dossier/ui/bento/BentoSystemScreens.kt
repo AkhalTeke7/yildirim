@@ -256,14 +256,13 @@ fun BentoSettingsScreen(
                     }
                 }
                 BentoLabel("Custom theme")
-                BentoHint("Tap either colour swatch to pick a colour, or type a HEX value. Text, tiles and states adapt automatically.")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf("Page" to backgroundHex, "Button" to filledHex).forEach { (name, hex) ->
                         val color = hex.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF000000L
                         BentoInput(hex, { if (name == "Page") backgroundHex = it else filledHex = it },
                             "$name hex", compact = true, trailing = {
                                 Box(
-                                    Modifier.size(48.dp)
+                                    Modifier.size(34.dp)
                                         .clip(CircleShape)
                                         .background(Color(color))
                                         .border(1.dp, b.hairline, CircleShape)
@@ -271,11 +270,12 @@ fun BentoSettingsScreen(
                                         .semantics { contentDescription = "Choose $name colour" },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    BentoGlyph("palette", size = 18.dp, tint = b.ink, decorated = false)
+                                    BentoGlyph("palette", size = 15.dp, tint = b.ink, decorated = false)
                                 }
                             })
                     }
                 }
+                Spacer(Modifier.height(4.dp))
                 BentoPillButton("Apply custom theme", { appViewModel.setCustomTheme(backgroundHex, filledHex) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
                 BentoLabel("Interface style")
                 BentoGrid {

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -40,10 +41,10 @@ import kotlin.math.roundToInt
 
 /** ARGB swatch row item with a spoken hex value. */
 @Composable
-fun ColorSwatch(value: Long, description: String, onClick: () -> Unit) {
+fun ColorSwatch(value: Long, description: String, onClick: () -> Unit, size: Dp = 38.dp) {
     val palette = Dossier.colors
     Box(
-        Modifier.size(38.dp).clip(Dossier.corner(7.dp)).border(1.dp, palette.lineStrong, Dossier.corner(7.dp))
+        Modifier.size(size).clip(Dossier.corner(7.dp)).border(1.dp, palette.lineStrong, Dossier.corner(7.dp))
             .semantics { contentDescription = description }.clickable(onClick = onClick).padding(4.dp)
             .background(Color(value), Dossier.corner(4.dp)),
     )

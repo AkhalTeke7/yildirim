@@ -22,13 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
@@ -60,7 +66,6 @@ import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.PositionOutcome
 import com.pricealert.dossier.ui.markets.positionTrace
 import com.pricealert.dossier.ui.components.DossierButton
-import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.ButtonVariant
@@ -113,12 +118,10 @@ internal fun SendToJournalSheet(
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
     var tfPicked by remember { mutableStateOf(setOf<String>()) }
     var attachNotice by remember { mutableStateOf("") }
+    var attachmentMenuExpanded by remember { mutableStateOf(false) }
     var strategyError by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
     var folders by remember { mutableStateOf(emptyList<JournalFolderEntity>()) }
     var journalSel by remember { mutableStateOf(defaultJournal) }
-    var creatingJournal by remember { mutableStateOf(false) }
-    var newJournalName by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         folders = runCatching { repository.foldersOnce() }.getOrDefault(emptyList())
     }
@@ -232,7 +235,7 @@ internal fun SendToJournalSheet(
         }
         val pasted = clipboardImageUri(context)
         if (pasted == null) {
-            attachNotice = "No readable image on the clipboard — save the screenshot first, or press Add photo."
+            attachNotice = "No readable image on the clipboard — save the screenshot first, or choose a photo."
             return
         }
         extras += pasted to extras.size
@@ -395,16 +398,6 @@ internal fun SendToJournalSheet(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            Modifier
-                                .clip(Dossier.corner(999.dp))
-                                .background(palette.panel2)
-                                .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
-                                .clickable { creatingJournal = !creatingJournal }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Text("+ New", color = palette.muted, fontSize = 11.sp, fontFamily = Dossier.fonts.jetbrainsMono)
-                        }
                         folders.forEach { folder ->
                             val chosen = folder.id == journalSel
                             Box(
@@ -424,29 +417,6 @@ internal fun SendToJournalSheet(
                             }
                         }
                     }
-                    if (creatingJournal) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DossierTextField(
-                                newJournalName, { newJournalName = it }, "New journal",
-                                modifier = Modifier.weight(1f), placeholder = "e.g. Swing ideas",
-                            )
-                            DossierButton("+ Add", {
-                                scope.launch {
-                                    repository.createFolder(newJournalName)?.let { created ->
-                                        journalSel = created.id
-                                        folders = repository.foldersOnce()
-                                    }
-                                    creatingJournal = false
-                                    newJournalName = ""
-                                }
-                            }, variant = ButtonVariant.GHOST)
-                        }
-                    }
-
                     // Strategies
                     MonoLabel("STRATEGIES · PICK ONE OR MORE", palette.red)
                     if (knownStrategies.isEmpty()) {
@@ -486,16 +456,57 @@ internal fun SendToJournalSheet(
                         Text(strategyError, color = palette.red, fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
                     }
 
-                    // Note
+                    // Note — the section label is the only label; the editor itself
+                    // stays free of an icon or a repeated "Note" title.
                     MonoLabel("NOTE", palette.red)
-                    DossierTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        label = "Note",
-                        singleLine = false,
-                        minLines = 3,
-                        placeholder = "Plan, execution, mistake, lesson…",
-                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = palette.lineStrong.copy(alpha = 0.8f),
+                                    cornerRadius = CornerRadius(18.dp.toPx()),
+                                    style = Stroke(
+                                        width = 2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(
+                                            floatArrayOf(8.dp.toPx(), 6.dp.toPx()), 0f,
+                                        ),
+                                    ),
+                                )
+                            },
+                    ) {
+                        OutlinedTextField(
+                            value = note,
+                            onValueChange = { note = it },
+                            modifier = Modifier.fillMaxWidth().padding(2.dp),
+                            placeholder = {
+                                Text(
+                                    "Plan, execution, mistake, lesson…",
+                                    color = palette.dim,
+                                    fontFamily = Dossier.fonts.inter,
+                                    fontSize = 13.sp,
+                                )
+                            },
+                            singleLine = false,
+                            minLines = 4,
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                                color = palette.bone,
+                                fontFamily = Dossier.fonts.inter,
+                                fontSize = 13.sp,
+                            ),
+                            shape = Dossier.corner(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                cursorColor = palette.bone,
+                                focusedTextColor = palette.bone,
+                                unfocusedTextColor = palette.bone,
+                            ),
+                        )
+                    }
 
                     // Extra attachments
                     MonoLabel("ATTACHMENTS · ${extras.size + tfPicked.size}/5", palette.red)
@@ -528,38 +539,40 @@ internal fun SendToJournalSheet(
                             }
                         }
                         if (extras.size + tfPicked.size < 5) {
-                            Box(
-                                Modifier
-                                    .size(120.dp, 96.dp)
-                                    .clip(Dossier.corner(8.dp))
-                                    .background(palette.panel)
-                                    .border(1.dp, palette.lineStrong, Dossier.corner(8.dp))
-                                    .clickable { pasteIntoExtras() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    LineIcon("image", size = 22.dp, tint = palette.muted)
-                                    Text("Paste", color = palette.muted, fontSize = 9.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+                            Box {
+                                Box(
+                                    Modifier
+                                        .size(52.dp)
+                                        .clip(Dossier.corner(11.dp))
+                                        .background(palette.panel)
+                                        .border(1.dp, palette.lineStrong, Dossier.corner(11.dp))
+                                        .clickable(onClickLabel = "Add a photo") { attachmentMenuExpanded = true },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LineIcon("plus", size = 23.dp, tint = palette.bone)
                                 }
-                            }
-                            Box(
-                                Modifier
-                                    .size(120.dp, 96.dp)
-                                    .clip(Dossier.corner(8.dp))
-                                    .background(palette.panel)
-                                    .border(1.dp, palette.lineStrong, Dossier.corner(8.dp))
-                                    .clickable {
-                                        pickMedia.launch(
-                                            androidx.activity.result.PickVisualMediaRequest(
-                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                            ),
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    LineIcon("attach", size = 22.dp, tint = palette.muted)
-                                    Text("Add photo", color = palette.muted, fontSize = 9.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+                                DropdownMenu(
+                                    expanded = attachmentMenuExpanded,
+                                    onDismissRequest = { attachmentMenuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Paste from clipboard") },
+                                        onClick = {
+                                            attachmentMenuExpanded = false
+                                            pasteIntoExtras()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Choose photo") },
+                                        onClick = {
+                                            attachmentMenuExpanded = false
+                                            pickMedia.launch(
+                                                androidx.activity.result.PickVisualMediaRequest(
+                                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                                ),
+                                            )
+                                        },
+                                    )
                                 }
                             }
                         }

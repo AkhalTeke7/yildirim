@@ -51,8 +51,8 @@ internal object ServerErrorPages {
      */
     enum class State(
         val code: Int,
-        /** The HTTP reason phrase; `Enum.name` already means the constant's id. */
-        override val name: String,
+        /** The HTTP reason phrase — `Enum.name` is final and already the constant's id. */
+        val reason: String,
         val kicker: String,
         val title: String,
         val lede: String,
@@ -66,7 +66,7 @@ internal object ServerErrorPages {
     ) {
         NOT_FOUND(
             404,
-            name = "Not found",
+            reason = "Not found",
             kicker = "Route not found",
             title = "Nothing is served at this path.",
             lede = "The address does not match a route in this build. It may be a link " +
@@ -79,7 +79,7 @@ internal object ServerErrorPages {
         ),
         UNAUTHORISED(
             401,
-            name = "Pairing required",
+            reason = "Pairing required",
             kicker = "Pairing required",
             title = "Pair this browser.",
             lede = "The desk has no valid token for this browser. Open Desktop mode in the " +
@@ -99,7 +99,7 @@ internal object ServerErrorPages {
         ),
         SERVER_FAULT(
             500,
-            name = "Server fault",
+            reason = "Server fault",
             kicker = "Server fault",
             title = "The request failed.",
             lede = "The server answered with an internal error before it could finish the " +
@@ -112,7 +112,7 @@ internal object ServerErrorPages {
         ),
         PHONE_UNREACHABLE(
             503,
-            name = "Phone unreachable",
+            reason = "Phone unreachable",
             kicker = "Phone unreachable",
             title = "The phone is not answering.",
             lede = "No response from the local server. The desk is running, but the handset " +
@@ -269,7 +269,7 @@ internal object ServerErrorPages {
         val state = report.state
         return mapOf(
             "code" to state.code.toString(),
-            "name" to escape(state.name),
+            "name" to escape(state.reason),
             "kicker" to escape(state.kicker),
             "title" to escape(state.title),
             "lede" to escape(state.lede),

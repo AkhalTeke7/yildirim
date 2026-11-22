@@ -167,7 +167,7 @@ const fixtures = {
     const state=window.fixture={skills:[{id:'daily-brief',name:'Daily brief',builtin:true,tagline:'Start here'},
       {id:'custom-1',name:'My custom',builtin:false,tagline:'A custom skill'}],
       providers:[{id:'demo',name:'Offline demo',keyless:true},{id:'live',name:'Live provider',hasKey:true,model:'model'}],
-      active:'demo',threads:{'daily-brief':Array.from({length:25},(_,i)=>({role:i%2?'assistant':'user',content:'Long message '+i+' '+('market structure '.repeat(40)),time:1000+i})),
+      active:'demo',routes:[],threads:{'daily-brief':Array.from({length:25},(_,i)=>({role:i%2?'assistant':'user',content:'Long message '+i+' '+('market structure '.repeat(40)),time:1000+i})),
         'custom-1':[{role:'assistant',content:'Custom thread',time:1000}]}, toasts:[], deletes:[], posts:[], skillsReads:0};
     state.emit=(name,data)=>handlers[name]?.(data);
     state.listenerCount=()=>Object.keys(handlers).length;
@@ -200,7 +200,7 @@ const fixtures = {
       else if(path==='/api/ai/messages') state.threads={};
       return {ok:true};
     };
-    const result=await ai({toast:message=>state.toasts.push(message),closeSheet,
+    const result=await ai({toast:message=>state.toasts.push(message),closeSheet,go:route=>state.routes.push(route),
       on:(name,callback)=>{handlers[name]=callback;return ()=>{delete handlers[name];}}});
     document.querySelector('#app').append(result.node);state.dispose=result.dispose;window.ready=true;
   `,
@@ -458,7 +458,43 @@ async function testIndicators(browser, base) {
 async function testAi(browser, base) {
   const {page,errors}=await newFixture(browser,base,'ai',1440);
   const thread=page.getByRole('log',{name:'Conversation'});
+  const composer=page.locator('.b-ai-composer');
+  const skillCards=page.locator('.b-ai-skill-list > .b-ai-skill');
   assert.equal(await thread.locator('.b-ai-message').count(),25);
+  assert.equal(await skillCards.count(),2);
+  assert.equal(await page.locator('.b-ai-skill-add').count(),1,'the final skill card is a real Add action');
+  assert.match(await skillCards.first().evaluate(node=>getComputedStyle(node).backgroundImage),/linear-gradient/);
+  assert.doesNotMatch(await page.locator('.b-chat-workspace').innerText(),/This turn\s*[·•]\s*tools/i,
+    'the old tools-used panel is not part of the conversation');
+  assert.equal(await composer.locator('.b-ai-composer__skill').innerText(),'Daily brief');
+  assert.equal(await page.getByLabel('Message',{exact:true}).getAttribute('placeholder'),'Reply to Offline demo…');
+  const dockStyle=await composer.evaluate(node=>({
+    display:getComputedStyle(node).display,
+    radius:getComputedStyle(node).borderTopLeftRadius,
+    actions:getComputedStyle(node.querySelector('.b-ai-composer__actions')).display,
+    sendRadius:getComputedStyle(node.querySelector('.b-ai-composer__send')).borderRadius,
+  }));
+  assert.deepEqual(dockStyle,{display:'grid',radius:'24px',actions:'flex',sendRadius:'50%'});
+  const dockRows=await composer.evaluate(node=>{
+    const field=node.querySelector('.b-ai-composer__field').getBoundingClientRect();
+    const actions=node.querySelector('.b-ai-composer__actions').getBoundingClientRect();
+    return Math.abs(field.left-actions.left)<1 && Math.abs(field.right-actions.right)<1;
+  });
+  assert(dockRows,'the writing field and action rail stay stacked in one shared composer column');
+  await composer.locator('.b-ai-composer__add').click();
+  let dockSheet=page.getByRole('dialog',{name:'AI tools'});
+  await dockSheet.getByRole('button',{name:'Provider keys'}).waitFor();
+  await dockSheet.getByRole('button',{name:'Close'}).click();
+  await composer.locator('.b-ai-composer__model').click();
+  dockSheet=page.getByRole('dialog',{name:'Provider keys'});
+  await dockSheet.waitFor();
+  await dockSheet.getByRole('button',{name:'Close'}).click();
+  assert.equal(await page.getByRole('button',{name:'AI tools'}).count(),1,
+    'the composer add action does not duplicate the page-level AI tools label');
+  await composer.locator('.b-ai-composer__add').click();
+  await page.getByRole('dialog',{name:'AI tools'}).getByRole('button',{name:'Custom API endpoint'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.fixture.routes),['settings/ai/custom'],
+    'the custom endpoint action targets the focused provider settings route');
   const layout=await page.evaluate(()=>{
     const log=document.querySelector('.b-chat-thread'), composer=document.querySelector('.b-ai-composer').getBoundingClientRect();
     return {scroll:document.documentElement.scrollWidth, width:innerWidth, threadScroll:log.scrollHeight, threadHeight:log.clientHeight, bottom:composer.bottom};
@@ -513,7 +549,9 @@ async function testAi(browser, base) {
   await sheet.locator('.b-provider-choice').filter({hasText:'Live provider'}).getByRole('button',{name:'Activate'}).click();
   await page.waitForFunction(()=>window.fixture.active==='live');
   await sheet.getByRole('button',{name:'Close'}).click();
-  assert.match(await page.locator('.b-ai-conversation-head').innerText(),/Live provider/);
+  assert.match(await page.locator('.b-ai-provider-details').innerText(),/Live provider/);
+  assert.equal(await composer.locator('.b-ai-composer__model').innerText(),'model');
+  assert.equal(await page.getByLabel('Message',{exact:true}).getAttribute('placeholder'),'Reply to Live provider…');
 
   await page.getByLabel('Message',{exact:true}).fill('Read this chart');
   await page.getByRole('button',{name:'Send',exact:true}).click();
@@ -528,6 +566,18 @@ async function testAi(browser, base) {
 
   await page.setViewportSize({width:390,height:844});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'long mobile chat does not overflow horizontally');
+  const phoneDock=await composer.evaluate(node=>({
+    width:node.clientWidth,
+    actionsWidth:node.querySelector('.b-ai-composer__actions').clientWidth,
+    actionsScroll:node.querySelector('.b-ai-composer__actions').scrollWidth,
+    skillsDisplay:getComputedStyle(document.querySelector('.b-ai-skill-list')).display,
+    skillsOverflow:getComputedStyle(document.querySelector('.b-ai-skill-list')).overflowX,
+    threadOverflow:getComputedStyle(document.querySelector('.b-chat-thread')).overflowY,
+  }));
+  assert(phoneDock.actionsWidth>0 && phoneDock.actionsScroll<=phoneDock.actionsWidth+1,
+    'the composer action rail fits without horizontal scrolling on a phone');
+  assert.deepEqual([phoneDock.skillsDisplay,phoneDock.skillsOverflow,phoneDock.threadOverflow],['flex','auto','auto'],
+    'skills scroll horizontally while the conversation is the vertical scroll area');
   await page.setViewportSize({width:1440,height:800});
   await page.getByRole('button',{name:'AI tools'}).click();
   await page.getByRole('dialog',{name:'AI tools'}).getByRole('button',{name:'New skill'}).click();
@@ -543,7 +593,7 @@ async function testAi(browser, base) {
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'New chat',exact:true}).click();
   await page.waitForFunction(()=>window.fixture.deletes.includes('/api/ai/threads/daily-brief'));
-  await thread.getByText('Ask the market').waitFor();
+  await thread.locator('.b-ai-welcome').waitFor();
   await page.evaluate(()=>{
     window.fixture.threads['daily-brief']=[{role:'assistant',content:'Export first'}];
     window.fixture.emit('messages.changed',{skillId:'daily-brief',messages:window.fixture.threads['daily-brief']});
@@ -562,7 +612,7 @@ async function testAi(browser, base) {
   await sheet.getByRole('button',{name:'Wipe history'}).click();
   await page.waitForFunction(()=>window.fixture.deletes.includes('/api/ai/messages'));
   await sheet.getByRole('button',{name:'Close'}).click();
-  await thread.getByText('Ask the market').waitFor();
+  await thread.locator('.b-ai-welcome').waitFor();
   await page.getByRole('button',{name:'Remote skill',exact:true}).click();
   await page.evaluate(()=>{window.fixture.holdThread='daily-brief';});
   await page.getByRole('button',{name:'Daily brief',exact:true}).click();

@@ -563,10 +563,6 @@ body { background: var(--page); }
 .b-workspace--ai .b-ai-skill .b-chip { background: transparent; border: 0; padding: 0; color: inherit; }
 .b-workspace--ai .b-ai-skill .b-mono { color: inherit; font-size: 8px; opacity: .65; }
 .b-workspace--ai .b-region--conversation > .b-tile { background: transparent; padding: 0; }
-.b-ai-composer { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 10px; padding: 14px; background: var(--surface); border-radius: 24px; margin-top: 14px; }
-.b-ai-composer > .b-tile { grid-column: 1 / -1; padding: 10px; min-height: auto; }
-.b-ai-composer .b-textarea { min-height: 75px !important; }
-.b-ai-composer > .b-btn { align-self: end; }
 .b-workspace--journal > .b-region--metrics { display: none; }
 .b-workspace--journal > .b-region--hero > .b-tile { min-height: 180px; }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill { padding: 14px 12px 14px 48px; margin: 0 0 10px; background: var(--violet-soft); }
@@ -724,7 +720,6 @@ body { background: var(--page); }
 .b-chat-workspace .b-ai-provider-details .b-flower { display: none; }
 .b-chat-workspace .b-ai-provider-details h2 { font-size: 18px; }
 .b-chat-workspace .b-region--provider > .b-tile { display: grid; gap: 10px; }
-.b-chat-workspace .b-ai-composer > .b-tile { display: none; }
 .b-workspace--news > .b-workspace-column--context { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
 /* Feedback is one column: the screenshot controls belong to the message, not
    to a column beside it. */
@@ -1020,22 +1015,12 @@ body { background: var(--page); }
   }
 }
 
-/* AI console: the selected skill stays in the left rail; use the full stage
-   for the skill-specific welcome prompts and keep composition to one row. */
+/* AI console keeps the selected skill in the left rail and the composer as a
+   stacked skill / reply / action dock, matching its phone-sized counterpart. */
 .b-workspace--ai.b-chat-workspace .b-ai-conversation-head,
 .b-workspace--ai.b-chat-workspace .b-ai-conversation > .b-label { display: none; }
 .b-workspace--ai.b-chat-workspace .b-chat-thread { display: flex; flex-direction: column; }
 .b-workspace--ai.b-chat-workspace .b-ai-composer {
-  grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px;
-  padding: 10px 14px; border-radius: 22px;
-}
-.b-workspace--ai.b-chat-workspace .b-ai-composer__meta { grid-column: 1 / -1; }
-.b-workspace--ai.b-chat-workspace .b-ai-composer > .b-field { grid-column: 1; min-width: 0; }
-.b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn { grid-column: 2; grid-row: 2; min-width: 88px; min-height: 44px; align-self: end; }
-.b-workspace--ai.b-chat-workspace .b-ai-composer .b-textarea { min-height: 44px !important; }
-@media (max-width: 800px) {
-  .b-workspace--ai.b-chat-workspace .b-ai-composer { grid-template-columns: minmax(0, 1fr) auto; }
-  .b-workspace--ai.b-chat-workspace .b-ai-composer__meta { grid-column: 1 / -1; }
-  .b-workspace--ai.b-chat-workspace .b-ai-composer > .b-field { grid-column: 1; }
-  .b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn { grid-column: 2; grid-row: 2; }
+  grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px;
+  padding: 14px 16px 12px; border-radius: 24px;
 }

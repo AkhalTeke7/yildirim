@@ -27,7 +27,7 @@ import {
 export default async function settingsView(ctx) {
   const sub = ctx.parts[0];
   if (sub === 'appearance') return appearance(ctx);
-  if (sub === 'ai' || sub === 'providers') return providers(ctx);
+  if (sub === 'ai' || sub === 'providers') return providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null);
   if (sub === 'engine') return engine(ctx);
   if (sub === 'bots') return bots(ctx);
   if (sub === 'skills') return skills(ctx);
@@ -216,16 +216,18 @@ async function bots(ctx) {
 
 /* -------------------------------------------------------- AI provider keys */
 
-async function providers(ctx) {
+async function providers(ctx, focusedProviderId = null) {
   const payload = await getProviders();
   const page = el('div', { class: 'b-stack' });
 
   function body() {
-    const rows = payload.providers || [];
+    const allRows = payload.providers || [];
+    const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
     return [
       crumb('Settings / AI', () => ctx.go('settings')),
-      titleRow('AI provider keys'),
-      hint(`${rows.filter((entry) => entry.hasKey).length} of ${rows.length} providers with keys. Keys never leave the phone; the API only returns a masked value.`),
+      titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'AI provider keys'),
+      focusedProviderId ? btn('All AI providers', { sm: true, variant: 'ghost', icon: 'chevronLeft', onClick: () => ctx.go('settings/ai') })
+        : hint(`${allRows.filter((entry) => entry.hasKey).length} of ${allRows.length} providers with keys. Keys never leave the phone; the API only returns a masked value.`),
       ...rows.map((provider, index) => tile({
         tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, art: 'bc', pad: 'lg',
       },
@@ -253,6 +255,10 @@ async function providers(ctx) {
   }
 
   render(page, ...body());
+  if (focusedProviderId) {
+    const provider = (payload.providers || []).find((entry) => entry.id === focusedProviderId);
+    if (provider) openProvider(ctx, provider, reload);
+  }
   return page;
 }
 
@@ -266,7 +272,9 @@ export function openProvider(ctx, provider, reload) {
     placeholder: provider.keyless ? 'not needed for this provider' : 'paste the key — or type clear to remove it',
     onInput: (value) => { draft.apiKey = value; } });
   const model = input({ value: draft.model, label: 'Model', onInput: (value) => { draft.model = value; } });
-  const baseUrl = input({ value: draft.baseUrl, label: 'Base URL', onInput: (value) => { draft.baseUrl = value; } });
+  const baseUrl = input({ value: draft.baseUrl,
+    label: provider.requiresBaseUrl ? 'Custom API endpoint · Base URL' : 'Endpoint · HTTPS base URL',
+    onInput: (value) => { draft.baseUrl = value; } });
   const activeRow = el('label', { class: 'b-row' }, toggle(draft.makeActive, (value) => { draft.makeActive = value; }),
     label('Make this the active provider'));
   const sheet = openSheet({
@@ -277,7 +285,7 @@ export function openProvider(ctx, provider, reload) {
       tile({ wide: true, pad: 'lg', class: 'b-form-card' }, label('Secret credential'), key),
       el('div', { class: 'b-grid b-form-grid' },
         tile({ pad: 'lg', class: 'b-form-card' }, label('Model'), model),
-        tile({ pad: 'lg', class: 'b-form-card' }, label('Endpoint · HTTPS base URL'), baseUrl)),
+        tile({ pad: 'lg', class: 'b-form-card' }, label(provider.requiresBaseUrl ? 'Custom API endpoint' : 'Endpoint'), baseUrl)),
       tile({ wide: true, pad: 'lg', class: 'b-form-card' }, activeRow),
       btn('Test', { variant: 'ghost', wide: true, onClick: async () => {
         // Classic saves a newly typed key before testing (masked echoes are ignored).

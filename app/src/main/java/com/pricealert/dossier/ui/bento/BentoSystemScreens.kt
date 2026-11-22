@@ -169,7 +169,9 @@ fun BentoSettingsScreen(
     remoteViewModel: RemoteAccessViewModel,
     onNavigate: (String) -> Unit,
 ) {
-    val part = bentoRouteParts(route).firstOrNull().orEmpty()
+    val routeParts = bentoRouteParts(route)
+    val part = routeParts.firstOrNull().orEmpty()
+    val focusedCustomProvider = part == "ai" && routeParts.getOrNull(1) == "custom"
     var pane by remember { mutableStateOf(part.ifBlank { "index" }) }
     val flash by settingsViewModel.flash.collectAsState()
     val busy by settingsViewModel.busy.collectAsState()
@@ -208,6 +210,11 @@ fun BentoSettingsScreen(
                 BentoCircleButton("more", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
             })
             BentoHint("Tap a tile to open it. One stays open at a time.")
+        } else if (pane == "ai" && focusedCustomProvider) {
+            BentoCrumb("Settings / AI", onBack = { onNavigate("settings/ai") })
+            BentoTitleRow("Custom API endpoint", fontSize = 32.sp, right = {
+                BentoCircleButton("more", { workspaceSheet = true }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
+            })
         } else {
             BentoCrumb("Settings / ${pane.replaceFirstChar { it.uppercase() }}", onBack = { pane = "index" })
             BentoTitleRow(BENTO_SETTINGS_PANES.firstOrNull { it.id == pane }?.title ?: "Settings", fontSize = 32.sp, right = {
@@ -332,10 +339,18 @@ fun BentoSettingsScreen(
 
             "ai" -> {
                 // 23_S3 AI provider keys
-                BentoHint("${PROVIDER_CATALOG.count { settings.providers[it.id]?.apiKey?.isNotBlank() == true }} of ${PROVIDER_CATALOG.size} providers have a key.")
-                PROVIDER_CATALOG.forEach { catalog ->
-                    val saved = settings.providers[catalog.id]?.apiKey?.isNotBlank() == true
+                if (focusedCustomProvider) {
+                    BentoPillButton("All AI providers", { onNavigate("settings/ai") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "chevronLeft")
+                } else {
+                    BentoHint("${PROVIDER_CATALOG.count { settings.providers[it.id]?.apiKey?.isNotBlank() == true }} of ${PROVIDER_CATALOG.size} providers have a key.")
+                }
+                val providerCatalog = if (focusedCustomProvider) PROVIDER_CATALOG.filter { it.id == "custom" } else PROVIDER_CATALOG
+                providerCatalog.forEach { catalog ->
+                    val savedConfig = settings.providers[catalog.id]
+                    val saved = savedConfig?.apiKey?.isNotBlank() == true
                     val isActive = catalog.id == settings.activeProvider
+                    val modelValue = providerModels[catalog.id] ?: savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel
+                    val baseUrlValue = providerUrls[catalog.id] ?: savedConfig?.baseUrl?.takeIf { it.isNotBlank() } ?: catalog.baseUrl
                     BentoTileCard(
                         wide = true,
                         tone = if (isActive) BentoTone.LIME else BentoTone.SURFACE,
@@ -356,16 +371,16 @@ fun BentoSettingsScreen(
                             BentoChip(if (saved) "Saved" else "No key", active = saved, outline = saved, sm = true)
                         }
                         BentoInput(providerKeys[catalog.id].orEmpty(), { providerKeys = providerKeys + (catalog.id to it) }, "API key", password = true)
-                        BentoInput(providerModels[catalog.id].orEmpty().ifBlank { catalog.defaultModel }, { providerModels = providerModels + (catalog.id to it) }, "Model")
+                        BentoInput(modelValue, { providerModels = providerModels + (catalog.id to it) }, "Model")
                         if (catalog.requiresBaseUrl) {
-                            BentoInput(providerUrls[catalog.id].orEmpty().ifBlank { catalog.baseUrl }, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
+                            BentoInput(baseUrlValue, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
                         }
                         BentoPillButton("Save provider", {
                             settingsViewModel.saveProvider(
                                 catalog,
                                 providerKeys[catalog.id].orEmpty(),
-                                providerModels[catalog.id].orEmpty().ifBlank { catalog.defaultModel },
-                                providerUrls[catalog.id].orEmpty().ifBlank { catalog.baseUrl },
+                                modelValue.ifBlank { savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel },
+                                baseUrlValue,
                                 true,
                             )
                         }, Modifier.fillMaxWidth(), if (isActive) BentoButtonVariant.QUIET else BentoButtonVariant.ACTION, "key")
@@ -374,8 +389,8 @@ fun BentoSettingsScreen(
                                 settingsViewModel.testProvider(
                                     catalog,
                                     providerKeys[catalog.id].orEmpty(),
-                                    providerModels[catalog.id].orEmpty().ifBlank { catalog.defaultModel },
-                                    providerUrls[catalog.id].orEmpty().ifBlank { catalog.baseUrl },
+                                    modelValue.ifBlank { savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel },
+                                    baseUrlValue,
                                 )
                             }, Modifier.weight(1f), BentoButtonVariant.GHOST, "send")
                             BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "check")

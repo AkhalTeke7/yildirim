@@ -106,7 +106,26 @@ async function main() {
   await page.waitForSelector('.chart-grid[data-layout="single"]');
   await page.getByRole('button', { name: 'Full screen chart', exact: true }).click();
   await page.waitForSelector('.chart-card--full');
-  assert.equal((await page.locator('.chart-card').boundingBox()).y, 0);
+  await page.waitForFunction(() => {
+    const card = document.querySelector('.chart-card--full');
+    if (!card) return false;
+    const r = card.getBoundingClientRect();
+    return Math.abs(r.x) < 1 && Math.abs(r.y) < 1
+      && Math.abs(r.width - innerWidth) < 1 && Math.abs(r.height - innerHeight) < 1;
+  });
+  const fullscreenStack = await page.evaluate(() => {
+    const card = document.querySelector('.chart-card--full');
+    const route = card.closest('.b-route-view');
+    const sidebarPoint = document.elementFromPoint(20, Math.min(500, innerHeight - 1));
+    return {
+      routeAnimation: getComputedStyle(route).animationName,
+      routeTransform: getComputedStyle(route).transform,
+      chartAboveSidebar: card.contains(sidebarPoint),
+    };
+  });
+  assert.equal(fullscreenStack.routeAnimation, 'none', 'Bento route animation must not trap the fixed chart');
+  assert.equal(fullscreenStack.routeTransform, 'none');
+  assert(fullscreenStack.chartAboveSidebar, 'fullscreen chart must stack above the Bento desktop rail');
   assert(await canvas.evaluate((node) => node.isConnected));
   await page.getByRole('button', { name: 'Indicators', exact: true }).click();
   await page.locator('.b-sheet-layer:not([hidden]) .b-chart-sheet').waitFor();
@@ -134,7 +153,29 @@ async function main() {
   assert(await page.getByRole('button', { name: 'Indicators', exact: true }).evaluate((node) => document.activeElement === node));
   await page.keyboard.press('Escape');
   await page.waitForSelector('.chart-card--full', { state: 'hidden' });
-  console.log('OK - independent pane focus/instrument/timeframe, four canvases, real fullscreen and in-chart Bento indicator dialog');
+
+  // The mobile Bento shell has a fixed bottom nav above its animated route. The
+  // chart must still cover the viewport and receive taps where that nav used to sit.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Full screen chart', exact: true }).click();
+  await page.waitForSelector('.chart-card--full');
+  await page.waitForFunction(() => {
+    const card = document.querySelector('.chart-card--full');
+    if (!card) return false;
+    const r = card.getBoundingClientRect();
+    return Math.abs(r.x) < 1 && Math.abs(r.y) < 1
+      && Math.abs(r.width - innerWidth) < 1 && Math.abs(r.height - innerHeight) < 1;
+  });
+  assert(await page.evaluate(() => {
+    const card = document.querySelector('.chart-card--full');
+    const nav = document.querySelector('.b-bottom-nav');
+    const hit = document.elementFromPoint(innerWidth / 2, innerHeight - 2);
+    return nav && getComputedStyle(nav).display !== 'none' && card.contains(hit);
+  }), 'fullscreen chart must cover and receive input above the mobile Bento bottom nav');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.chart-card--full', { state: 'hidden' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  console.log('OK - independent pane focus/instrument/timeframe, fullscreen above Bento navigation, and in-chart indicator dialog');
 
   await page.getByRole('button', { name: 'Alert', exact: true }).click();
   const alertPlot = await page.locator('.chart canvas').boundingBox();

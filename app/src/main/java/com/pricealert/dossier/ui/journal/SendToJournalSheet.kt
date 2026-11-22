@@ -741,7 +741,6 @@ private fun BentoGradientCard(
 /** One labelled stat inside the setup card's translucent panel. */
 @Composable
 private fun RowScope.BentoStatChip(label: String, value: String, tone: Color) {
-    val b = Dossier.bento
     Column(
         Modifier
             .weight(1f)
@@ -778,7 +777,6 @@ private fun BentoGlassChip(
     text: String,
     active: Boolean,
     onClick: () -> Unit,
-    leadingText: String? = null,
 ) {
     Row(
         Modifier
@@ -794,15 +792,6 @@ private fun BentoGlassChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (leadingText != null) {
-            Text(
-                leadingText,
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = if (active) Color(0xFF141806) else Color.White.copy(alpha = 0.62f),
-            )
-        }
         Text(
             text,
             fontFamily = Dossier.fonts.inter,
@@ -1176,7 +1165,7 @@ internal fun BentoSendToJournalSheet(
                                     listOf(JournalFolderEntity(id = "live", name = "Live"), JournalFolderEntity(id = "backtest", name = "Backtest"))
                                 }
                                 list.forEach { folder ->
-                                    BentoGlassChip(folder.name, folder.id == journalSel) { journalSel = folder.id }
+                                    BentoGlassChip(folder.name, folder.id == journalSel, onClick = { journalSel = folder.id })
                                 }
                             }
                         }
@@ -1200,10 +1189,14 @@ internal fun BentoSendToJournalSheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     knownStrategies.forEach { name ->
-                                        BentoGlassChip(name, name in selected) {
-                                            selected = if (name in selected) selected - name else selected + name
-                                            strategyError = ""
-                                        }
+                                        BentoGlassChip(
+                                            text = name,
+                                            active = name in selected,
+                                            onClick = {
+                                                selected = if (name in selected) selected - name else selected + name
+                                                strategyError = ""
+                                            },
+                                        )
                                     }
                                 }
                                 Text(

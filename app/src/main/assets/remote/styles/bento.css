@@ -1563,8 +1563,18 @@ p { margin: 0; }
 
 /* Only the chart is Classic; the Bento shell and every other route stay Bento. */
 .b-classic-chart-workspace { min-width: 0; width: 100%; }
-.b-screen:has(.b-classic-chart .chart-card--full) { animation: none; transform: none; }
 html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-chart) { overflow: hidden; }
+/* The shared Classic chart expands with position:fixed. Bento's framed phone can
+   clip that fixed child, and the animated route view creates a stacking context
+   that traps it underneath the bottom nav / desktop rail. Drop those constraints
+   only while the chart is full-screen so its z-index belongs to the viewport. */
+body.is-chart-full .b-app { overflow: visible !important; }
+body.is-chart-full .b-screen,
+body.is-chart-full .b-screen > .b-route-view {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
 
 /* Chart actions use native Bento sheets, never Classic modal portals. Keep
    them inside the viewport even in chart fullscreen and on handset browsers. */

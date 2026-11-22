@@ -51,7 +51,8 @@ internal object ServerErrorPages {
      */
     enum class State(
         val code: Int,
-        val name: String,
+        /** The HTTP reason phrase; `Enum.name` already means the constant's id. */
+        override val name: String,
         val kicker: String,
         val title: String,
         val lede: String,
@@ -135,12 +136,7 @@ internal object ServerErrorPages {
     data class Action(
         val primaryHref: String = "/",
         val secondaryHref: String = "/#/markets",
-    ) {
-        companion object {
-            /** Try the same URL again, with the dashboard as the second door. */
-            fun retry(path: String): Action = Action(path, "/")
-        }
-    }
+    )
 
     /**
      * Everything one failure knows about itself. The style is not in here: the
@@ -303,7 +299,7 @@ internal object ServerErrorPages {
      */
     fun requestId(path: String, now: Long = System.currentTimeMillis()): String {
         val digest = MessageDigest.getInstance("SHA-1").digest("$path|$now".toByteArray())
-        val hex = digest.joinToString("") { "%02x".format(it) }
+        val hex = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return "req_%04x · %s".format(now and 0xffff, hex.substring(0, 4))
     }
 

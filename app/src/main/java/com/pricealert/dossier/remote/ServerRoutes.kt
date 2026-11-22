@@ -607,6 +607,8 @@ internal suspend fun ApplicationCall.fail(status: HttpStatusCode, message: Strin
  * message in a browser's address bar is read by a person.
  */
 internal fun ApplicationCall.wantsHtml(): Boolean {
+    // An upgrade is a socket, never a page.
+    if (request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)) return false
     val accept = request.headers[HttpHeaders.Accept]?.lowercase(Locale.ROOT) ?: return true
     if (accept.contains("text/html")) return true
     if (accept.contains("application/json")) return false

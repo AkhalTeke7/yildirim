@@ -325,8 +325,8 @@ private fun InteractiveParagraph(
     val context = LocalContext.current
     val revealed = remember { mutableStateListOf<Int>() }
     val httpsOnly = LocalHttpsOnlyLinks.current
-    val built = remember(source, revealed.toList(), styleOverride, httpsOnly) {
-        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride, httpsOnly = httpsOnly, tone = LocalMarkdownTone.current)
+    val built = remember(source, revealed.toList(), styleOverride, httpsOnly, tone) {
+        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride, httpsOnly = httpsOnly, tone = tone)
     }
     androidx.compose.foundation.text.ClickableText(
         text = built,

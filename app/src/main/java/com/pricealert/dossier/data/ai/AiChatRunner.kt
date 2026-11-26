@@ -89,13 +89,9 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val proposals = mutableListOf<AlertProposal>()
         // Text-like attachments are part of the prompt any model can read.
         val textFiles = attachments.filter { it.kind == AiAttachment.KIND_TEXT }
-        val inlined = if (textFiles.isEmpty()) "" else textFiles.joinToString("
-
-", prefix = "
-
-") { file ->
-            "--- ${file.name} (${file.mime}) ---
-${file.payload}"
+        val separator = "\n\n"
+        val inlined = if (textFiles.isEmpty()) "" else textFiles.joinToString(separator, prefix = separator) { file ->
+            "--- ${file.name} (${file.mime}) ---\n${file.payload}"
         }
         val effectivePrompt = (text + inlined).trim()
         // Images only reach vision-capable models; otherwise we say so plainly.
@@ -119,9 +115,7 @@ ${file.payload}"
         }
 
         val marker = AiAttachments.historyMarker(attachments)
-        val stored = if (marker.isBlank()) effectivePrompt else (effectivePrompt + "
-
-" + marker).trim()
+        val stored = if (marker.isBlank()) effectivePrompt else (effectivePrompt + "\n\n" + marker).trim()
         dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = stored, time = clock()))
         val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
         var rounds = 0

@@ -76,8 +76,10 @@ assert ".b-ai-composer__send {" in bento_css
 assert "grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px;" in desktop_css
 assert ".b-workspace--ai.b-chat-workspace .b-ai-composer > .b-btn" not in desktop_css
 assert "grid-template-columns: minmax(0, 1fr) auto" not in desktop_css
-for token in ("SKILL_PALETTES", "function addSkillCard()", "b-ai-skill-add", "b-ai-deck", "followingBottom"):
+for token in ("b-ai-deck", "followingBottom", "b-ai-skill-menu", "attachmentSummaryOf", "downscaleImage", "attachments.map"):
     assert token in ai_view, f"AI console lost its reference layout/streaming state: {token}"
+for retired in ("SKILL_PALETTES", "function addSkillCard()", "b-ai-skill-add", "b-ai-skill-list", "b-ai-skills-heading"):
+    assert retired not in ai_view, f"retired skills row returned: {retired}"
 for retired in ("This turn · tools", "usedTools", "paintProposals"):
     assert retired not in ai_view, f"retired tools-only panel returned: {retired}"
 settings_view = read(W / "views" / "settings.js")

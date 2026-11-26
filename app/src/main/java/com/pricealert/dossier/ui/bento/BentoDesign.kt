@@ -124,6 +124,12 @@ data class BentoRoute(
     val sub: String,
     val group: String,
     val icon: String,
+    /**
+     * Whether the destination appears in the drawer. The chart-scoped pages
+     * (indicators, chart style) live on the chart itself — the indicators chip
+     * and the "sliders" appearance button — so the menu does not repeat them.
+     */
+    val menu: Boolean = true,
 )
 
 val BENTO_ROUTES = listOf(
@@ -134,8 +140,8 @@ val BENTO_ROUTES = listOf(
     BentoRoute("checklist", "Checklist", "Pre-trade Checklist", "Journal", "checklist"),
     BentoRoute("sessions", "Sessions", "Market Sessions", "Tools", "clock"),
     BentoRoute("news", "News", "Weekly Economic Pulse", "Tools", "news"),
-    BentoRoute("indicators", "Indicators", "Live market chart", "Tools", "code"),
-    BentoRoute("chart-style", "Chart style", "Live market chart", "Tools", "palette"),
+    BentoRoute("indicators", "Indicators", "Live market chart", "Tools", "code", menu = false),
+    BentoRoute("chart-style", "Chart style", "Live market chart", "Tools", "palette", menu = false),
     BentoRoute("ai", "AI console", "AI Console · Dossier Mode", "Tools", "ai"),
     BentoRoute("settings", "Settings", "Settings & API Keys", "System", "settings"),
     BentoRoute("inbox", "Inbox", "Announcements", "System", "inbox"),
@@ -2110,7 +2116,7 @@ fun BentoDrawer(
                 BENTO_GROUPS.forEach { group ->
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         BentoEyebrow(group)
-                        BENTO_ROUTES.filter { it.group == group && gateAllows(it.id, gate) }.forEach { route ->
+                        BENTO_ROUTES.filter { it.group == group && it.menu && gateAllows(it.id, gate) }.forEach { route ->
                             val isActive = bentoRouteFor(currentRoute) == route.id
                             Row(
                                 Modifier

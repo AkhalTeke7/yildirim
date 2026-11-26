@@ -588,6 +588,7 @@ fun BentoChartWorkspace(
     modifier: Modifier = Modifier,
     onFullscreenChange: (Boolean) -> Unit = {},
     onIndicators: () -> Unit = {},
+    onOpenChartStyle: () -> Unit = {},
     initialFullscreen: Boolean = false,
 ) {
     val markets by viewModel.state.collectAsStateCompat()
@@ -644,6 +645,7 @@ fun BentoChartWorkspace(
                     }
                 },
                 onIndicators = onIndicators,
+                onOpenChartStyle = onOpenChartStyle,
                 onFullscreenChange = onFullscreenChange,
                 actions = viewModel.chartActions,
                 onCandleAppearance = viewModel::updateCandleAppearance,
@@ -865,6 +867,8 @@ private fun MarketCard(
     settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
+    /** Bento opens the chart style page; Classic keeps its dialog. */
+    onOpenChartStyle: () -> Unit = {},
     onFullscreenChange: (Boolean) -> Unit,
     /** One-shot commands from Bento's compact quick-action row. */
     actions: Flow<ChartCommand> = emptyFlow(),
@@ -975,6 +979,17 @@ private fun MarketCard(
     fun setFullscreen(open: Boolean) {
         fullscreen = open
         onFullscreenChange(open)
+    }
+    // Every "chart style" entry point shares one behaviour: Bento exits full
+    // screen and opens the chart style page (the old colour dialog is gone from
+    // Bento), Classic keeps the dialog.
+    val openStyle: () -> Unit = {
+        if (bentoFrame) {
+            setFullscreen(false)
+            onOpenChartStyle()
+        } else {
+            colorSheet = true
+        }
     }
     var layoutMenuOpen by remember { mutableStateOf(false) }
     // The pencil's two states: the rail is open, and it does not close itself when
@@ -1150,7 +1165,7 @@ private fun MarketCard(
                 ChartCommand.OPEN_TOOLS -> toolsOpen = true
                 ChartCommand.OPEN_FULLSCREEN -> setFullscreen(true)
                 ChartCommand.OPEN_JOURNAL -> openJournalSheet()
-                ChartCommand.OPEN_STYLE -> colorSheet = true
+                ChartCommand.OPEN_STYLE -> openStyle()
                 ChartCommand.OPEN_REPLAY -> replayPrompt = true
             }
         }
@@ -1505,7 +1520,7 @@ private fun MarketCard(
                             .clip(CircleShape)
                             .background(b.surface2)
                             .border(1.dp, b.hairline, CircleShape)
-                            .clickable { colorSheet = true },
+                            .clickable { openStyle() },
                         contentAlignment = Alignment.Center,
                     ) {
                         LineIcon("sliders", size = 16.dp, tint = b.inkSoft)
@@ -1514,7 +1529,7 @@ private fun MarketCard(
                     ChartIconButton(
                         icon = "sliders",
                         contentDescription = "Chart appearance",
-                        onClick = { colorSheet = true },
+                        onClick = { openStyle() },
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -1947,9 +1962,10 @@ private fun MarketCard(
             onDuplicateDrawing = duplicateDrawing,
             onUndoDrawing = { onUndoDrawing(drawingKey) },
             onRedoDrawing = { onRedoDrawing(drawingKey) },
-            // The indicator panel lives on the markets screen, so leave full screen
-            // first — otherwise it would open behind the dialog.
-            onOpenAppearance = { colorSheet = true },
+            // The indicators and chart style pages live on the markets
+            // screen, so leave full screen first — they would open behind
+            // the dialog otherwise.
+            onOpenAppearance = openStyle,
             onOpenIndicators = {
                 setFullscreen(false)
                 onIndicators()

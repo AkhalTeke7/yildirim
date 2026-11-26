@@ -26,9 +26,13 @@ same ViewModels, Ktor routes and `/api/*` payloads.
 
 **On the phone** — `SettingsStore.kt` persists `uiStyle` (`CLASSIC` / `BENTO`)
 alongside `themeMode`. `PUT /api/settings`, `RemoteJson.settings` and
-`MainActivity` carry it. The switch is on Bento's Settings index, Appearance and
-Desktop-mode pages and in the drawer. `BentoAppScaffold` owns the 15-route native
-tree; `AppScaffold` still owns Classic.
+`MainActivity` carry it. The switch has one home: Bento's Settings → Appearance.
+`BentoAppScaffold` owns the 15-route native tree; `AppScaffold` still owns Classic.
+The drawer lists every route except
+`indicators` and `chart-style` — both are chart-scoped pages reached from the
+chart itself (the indicators chip and the sliders appearance button), matching
+the web document's `menu: false` for the same pair. In Bento the sliders button
+opens the chart style page; Classic keeps its appearance dialog.
 
 **In a remote browser** — `js/ui-style.js` owns a separate
 `yildirim.ui.style` value, so one browser can differ from the handset. Classic
@@ -288,8 +292,8 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | Alert workspace | `BentoAlertsScreen` + `BentoAlertControls`: CRUD, conditions, channels, notification permission, engine, triggered history | `views/alerts.js`: CRUD, full confirmation config, engine, quotes, channel tests, triggered history | `/api/alerts`, `/api/alerts/engine`, `/api/settings/messaging/test`, `alert-condition.js` |
 | Journal | `BentoJournalScreen` + `BentoJournalControls`: prominent add/filter actions, shared complete trade editor, search grammar, folders, strategies, import/export, duplicate/delete, share, clear all | `views/journal.js`: search grammar, filters, folders, strategies, import/export, clear all, trade/detail/editor sheets, share card | `/api/journal/*`, `share-card.js` |
 | Analyze | `BentoAnalysisScreen` + `BentoAnalysisControls`: Live/Backtest/All, filters, month nav, all tabs, day dossiers | `views/analysis.js`: ranges, filters, KPI/equity/buckets/calendar, day sheet | `/api/journal/stats`, `/api/journal/trades` |
-| Chart style | `BentoChartStyleScreen` + controls: skins, backgrounds, candle parts, pinned tools, hidden instruments | `views/chart-style.js`: skins, backgrounds, candle presets, hidden instruments | `/api/markets/skins`, `/background`, `/candles`, `/hidden`, `/api/settings` |
-| Indicators | `BentoIndicatorScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
+| Chart style *(chart-scoped; not in the menu)* | `BentoChartStyleScreen` + controls: skins, backgrounds, candle parts, pinned tools, hidden instruments. Reached from the chart's sliders appearance button; it replaces the old appearance dialog in Bento | `views/chart-style.js`: skins, backgrounds, candle presets, hidden instruments. Reached from the chart's appearance dialog | `/api/markets/skins`, `/background`, `/candles`, `/hidden`, `/api/settings` |
+| Indicators *(chart-scoped; not in the menu)* | `BentoIndicatorsScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import. Reached from the chart's indicators chip | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
 | Checklist | `BentoChecklistScreen` + controls: ticks, reset, plan, add/rename/remove/restore | `views/checklist.js`: ticks, plan, reset, restore defaults, group/item editor | `GET/PUT /api/checklist` |
 | Sessions | `BentoSessionsScreen` + controls: clock, overlap, session rows, note | `views/sessions.js`: 24-hour clock, overlap, session tiles | `/api/sessions`, `MarketSessions` |
 | News | `BentoNewsScreen` + controls: week nav, impact/country filters, refresh, day detail | `views/news.js`: 65-second request, week cache, stale notice, importance/country filters, day sheet | `/api/news/events`, `/api/news/countries` |
@@ -408,6 +412,7 @@ python3 tools/tests/check-bento-web-parity.py
 python3 tools/tests/check-bento-full-parity.py
 python3 tools/tests/check-bento-chart-parity.py
 python3 tools/tests/check-native-bento.py
+python3 tools/tests/check-chart-scoped-destinations.py
 python3 tools/tests/check-bento-nested.py
 python3 tools/tests/check-kotlin-syntax.py
 python3 tools/tests/run-guards.py
@@ -1057,3 +1062,4 @@ the confirmation could only be set from the browser. It now carries the whole
 model — the same five chips, the timeframe bars, the same switches, and every
 number on `BentoInput`. Mode chips are toggles: turning the last structure off
 returns the alert to Immediate rather than leaving an empty MSS.
+

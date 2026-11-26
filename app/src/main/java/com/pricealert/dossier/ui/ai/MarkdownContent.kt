@@ -438,7 +438,7 @@ private fun MarkdownCallout(lines: List<String>) {
     val first = lines.firstOrNull().orEmpty().trim()
     // Obsidian grammar on the first quoted line: [!type][+/-] optional title.
     // [+] folds open by default, [-] folds closed; anything else stays static.
-    val tag = Regex("^\[!([A-Za-z-]+)]([+-]?)\s*(.*)$").matchEntire(first)
+    val tag = Regex("^\\[!([A-Za-z-]+)]([+-]?)\\s*(.*)$").matchEntire(first)
     val foldMarker: String
     val title: String
     val bodyLines: List<String>
@@ -455,7 +455,7 @@ private fun MarkdownCallout(lines: List<String>) {
         title = ""
         bodyLines = buildList {
             val strippedFirst = first.replace(
-                Regex("^(?:tip|note|warning|caution|important|risk|success|danger|bug|info|example|hint|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9|\u067E\u06CC\u0634\u0646\u0647\u0627\u062F)\s*[:\uFF1A-]\s*", RegexOption.IGNORE_CASE),
+                Regex("^(?:tip|note|warning|caution|important|risk|success|danger|bug|info|example|hint|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9|\u067E\u06CC\u0634\u0646\u0647\u0627\u062F)\\s*[:\uFF1A-]\\s*", RegexOption.IGNORE_CASE),
                 "",
             ).trim()
             add(strippedFirst)

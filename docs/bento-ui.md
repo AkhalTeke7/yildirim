@@ -26,9 +26,13 @@ same ViewModels, Ktor routes and `/api/*` payloads.
 
 **On the phone** — `SettingsStore.kt` persists `uiStyle` (`CLASSIC` / `BENTO`)
 alongside `themeMode`. `PUT /api/settings`, `RemoteJson.settings` and
-`MainActivity` carry it. The switch is on Bento's Settings index, Appearance and
-Desktop-mode pages and in the drawer. `BentoAppScaffold` owns the 15-route native
-tree; `AppScaffold` still owns Classic.
+`MainActivity` carry it. The switch has one home: Bento's Settings → Appearance.
+`BentoAppScaffold` owns the 15-route native tree; `AppScaffold` still owns Classic.
+The drawer lists every route except
+`indicators` and `chart-style` — both are chart-scoped pages reached from the
+chart itself (the indicators chip and the sliders appearance button), matching
+the web document's `menu: false` for the same pair. In Bento the sliders button
+opens the chart style page; Classic keeps its appearance dialog.
 
 **In a remote browser** — `js/ui-style.js` owns a separate
 `yildirim.ui.style` value, so one browser can differ from the handset. Classic
@@ -288,12 +292,12 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | Alert workspace | `BentoAlertsScreen` + `BentoAlertControls`: CRUD, conditions, channels, notification permission, engine, triggered history | `views/alerts.js`: CRUD, full confirmation config, engine, quotes, channel tests, triggered history | `/api/alerts`, `/api/alerts/engine`, `/api/settings/messaging/test`, `alert-condition.js` |
 | Journal | `BentoJournalScreen` + `BentoJournalControls`: prominent add/filter actions, shared complete trade editor, search grammar, folders, strategies, import/export, duplicate/delete, share, clear all | `views/journal.js`: search grammar, filters, folders, strategies, import/export, clear all, trade/detail/editor sheets, share card | `/api/journal/*`, `share-card.js` |
 | Analyze | `BentoAnalysisScreen` + `BentoAnalysisControls`: Live/Backtest/All, filters, month nav, all tabs, day dossiers | `views/analysis.js`: ranges, filters, KPI/equity/buckets/calendar, day sheet | `/api/journal/stats`, `/api/journal/trades` |
-| Chart style | `BentoChartStyleScreen` + controls: skins, backgrounds, candle parts, pinned tools, hidden instruments | `views/chart-style.js`: skins, backgrounds, candle presets, hidden instruments | `/api/markets/skins`, `/background`, `/candles`, `/hidden`, `/api/settings` |
-| Indicators | `BentoIndicatorScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
+| Chart style *(chart-scoped; not in the menu)* | `BentoChartStyleScreen` + controls: skins, backgrounds, candle parts, pinned tools, hidden instruments. Reached from the chart's sliders appearance button; it replaces the old appearance dialog in Bento | `views/chart-style.js`: skins, backgrounds, candle presets, hidden instruments. Reached from the chart's appearance dialog | `/api/markets/skins`, `/background`, `/candles`, `/hidden`, `/api/settings` |
+| Indicators *(chart-scoped; not in the menu)* | `BentoIndicatorsScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import. Reached from the chart's indicators chip | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
 | Checklist | `BentoChecklistScreen` + controls: ticks, reset, plan, add/rename/remove/restore | `views/checklist.js`: ticks, plan, reset, restore defaults, group/item editor | `GET/PUT /api/checklist` |
 | Sessions | `BentoSessionsScreen` + controls: clock, overlap, session rows, note | `views/sessions.js`: 24-hour clock, overlap, session tiles | `/api/sessions`, `MarketSessions` |
 | News | `BentoNewsScreen` + controls: week nav, impact/country filters, refresh, day detail | `views/news.js`: 65-second request, week cache, stale notice, importance/country filters, day sheet | `/api/news/events`, `/api/news/countries` |
-| AI | `BentoAiScreen` + controls: skills, thread, streaming, proposals, new chat, provider keys | `views/ai.js`: skills, threads, streaming events, proposals, provider save/test/activate/remove, skills | `/api/ai/*`, `/ws` stream events |
+| AI | `BentoAiScreen` + controls: skills, thread, AI-motion deck, proposals, new chat, provider keys | `views/ai.js`: skills, threads, the AI-motion deck, proposals, provider save/test/activate/remove, skills | `/api/ai/*`, `/ws` stream events |
 | Settings | `BentoSettingsScreen` + controls: themes, bots, providers, skills, hidden instruments, UI style | `views/settings.js`: phone theme, Bento theme, bots, providers, skills, hidden instruments, connection, UI style | `/api/settings`, `/api/ai/providers`, `/api/ai/skills`, `/api/markets/hidden` |
 | Inbox | `BentoInboxScreen` + controls: unread, clear, mark read, article, notification permission, receipts | `views/inbox.js`: unread, clear, mark read, article sheet, CTA routing, share | `/api/inbox`, `/api/inbox/read`, `inbox-article.js` |
 | Feedback | `BentoFeedbackScreen` + controls: type, 4000-character message, image picker/clipboard, send | `views/feedback.js`: type, message, downscaled screenshot, clipboard, send | `/api/feedback`, `image-downscale.js` |
@@ -408,6 +412,7 @@ python3 tools/tests/check-bento-web-parity.py
 python3 tools/tests/check-bento-full-parity.py
 python3 tools/tests/check-bento-chart-parity.py
 python3 tools/tests/check-native-bento.py
+python3 tools/tests/check-chart-scoped-destinations.py
 python3 tools/tests/check-bento-nested.py
 python3 tools/tests/check-kotlin-syntax.py
 python3 tools/tests/run-guards.py
@@ -1057,3 +1062,44 @@ the confirmation could only be set from the browser. It now carries the whole
 model — the same five chips, the timeframe bars, the same switches, and every
 number on `BentoInput`. Mode chips are toggles: turning the last structure off
 returns the alert to Immediate rather than leaving an empty MSS.
+
+## The AI turn deck — one card per phase
+
+The AI chat renders the four cards of the Bento AI Motion board (`01 · Thinking`
+violet cloud-and-bolt, `02 · Processing` navy, `03 · Tool call` plum, `04 ·
+Responding` teal) as a compact in-chat deck, not a full-height stage. Design rule:
+the deck never swallows the conversation — it is a 176dp (native) / 172px (web)
+box between the thread and the composer (native: one `LazyColumn` item above the
+composer; web: one node in the thread).
+
+Phase detection is shared and literal — `aiTurnPhase()` on the collector maps the
+real `StreamUi` (native) / `streaming` (web) state to exactly one card:
+
+- `text.isNotBlank()` → `04 · Responding` (the answer streams inside the card);
+- `tool != null` → `03 · Tool call` (only while a tool is executing);
+- `sending && tools.isNotEmpty()` → `02 · Processing` (the result is back with the
+  model and the next round is starting — the card lists the real tool names from
+  this turn, never demo steps);
+- otherwise → `01 · Thinking` (first token still pending).
+
+A plain "hello" therefore shows the thinking card and nothing else; a data fetch
+shows `01 → 03 → 02 → 04` in that order. Cards cover rather than replace: the
+newest slides up (`b-over`, `cubic-bezier(.22,.61,.36,1)` 460ms) and every covered
+card stays mounted underneath, inset by `depth × 8` and scrimmed by `depth × .14`
+— the board's `x = depth × 8`/`brightness` rule. `StreamUi` now carries `tools`
+(this turn's executed tool names, kept across model rounds) and a monotonic
+`turnId` that remounts the deck for each user turn. When the turn completes the
+deck unmounts with an exit transition and the chat is plain Bento again: user
+messages on the board's violet bubble, the AI answer on the board's teal
+`04 · Responding` tile (no label row, no caret — just whitespace and text), with
+`MarkdownContent` re-inked through a `LocalMarkdownTone` override so Day/Dawn
+themes keep readable ink on the dark tile.
+
+`tools/tests/bento-ai-motion.mjs` drives the Bento web view end to end in jsdom
+and asserts, for a plain greeting and a tool turn, exactly these rules: greeting
+shows only the thinking card; tool execution shows only the tool-call card (with
+the real tool name); the responding card covers the previous ones; the deck
+unmounts when the turn completes; plain Bento bubbles remain. The committed
+companion guard is `tools/tests/check-ai-turn-deck.py`. No fabricated figures
+from the reference export (3,577 / 3,562.58 / "Loaded 240 candles") exist in
+either front end.

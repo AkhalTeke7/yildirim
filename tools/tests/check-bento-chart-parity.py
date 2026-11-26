@@ -79,8 +79,13 @@ checks = {
         and "ChartCommand.OPEN_JOURNAL -> openJournalSheet()" in markets
     ),
     "chart appearance (skins, candle colours, background)": (
-        "private fun ChartLookDialog(" in markets
-        and '.clickable { colorSheet = true }' in markets
+        # The owner replaced the old colour dialog with the chart style page:
+        # every chart appearance entry in Bento navigates to "chart-style".
+        'onOpenChartStyle = { onNavigate("chart-style") }' in bento
+        and "ChartCommand.OPEN_STYLE -> openStyle()" in markets
+        and ".clickable { openStyle() }" in markets
+        and "onOpenAppearance = openStyle," in markets
+        and "private fun ChartLookDialog(" in markets  # Classic keeps its dialog
     ),
     "historical replay": (
         "ReplayStartDialog(" in markets

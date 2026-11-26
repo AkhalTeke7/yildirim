@@ -141,9 +141,12 @@ export default async function aiView(ctx) {
   let composer = null;
   let disposed = false;
   let followingBottom = true;
-  let streamingNode = null;
-  let streamingHeading = null;
-  let streamingBody = null;
+  // AI-motion deck — the four cards of the motion board, stacked newest on top.
+  // Only the phase the turn is actually in carries motion; the deck unmounts
+  // entirely once the turn completes (plain Bento chat remains).
+  let deckNode = null;
+  let deckStack = [];
+  let deckLive = {};
   let threadGeneration = 0;
   let skillsGeneration = 0;
   let providersGeneration = 0;
@@ -302,34 +305,164 @@ export default async function aiView(ctx) {
       tile({ tone: 'navy', art: 'ab', pad: 'lg' }, label('Keys stay on your phone'),
         hint('Provider changes affect the next reply, not old messages. Saved keys alone do not activate a provider. Model output still needs independent verification.')));
   }
-  function streamingCopy() {
-    if (streaming?.text) return [reportContent(streaming.text), el('span', { class: 'b-ai-stream-caret', 'aria-hidden': 'true' })];
-    return [el('div', { class: 'b-ai-thinking' },
-      el('span', { class: 'b-ai-thinking__dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
-      el('span', { text: streaming?.tool ? 'Checking live market data…' : 'Thinking through your request…' }))];
+  function turnPhase() {
+    if (!streaming) return null;
+    if (streaming.text) return 'responding';
+    if (streaming.tool) return 'tool';
+    if (Array.isArray(streaming.tools) && streaming.tools.length) return 'processing';
+    return 'thinking';
   }
-  function streamingCard() {
-    const heading = label(streaming?.tool ? 'Reading live data' : streaming?.text ? 'Yildirim AI · streaming' : 'Thinking');
-    const body = el('div', { class: 'b-ai-stream__body' }, ...streamingCopy());
-    const node = el('article', {
-      class: 'b-ai-message b-ai-message--streaming', role: 'status',
-      dataset: { phase: streaming?.tool ? 'tool' : streaming?.text ? 'reply' : 'thinking' },
-    }, heading, body);
-    streamingNode = node;
-    streamingHeading = heading;
-    streamingBody = body;
-    return node;
+  const DECK_CARDS = {
+    thinking: { cls: 'b-ai-deck__card--thinking', label: '01 · Thinking', pill: 'Awaiting' },
+    processing: { cls: 'b-ai-deck__card--processing', label: '02 · Processing', pill: '' },
+    tool: { cls: 'b-ai-deck__card--tool', label: '03 · Tool call', pill: 'Running' },
+    responding: { cls: 'b-ai-deck__card--responding', label: '04 · Responding', pill: 'Streaming' },
+  };
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="#10342b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+  const TERMINAL_SVG = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 7 5 5-5 5"/><path d="M12 17h8"/></svg>';
+  function thinkingArt() {
+    const wrap = el('div', { class: 'b-ai-think-art', 'aria-hidden': 'true' });
+    wrap.innerHTML = '<svg viewBox="0 0 120 80" width="118" height="74" fill="none" aria-hidden="true">'
+      + '<circle class="b-ai-ring" cx="60" cy="38" r="21" stroke="#cfc3ff" stroke-width="1.3"/>'
+      + '<circle class="b-ai-ring b-ai-ring--2" cx="60" cy="38" r="21" stroke="#cfc3ff" stroke-width="1.3"/>'
+      + '<circle class="b-ai-ring b-ai-ring--3" cx="60" cy="38" r="21" stroke="#c8f43c" stroke-width="1.3"/>'
+      + '<circle cx="60" cy="38" r="12" fill="#e6e0ff" fill-opacity="0.12"/>'
+      + '<g class="b-ai-cloud" fill="#e6e0ff">'
+      + '<circle cx="45" cy="29" r="9.4"/><circle cx="60" cy="20.5" r="12.6"/><circle cx="75" cy="29" r="8.8"/>'
+      + '<rect x="45" y="25" width="30" height="11"/></g>'
+      + '<g class="b-ai-bolt" transform="translate(45 32) scale(1.5)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#c8f43c"/></g>'
+      + '<g class="b-ai-bolt b-ai-bolt--2" transform="translate(67 37) scale(1.12)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#b9a9ff"/></g>'
+      + '</svg>';
+    return wrap;
+  }
+  function processingBody() {
+    const tools = (streaming?.tools || []);
+    const segs = el('div', { class: 'b-ai-deck__segs' });
+    for (let i = 0; i < 3; i += 1) {
+      segs.append(el('span', { class: `b-ai-deck__seg${i < tools.length ? ' is-done' : i === tools.length ? ' is-active' : ''}` }));
+    }
+    const rows = el('div', { class: 'b-ai-deck__steps' });
+    tools.slice(-2).forEach((name) => {
+      const check = el('span', { class: 'b-ai-deck__check', 'aria-hidden': 'true' });
+      check.innerHTML = CHECK_SVG;
+      rows.append(el('div', { class: 'b-ai-deck__step' }, check,
+        el('span', { class: 'b-ai-deck__step-name', text: name }),
+        el('span', { class: 'b-ai-deck__ok', text: 'OK' })));
+    });
+    rows.append(el('div', { class: 'b-ai-deck__step b-ai-deck__step--now' },
+      el('span', { class: 'b-ai-deck__spin', 'aria-hidden': 'true' }),
+      el('span', { class: 'b-ai-deck__step-name', text: 'Processing tool results…' }),
+      el('span', { class: 'b-ai-deck__now', text: 'NOW' })));
+    return el('div', { class: 'b-ai-deck__body' }, segs, rows);
+  }
+  function toolBody() {
+    const count = (streaming?.tools || []).length;
+    const nameNode = el('span', { class: 'b-ai-deck__toolname', text: streaming?.tool || 'tool' });
+    const callNode = el('span', { class: 'b-ai-deck__chip', text: `Call ${Math.max(count, 1)}` });
+    deckLive.toolName = nameNode;
+    deckLive.toolCallNo = callNode;
+    const term = el('span', { class: 'b-ai-deck__term', 'aria-hidden': 'true' });
+    term.innerHTML = TERMINAL_SVG;
+    return el('div', { class: 'b-ai-deck__body' },
+      el('div', { class: 'b-ai-deck__toolrow' }, term, nameNode),
+      el('div', { class: 'b-ai-deck__chips' }, callNode, el('span', { class: 'b-ai-deck__chip', text: 'LOCAL' })),
+      el('span', { class: 'b-ai-deck__hint', text: 'Running on your phone' }),
+      el('div', { class: 'b-ai-deck__bar' }, el('span', { class: 'b-ai-deck__bar-run' })));
+  }
+  function respondingBody() {
+    const answerNode = el('span', { class: 'b-ai-deck__answer-text', text: streaming?.text || '' });
+    deckLive.answerText = answerNode;
+    return el('div', { class: 'b-ai-deck__body' },
+      el('div', { class: 'b-ai-deck__answer' }, answerNode, el('span', { class: 'b-ai-stream-caret', 'aria-hidden': 'true' })));
+  }
+  function thinkingBody() {
+    return el('div', { class: 'b-ai-deck__body b-ai-deck__body--think' },
+      thinkingArt(),
+      el('div', { class: 'b-ai-deck__title', text: 'Thinking through your request…' }),
+      el('div', { class: 'b-ai-deck__sub', text: 'AWAITING FIRST TOKEN' }),
+      el('div', { class: 'b-ai-deck__bar' }, el('span', { class: 'b-ai-deck__bar-run' })));
+  }
+  function bodyForPhase(phase) {
+    if (phase === 'thinking') return thinkingBody();
+    if (phase === 'processing') return processingBody();
+    if (phase === 'tool') return toolBody();
+    return respondingBody();
+  }
+  function buildDeckCard(phase, { animate = true } = {}) {
+    const skin = DECK_CARDS[phase];
+    let pillText = skin.pill;
+    if (phase === 'processing') {
+      const count = (streaming?.tools || []).length;
+      pillText = `${count} ${count === 1 ? 'tool' : 'tools'}`;
+    }
+    const pill = el('span', { class: 'b-ai-deck__pill', text: pillText });
+    if (phase === 'processing') deckLive.processingPill = pill;
+    const card = el('div', { class: `b-ai-deck__card ${skin.cls}${animate ? ' is-enter' : ''}` },
+      el('div', { class: 'b-ai-deck__top' },
+        el('span', { class: 'b-ai-deck__label', text: skin.label }),
+        pill),
+      bodyForPhase(phase),
+      el('span', { class: 'b-ai-deck__scrim', 'aria-hidden': 'true' }));
+    return card;
+  }
+  function restackDeck() {
+    if (!deckNode) return;
+    const cards = [...deckNode.querySelectorAll('.b-ai-deck__card')];
+    cards.forEach((card, index) => {
+      const depth = cards.length - 1 - index;
+      card.style.left = `${depth * 8}px`;
+      card.style.right = `${depth * 8}px`;
+      card.style.zIndex = String(index + 1);
+      card.classList.toggle('is-covered', depth > 0);
+      const scrim = card.querySelector('.b-ai-deck__scrim');
+      if (scrim) scrim.style.opacity = String(depth * 0.14);
+    });
+  }
+  function resetDeck() { deckNode = null; deckStack = []; deckLive = {}; }
+  // Full rebuild — replays the honest phase order for a mid-turn repaint.
+  function deckForStreaming() {
+    resetDeck();
+    const phase = turnPhase();
+    if (!phase) return null;
+    const tools = streaming?.tools || [];
+    const order = ['thinking'];
+    if (tools.length || streaming.tool) {
+      order.push('tool');
+      if (phase === 'processing' || phase === 'responding') order.push('processing');
+    }
+    if (phase === 'responding') order.push('responding');
+    deckNode = el('div', { class: 'b-ai-deck', role: 'status', 'aria-label': 'AI is working on your request' });
+    order.slice(0, 4).forEach((entry) => {
+      deckStack.push(entry);
+      deckNode.append(buildDeckCard(entry, { animate: false }));
+    });
+    restackDeck();
+    return deckNode;
+  }
+  function pushPhase(phase) {
+    if (!deckNode) return;
+    deckStack.push(phase);
+    if (deckStack.length > 4) deckStack.shift();
+    deckNode.append(buildDeckCard(phase, { animate: true }));
+    restackDeck();
   }
   function refreshStreaming() {
-    if (!streaming || !streamingNode?.isConnected || !streamingBody || !streamingHeading) {
-      paintThread();
-      return;
+    if (!streaming) { paintThread(); return; }
+    const phase = turnPhase();
+    if (!deckNode || !threadRoot.contains(deckNode)) { paintThread(); return; }
+    if (deckStack[deckStack.length - 1] !== phase) pushPhase(phase);
+    if (phase === 'responding' && deckLive.answerText) {
+      deckLive.answerText.textContent = streaming.text || '';
+    } else if (phase === 'tool' && deckLive.toolName) {
+      deckLive.toolName.textContent = streaming.tool || '';
+      if (deckLive.toolCallNo) deckLive.toolCallNo.textContent = `Call ${Math.max((streaming.tools || []).length, 1)}`;
+    } else if (phase === 'processing') {
+      const count = (streaming.tools || []).length;
+      if (deckLive.processingPill) deckLive.processingPill.textContent = `${count} ${count === 1 ? 'tool' : 'tools'}`;
+      const card = deckNode.lastElementChild;
+      const body = card?.querySelector('.b-ai-deck__body');
+      if (body) body.replaceWith(processingBody());
     }
-    const hasTool = Boolean(streaming.tool);
-    const hasText = Boolean(streaming.text);
-    streamingHeading.textContent = hasTool ? 'Reading live data' : hasText ? 'Yildirim AI · streaming' : 'Thinking';
-    streamingNode.dataset.phase = hasTool ? 'tool' : hasText ? 'reply' : 'thinking';
-    render(streamingBody, ...streamingCopy());
     if (followingBottom) requestAnimationFrame(() => {
       if (!disposed && followingBottom) threadRoot.scrollTop = threadRoot.scrollHeight;
     });
@@ -351,6 +484,7 @@ export default async function aiView(ctx) {
         btn('Dismiss', { sm: true, variant: 'quiet', onClick: () => { proposals.splice(index, 1); paintThread(); } })));
   }
   function paintThread() {
+    resetDeck();
     const shouldFollow = followingBottom;
     const previousTop = threadRoot.scrollTop;
     const visibleMessages = messages.filter((message) => String(message.role).toLowerCase() !== 'tool');
@@ -362,8 +496,7 @@ export default async function aiView(ctx) {
           mono(message.role === 'user' ? 'You' : 'Yildirim AI')),
         mono(messageTime(message.time))),
       message.role === 'user' ? el('p', { class: 'b-dossier-prose', text: message.content || '' }) : reportContent(message.content)));
-    streamingNode = streamingHeading = streamingBody = null;
-    if (streaming) nodes.push(streamingCard());
+    if (streaming) { const deck = deckForStreaming(); if (deck) nodes.push(deck); }
     if (!visibleMessages.length && !streaming && !proposals.length) {
       const prompts = promptsForSkill(skills.find((entry) => entry.id === active));
       nodes.push(el('section', { class: 'b-ai-welcome' },
@@ -402,7 +535,7 @@ export default async function aiView(ctx) {
     followingBottom = true;
     draft = '';
     messages = [...messages, { role: 'user', content: message, time: Date.now() }];
-    streaming = { runId: '', skillId: active, text: '', tool: '' };
+    streaming = { runId: '', skillId: active, text: '', tool: '', tools: [] };
     if (textNode) textNode.value = '';
     if (composer) { composer.sendButton.disabled = true; composer.input.disabled = true; }
     paintThread();
@@ -520,19 +653,22 @@ export default async function aiView(ctx) {
   const off = [
     ctx.on('ai.delta', (data) => {
       if (!data || data.skillId !== active) return;
-      streaming = streaming || { runId: data.runId, skillId: data.skillId, text: '', tool: '' };
+      streaming = streaming || { runId: data.runId, skillId: data.skillId, text: '', tool: '', tools: [] };
       streaming.text += data.text || '';
+      streaming.tool = '';
       refreshStreaming();
     }),
     ctx.on('ai.round', (data) => {
       if (!data || data.skillId !== active) return;
-      streaming = { runId: data.runId, skillId: data.skillId, text: '', tool: '' };
+      streaming = { runId: data.runId, skillId: data.skillId, text: '', tool: '', tools: streaming?.tools || [] };
       refreshStreaming();
     }),
     ctx.on('ai.tool', (data) => {
       if (!data || data.skillId !== active) return;
-      streaming = streaming || { runId: data.runId, skillId: data.skillId, text: '', tool: '' };
-      streaming.tool = data.tool || 'local-data';
+      const toolName = data.tool || 'local-data';
+      streaming = streaming || { runId: data.runId, skillId: data.skillId, text: '', tool: '', tools: [] };
+      streaming.tool = toolName;
+      streaming.tools = [...(streaming.tools || []), toolName];
       refreshStreaming();
     }),
     ctx.on('ai.proposal', (data) => { if (data?.proposal && (!data.skillId || data.skillId === active)) { proposals.push(data.proposal); paintThread(); } }),

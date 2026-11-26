@@ -41,8 +41,11 @@ import com.pricealert.dossier.ui.theme.Dossier
  * The native phone document for the Bento style.
  *
  * This is not the Classic shell with different colours: it has the web kit's
- * own brand header, two-column tile routes, 15-route left drawer, fixed pill
- * bottom nav, bottom sheets and exact palette. Every route carries its own
+ * own brand header, two-column tile routes, left drawer, fixed pill bottom
+ * nav, bottom sheets and exact palette. Indicators and chart style are not
+ * drawer entries: they are reached from the chart itself (the indicators
+ * chip and the sliders appearance button), exactly as in the web document.
+ * Every route carries its own
  * in-page capability tile against the hoisted phone ViewModels; there is no
  * "Full …" escape hatch back to the Classic UI.
  */

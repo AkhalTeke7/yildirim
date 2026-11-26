@@ -2,12 +2,11 @@ package com.pricealert.dossier.ui.bento
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -1756,12 +1754,11 @@ private fun BentoAiMessageBubble(message: AiMessageEntity) {
                 Box(
                     Modifier
                         .widthIn(max = 310.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(b.surface2)
-                        .border(1.dp, b.hairline, RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp))
+                        .background(b.violetSoft)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 20.sp, color = b.ink)
+                    Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 20.sp, color = b.violetSoftInk)
                 }
             }
         } else {
@@ -1773,92 +1770,7 @@ private fun BentoAiMessageBubble(message: AiMessageEntity) {
                     Spacer(Modifier.weight(1f))
                     BentoMono(message.time.takeLast(5), color = b.inkDim)
                 }
-                BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.LARGE) {
-                    MarkdownContent(message.content)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BentoAiPulseDot(index: Int) {
-    val b = Dossier.bento
-    val transition = rememberInfiniteTransition(label = "bento-ai-thinking-dot-$index")
-    val alpha by transition.animateFloat(
-        initialValue = .28f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 780, delayMillis = index * 135),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bento-ai-thinking-alpha-$index",
-    )
-    Box(Modifier.size(6.dp).alpha(alpha).clip(CircleShape).background(b.accent))
-}
-
-@Composable
-private fun BentoAiPulseDots() {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(3) { index -> BentoAiPulseDot(index) }
-    }
-}
-
-@Composable
-private fun BentoAiCaret() {
-    val b = Dossier.bento
-    val transition = rememberInfiniteTransition(label = "bento-ai-caret")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = .12f,
-        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
-        label = "bento-ai-caret-alpha",
-    )
-    Box(Modifier.padding(start = 4.dp, bottom = 3.dp).width(2.dp).height(17.dp).alpha(alpha).background(b.accent))
-}
-
-@Composable
-private fun BentoAiStreamCard(stream: StreamUi) {
-    val b = Dossier.bento
-    val transition = rememberInfiniteTransition(label = "bento-ai-scan")
-    val scan by transition.animateFloat(
-        initialValue = -.18f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(tween(1_600), RepeatMode.Restart),
-        label = "bento-ai-scan-position",
-    )
-    val scanArt: (DrawScope.() -> Unit)? = if (stream.sending) {
-        {
-            drawRect(
-                color = b.accent.copy(alpha = .08f),
-                topLeft = Offset(0f, size.height * scan),
-                size = Size(size.width, 22.dp.toPx()),
-            )
-        }
-    } else null
-    AnimatedVisibility(
-        visible = true,
-        enter = fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 12 },
-    ) {
-        BentoTileCard(wide = true, tone = BentoTone.TEAL, art = "a", pad = BentoPad.LARGE, ornament = scanArt) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BentoLabel(when {
-                    stream.error != null -> "Could not complete"
-                    stream.text.isNotBlank() -> "Yildirim AI · streaming"
-                    stream.tool != null -> "Reading live data"
-                    else -> "Thinking"
-                })
-                Spacer(Modifier.weight(1f))
-                if (stream.sending) BentoAiPulseDots()
-            }
-            when {
-                stream.error != null -> BentoHint(stream.error.orEmpty())
-                stream.text.isBlank() -> BentoHint(if (stream.tool != null) "Checking current market data…" else "Thinking through your request…")
-                else -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    Text(stream.text, Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 14.sp,
-                        lineHeight = 22.sp, color = bentoInkForTile())
-                    BentoAiCaret()
-                }
+                BentoAiAnswerTile { MarkdownContent(message.content) }
             }
         }
     }
@@ -1901,9 +1813,12 @@ fun BentoAiScreen(
     val listState = rememberLazyListState()
     var prompt by remember { mutableStateOf("") }
     var workspaceSheet by remember { mutableStateOf(false) }
-    val showStream = stream.sending || stream.text.isNotBlank() || stream.error != null
-    val showWelcome = visibleMessages.isEmpty() && !showStream && proposals.isEmpty()
-    val feedItems = visibleMessages.size + proposals.size + (if (showStream) 1 else 0) + (if (showWelcome) 1 else 0)
+    val turnPhase = aiTurnPhase(stream)
+    val showTurnError = stream.error != null
+    val showWelcome = visibleMessages.isEmpty() && turnPhase == null && !showTurnError && proposals.isEmpty()
+    // The ai-deck LazyColumn item is always composed (a zero-height AnimatedVisibility
+    // at rest) so its exit animation can play — it always counts as one item.
+    val feedItems = visibleMessages.size + proposals.size + 1 + (if (showTurnError) 1 else 0) + (if (showWelcome) 1 else 0)
 
     LaunchedEffect(Unit) { viewModel.bindThread() }
     LaunchedEffect(activeSkillId) {
@@ -1961,7 +1876,23 @@ fun BentoAiScreen(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (showStream) item(key = "ai-stream") { BentoAiStreamCard(stream) }
+            if (showTurnError) item(key = "ai-error") {
+                BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.LARGE) {
+                    BentoMono("Could not complete", color = b.rose)
+                    BentoHint(stream.error.orEmpty())
+                }
+            }
+            // The AI-motion deck: compact, one card per phase, the newest covers
+            // the previous one, and the whole deck unmounts when the turn ends.
+            item(key = "ai-deck") {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = turnPhase != null,
+                    enter = expandVertically(tween(280)) + fadeIn(tween(280)),
+                    exit = shrinkVertically(tween(340)) + fadeOut(tween(340)),
+                ) {
+                    key(stream.turnId) { AiPhaseDeck(turnPhase ?: AiTurnPhase.THINKING, stream) }
+                }
+            }
             items(proposals.asReversed(), key = { "ai-proposal-${it.id}" }) { proposal ->
                 BentoAiProposalCard(proposal, viewModel)
             }

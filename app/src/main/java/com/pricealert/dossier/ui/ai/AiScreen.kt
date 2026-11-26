@@ -119,6 +119,11 @@ data class StreamUi(
     val sending: Boolean = false,
     val error: String? = null,
     val tool: String? = null,
+    /** Names of the local tools this turn already executed, in order. Empty for
+     *  turns that answer without tools (a plain "hello"). */
+    val tools: List<String> = emptyList(),
+    /** Monotonic turn id; lets a fresh user turn reset the AI-motion deck. */
+    val turnId: Long = 0L,
 )
 
 class AiViewModel(app: Application) : AndroidViewModel(app) {
@@ -137,6 +142,8 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _stream = MutableStateFlow(StreamUi())
     val stream: StateFlow<StreamUi> = _stream.asStateFlow()
+    /** Session-monotonic turn counter (never resets, even for a fresh chat). */
+    private var turnCounter = 0L
 
     private val _proposals = MutableStateFlow<List<AlertProposal>>(emptyList())
     val proposals: StateFlow<List<AlertProposal>> = _proposals.asStateFlow()
@@ -195,13 +202,13 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectSkill(id: String) {
         _skillId.value = id
-        _stream.value = StreamUi()
+        _stream.value = StreamUi(turnId = turnCounter)
     }
 
     fun newChat() = viewModelScope.launch {
         val id = _skillId.value
         if (id.isNotBlank()) container.db.aiMessageDao().clearThread(id)
-        _stream.value = StreamUi()
+        _stream.value = StreamUi(turnId = turnCounter)
     }
 
     fun createSkill(name: String, tagline: String, rune: String, prompt: String) = viewModelScope.launch {
@@ -233,23 +240,33 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank() || skillId.isBlank() || _stream.value.sending) return@launch
         val skill = skills.value.firstOrNull { it.id == skillId } ?: return@launch
 
-        _stream.value = StreamUi(sending = true)
+        turnCounter += 1
+        val turnId = turnCounter
+        _stream.value = StreamUi(sending = true, turnId = turnId)
         val builder = StringBuilder()
         val result = container.aiChat.run(skill, text) { event ->
             when (event) {
+                // The next model round starts: clear the streamed text but keep the
+                // turn's tool history so the UI can distinguish "still thinking the
+                // first token" from "processing tool results".
                 AiTurnEvent.Round -> {
                     builder.setLength(0)
-                    _stream.value = StreamUi(sending = true)
+                    _stream.value = _stream.value.copy(sending = true, text = "", tool = null)
                 }
                 is AiTurnEvent.Delta -> {
                     builder.append(event.text)
-                    _stream.value = _stream.value.copy(sending = true, text = builder.toString())
+                    _stream.value = _stream.value.copy(sending = true, text = builder.toString(), tool = null)
                 }
-                is AiTurnEvent.Tool -> _stream.value = StreamUi(sending = true, tool = event.name)
+                is AiTurnEvent.Tool ->
+                    _stream.value = _stream.value.copy(
+                        sending = true,
+                        tool = event.name,
+                        tools = _stream.value.tools + event.name,
+                    )
                 is AiTurnEvent.Proposal -> _proposals.value = _proposals.value + event.proposal
             }
         }
-        _stream.value = if (result.error != null) StreamUi(error = result.error) else StreamUi()
+        _stream.value = if (result.error != null) StreamUi(error = result.error, turnId = turnId) else StreamUi(turnId = turnId)
     }
 }
 

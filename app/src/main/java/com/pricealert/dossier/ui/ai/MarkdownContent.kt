@@ -71,9 +71,35 @@ internal fun MarkdownContent(markdown: String, httpsOnly: Boolean = false) {
  */
 internal val LocalHttpsOnlyLinks = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/**
+ * Optional recolour for the markdown body. Bento renders the AI answer on a
+ * teal tile in every theme (the direction approved in the AI-motion board), so
+ * the ink family has to follow the tile rather than the page — Day's page ink
+ * would vanish on it.
+ */
+internal class MarkdownTone(
+    val ink: androidx.compose.ui.graphics.Color,
+    val soft: androidx.compose.ui.graphics.Color,
+    val dim: androidx.compose.ui.graphics.Color,
+    val codeBackground: androidx.compose.ui.graphics.Color,
+    val codeBar: androidx.compose.ui.graphics.Color,
+    val codeCell: androidx.compose.ui.graphics.Color,
+    val divider: androidx.compose.ui.graphics.Color,
+)
+
+internal val LocalMarkdownTone = androidx.compose.runtime.staticCompositionLocalOf<MarkdownTone?> { null }
+
 @Composable
 private fun MarkdownContentBody(markdown: String) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     val cleaned = markdown.replace("\r\n", "\n").replace(Regex("(?s)<!--.*?-->"), "")
     val lines = cleaned.lines()
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -118,12 +144,12 @@ private fun MarkdownContentBody(markdown: String) {
                     val title = head.removePrefix("#".repeat(level)).trim()
                     Text(inlineMarkdown(title), fontFamily = Dossier.fonts.spaceGrotesk,
                         fontWeight = FontWeight.SemiBold, fontSize = when (level) { 1 -> 19.sp; 2 -> 17.sp; else -> 15.sp },
-                        lineHeight = 22.sp, color = palette.bone)
+                        lineHeight = 22.sp, color = mdInk)
                     index++
                 }
                 Regex("^\\s{0,3}([-*_])(?:\\s*\\1){2,}\\s*$").containsMatchIn(line) -> {
                     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Box(Modifier.fillMaxWidth().size(1.dp).background(palette.line))
+                        Box(Modifier.fillMaxWidth().size(1.dp).background(mdDivider))
                     }
                     index++
                 }
@@ -171,24 +197,32 @@ private fun MarkdownContentBody(markdown: String) {
 @Composable
 private fun MarkdownCodeBlock(language: String, code: String) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     Column(
-        Modifier.fillMaxWidth().clip(Dossier.corner(8.dp)).background(palette.bg)
-            .border(1.dp, palette.line, Dossier.corner(8.dp)),
+        Modifier.fillMaxWidth().clip(Dossier.corner(8.dp)).background(mdCodeBg)
+            .border(1.dp, mdDivider, Dossier.corner(8.dp)),
     ) {
         Row(
-            Modifier.fillMaxWidth().background(palette.panel2).padding(horizontal = 10.dp, vertical = 5.dp),
+            Modifier.fillMaxWidth().background(mdCodeBar).padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(language.ifBlank { "code" }.uppercase(),
                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-                letterSpacing = 1.sp, color = palette.dim)
+                letterSpacing = 1.sp, color = mdDim)
             Spacer(Modifier.weight(1f))
             Text(
                 "COPY",
                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-                letterSpacing = 1.sp, color = palette.muted,
+                letterSpacing = 1.sp, color = mdSoft,
                 modifier = Modifier.clip(Dossier.corner(4.dp)).clickable {
                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
                     Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
@@ -198,7 +232,7 @@ private fun MarkdownCodeBlock(language: String, code: String) {
         Text(
             code,
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp,
-            lineHeight = 16.sp, color = palette.muted,
+            lineHeight = 16.sp, color = mdSoft,
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
         )
     }
@@ -207,6 +241,14 @@ private fun MarkdownCodeBlock(language: String, code: String) {
 @Composable
 private fun BulletRow(item: String) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     Row(verticalAlignment = Alignment.Top) {
         Text("\u2022", color = palette.red, fontSize = 15.sp, lineHeight = 20.sp)
         Spacer(Modifier.width(8.dp))
@@ -217,6 +259,14 @@ private fun BulletRow(item: String) {
 @Composable
 private fun NumberedRow(number: Int, item: String) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     Row(verticalAlignment = Alignment.Top) {
         Text("$number.", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp,
             lineHeight = 19.sp, color = palette.red)
@@ -228,11 +278,19 @@ private fun NumberedRow(number: Int, item: String) {
 @Composable
 private fun TaskRow(checked: Boolean, item: String) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     Row(verticalAlignment = Alignment.Top) {
         Box(
             Modifier.size(17.dp).clip(Dossier.corner(4.dp))
-                .background(if (checked) palette.filled else palette.panel2)
-                .border(1.dp, if (checked) palette.filled else palette.lineStrong, Dossier.corner(4.dp)),
+                .background(if (checked) palette.filled else mdCodeBar)
+                .border(1.dp, if (checked) palette.filled else mdDivider, Dossier.corner(4.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) Text("\u2713", color = palette.onFilled, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -240,7 +298,7 @@ private fun TaskRow(checked: Boolean, item: String) {
         Spacer(Modifier.width(8.dp))
         InteractiveParagraph(
             item, 13.sp, 19.sp, Modifier.weight(1f),
-            styleOverride = if (checked) SpanStyle(color = palette.muted, textDecoration = TextDecoration.LineThrough) else null,
+            styleOverride = if (checked) SpanStyle(color = mdSoft, textDecoration = TextDecoration.LineThrough) else null,
         )
     }
 }
@@ -255,12 +313,20 @@ private fun InteractiveParagraph(
     styleOverride: SpanStyle? = null,
 ) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     val fonts = Dossier.fonts
     val context = LocalContext.current
     val revealed = remember { mutableStateListOf<Int>() }
     val httpsOnly = LocalHttpsOnlyLinks.current
-    val built = remember(source, revealed.toList(), styleOverride, httpsOnly) {
-        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride, httpsOnly = httpsOnly)
+    val built = remember(source, revealed.toList(), styleOverride, httpsOnly, tone) {
+        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride, httpsOnly = httpsOnly, tone = tone)
     }
     androidx.compose.foundation.text.ClickableText(
         text = built,
@@ -269,7 +335,7 @@ private fun InteractiveParagraph(
             fontFamily = Dossier.fonts.inter,
             fontSize = fontSize,
             lineHeight = lineHeight,
-            color = palette.bone,
+            color = mdInk,
         ),
         onClick = { offset ->
             built.getStringAnnotations(TAG_URL, offset, offset).firstOrNull()?.let { annotation ->
@@ -294,12 +360,20 @@ private fun InteractiveParagraph(
 @Composable
 private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpec>) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     if (rows.isEmpty()) return
     val columns = rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
     val width = if (columns <= 2) 136.dp else 112.dp
     Column(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .clip(Dossier.corner(6.dp)).border(1.dp, palette.line, Dossier.corner(6.dp)),
+            .clip(Dossier.corner(6.dp)).border(1.dp, mdDivider, Dossier.corner(6.dp)),
     ) {
         rows.forEachIndexed { rowIndex, row ->
             Row {
@@ -307,15 +381,15 @@ private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpe
                     val value = row.getOrElse(columnIndex) { "" }.trim()
                     val align = alignment.getOrNull(columnIndex) ?: TextAlignSpec.Start
                     Box(
-                        Modifier.width(width).background(if (rowIndex == 0) palette.panel2 else palette.panel)
-                            .border(.5.dp, palette.line, Dossier.corner(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
+                        Modifier.width(width).background(if (rowIndex == 0) mdCodeBar else mdCodeCell)
+                            .border(.5.dp, mdDivider, Dossier.corner(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
                     ) {
                         Text(
                             inlineMarkdown(value, interactive = false),
                             fontFamily = if (rowIndex == 0) Dossier.fonts.spaceGrotesk else Dossier.fonts.inter,
                             fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 11.5.sp, lineHeight = 16.sp,
-                            color = if (rowIndex == 0) palette.bone else palette.muted,
+                            color = if (rowIndex == 0) mdInk else mdSoft,
                             textAlign = align.compose,
                         )
                     }
@@ -345,6 +419,14 @@ private fun columnAlign(cell: String): TextAlignSpec {
 @Composable
 private fun MarkdownCallout(lines: List<String>) {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     val first = lines.firstOrNull().orEmpty()
     val label = when {
         first.contains("tip", true) || first.contains("\u0646\u06A9\u062A\u0647", true) || first.contains("\u067E\u06CC\u0634\u0646\u0647\u0627\u062F", true) -> "TIP"
@@ -374,7 +456,7 @@ private fun MarkdownCallout(lines: List<String>) {
             Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
                 fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
             Text(inlineMarkdown(content, interactive = false), fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp,
-                lineHeight = 18.sp, color = palette.bone)
+                lineHeight = 18.sp, color = mdInk)
         }
     }
 }
@@ -409,11 +491,19 @@ private fun splitCells(line: String): List<String> = line.trim().trim('|').split
 @Composable
 private fun inlineMarkdown(source: String, interactive: Boolean = true): AnnotatedString {
     val palette = Dossier.colors
+    val tone = LocalMarkdownTone.current
+    val mdInk = tone?.ink ?: palette.bone
+    val mdSoft = tone?.soft ?: palette.muted
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBg = tone?.codeBackground ?: palette.bg
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
+    val mdCodeCell = tone?.codeCell ?: palette.panel
+    val mdDivider = tone?.divider ?: palette.line
     val fonts = Dossier.fonts
     return buildInline(
         source, palette = palette, fonts = fonts, interactive = interactive,
         revealedSpoilers = emptyList(), baseStyle = null,
-        httpsOnly = LocalHttpsOnlyLinks.current,
+        httpsOnly = LocalHttpsOnlyLinks.current, tone = LocalMarkdownTone.current,
     )
 }
 
@@ -439,7 +529,12 @@ private fun buildInline(
      * `[docs](http://x)` still reads as `[docs](http://x)`.
      */
     httpsOnly: Boolean = false,
+    /** Bento renders answers on a teal tile; the ink follows the tile, not the page. */
+    tone: MarkdownTone? = null,
 ): AnnotatedString {
+    val mdInk = tone?.ink ?: palette.bone
+    val mdDim = tone?.dim ?: palette.dim
+    val mdCodeBar = tone?.codeBar ?: palette.panel2
     fun allowed(target: String): Boolean =
         if (httpsOnly) target.startsWith("https://") else target.startsWith("http://") || target.startsWith("https://")
     // httpsOnly still has to *match* http links, or the rest of the line loses its
@@ -457,7 +552,7 @@ private fun buildInline(
             val token = match.value
             when {
                 token.startsWith('`') -> {
-                    pushStyle(SpanStyle(fontFamily = fonts.jetbrainsMono, fontSize = 11.5.sp, color = palette.red, background = palette.panel2))
+                    pushStyle(SpanStyle(fontFamily = fonts.jetbrainsMono, fontSize = 11.5.sp, color = palette.red, background = mdCodeBar))
                     append(token.substring(1, token.length - 1))
                     pop()
                 }
@@ -467,11 +562,11 @@ private fun buildInline(
                     val shown = !interactive || ordinal in revealedSpoilers
                     pushStringAnnotation(TAG_SPOILER, ordinal.toString())
                     if (shown) {
-                        pushStyle(SpanStyle(color = palette.bone))
+                        pushStyle(SpanStyle(color = mdInk))
                         append(inner)
                         pop()
                     } else {
-                        pushStyle(SpanStyle(color = palette.dim, background = palette.panel2))
+                        pushStyle(SpanStyle(color = mdDim, background = mdCodeBar))
                         append(inner)
                         pop()
                     }
@@ -488,7 +583,7 @@ private fun buildInline(
                     pop()
                 }
                 token.startsWith("~~") -> {
-                    pushStyle(SpanStyle(color = palette.dim, textDecoration = TextDecoration.LineThrough))
+                    pushStyle(SpanStyle(color = mdDim, textDecoration = TextDecoration.LineThrough))
                     append(token.substring(2, token.length - 2))
                     pop()
                 }

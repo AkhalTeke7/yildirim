@@ -63,6 +63,7 @@
   --violet: #5b34ee;
   --on-violet: #ffffff;
   --violet-soft: #38257e;
+  --violet-soft-ink: #eee9ff;
   --plum: #6a2647;
   --on-plum: #ffe6f0;
   --teal: #124a3d;
@@ -141,6 +142,7 @@
   --violet: #6540ee;
   --on-violet: #ffffff;
   --violet-soft: #ded3ff;
+  --violet-soft-ink: #241a3f;
   --plum: #a43a68;
   --on-plum: #fff2f8;
   --teal: #166b56;
@@ -200,6 +202,7 @@
   --violet: #7a49e6;
   --on-violet: #fff8ee;
   --violet-soft: #402a70;
+  --violet-soft-ink: #f1e9ff;
   --plum: #813054;
   --on-plum: #fff0f6;
   --teal: #1c5a49;
@@ -259,6 +262,7 @@
   --violet: #4a52d8;
   --on-violet: #f4f6ff;
   --violet-soft: #2b3179;
+  --violet-soft-ink: #e9ecff;
   --plum: #773a63;
   --on-plum: #ffedf8;
   --teal: #125a58;
@@ -1466,8 +1470,19 @@ p { margin: 0; }
 .b-spark { display: block; width: 100%; max-height: 180px; }
 .b-trade-metadata { font-size: 11px; line-height: 1.5; color: var(--ink-dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .b-chat-thread { gap: 20px; overflow-anchor: none; }
-.b-ai-message { background: var(--surface); border: 1px solid var(--hairline); padding: 18px; border-radius: 20px 20px 20px 5px; gap: 8px; }
-.b-ai-message--user { margin-inline-start: 12%; background: var(--violet-soft); border-radius: 20px 20px 5px 20px; }
+/* The AI answer keeps the motion board's `04 · Responding` voice — a teal
+   gradient tile — as the plain Bento chat surface once the turn completes.
+   The user stays on the board's violet bubble. */
+.b-ai-message { background: linear-gradient(165deg, var(--teal), color-mix(in srgb, var(--teal) 62%, #000)); border: 0; color: var(--on-teal); padding: 18px; border-radius: 20px 20px 20px 5px; gap: 8px; }
+.b-ai-message--user { margin-inline-start: 12%; background: var(--violet-soft); color: var(--violet-soft-ink); border-radius: 20px 20px 5px 20px; }
+.b-ai-message-meta, .b-ai-message-meta .b-mono { color: color-mix(in srgb, var(--on-teal) 62%, transparent); }
+.b-ai-message--user .b-ai-message-meta, .b-ai-message--user .b-ai-message-meta .b-mono { color: color-mix(in srgb, var(--violet-soft-ink) 62%, transparent); }
+.b-ai-message .markdown :is(h1,h2,h3,h4,p,li,strong,em) { color: inherit; }
+.b-ai-message .markdown a { color: #d8ff6a; }
+.b-ai-message .markdown pre { background: rgba(0, 0, 0, .38); border: 1px solid rgba(255, 255, 255, .12); color: var(--on-teal); }
+.b-ai-message .markdown :not(pre) > code { background: rgba(0, 0, 0, .38); padding: .1em .35em; border-radius: 6px; }
+.b-ai-message .markdown :is(td, th) { border-color: color-mix(in srgb, var(--on-teal) 22%, transparent); }
+.b-ai-message .markdown blockquote { border-inline-start-color: color-mix(in srgb, var(--on-teal) 34%, transparent); color: color-mix(in srgb, var(--on-teal) 78%, transparent); }
 .b-ai-message .markdown { font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; min-width: 0; }
 .b-ai-message .markdown :is(h1,h2,h3,h4) { font-family: 'Space Grotesk', sans-serif; line-height: 1.35; margin: 16px 0 8px; }
 .b-ai-message .markdown h1 { font-size: 24px; }
@@ -2923,17 +2938,9 @@ body { font-size: 16px; }
 /* New messages enter once; streaming deltas update their own body in place. */
 .b-ai-message.is-latest { animation: b-ai-message-in .36s cubic-bezier(.2,.8,.2,1) both; }
 .b-ai-message--user.is-latest { animation-name: b-ai-user-message-in; }
-.b-ai-message--streaming { position: relative; overflow: hidden; border-color: color-mix(in srgb, var(--accent) 32%, var(--hairline)); }
-.b-ai-stream__body { position: relative; z-index: 1; min-width: 0; }
-.b-ai-thinking { display: inline-flex; align-items: center; gap: 11px; min-height: 32px; color: var(--ink-dim); font: 600 10px 'JetBrains Mono', monospace; letter-spacing: .11em; text-transform: uppercase; }
-.b-ai-thinking__dots { display: inline-flex; align-items: center; gap: 4px; }
-.b-ai-thinking__dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: b-ai-thinking-pulse 1.08s ease-in-out infinite; }
-.b-ai-thinking__dots i:nth-child(2) { animation-delay: .16s; }
-.b-ai-thinking__dots i:nth-child(3) { animation-delay: .32s; }
 .b-ai-stream-caret { display: inline-block; width: 2px; height: 1.15em; margin-inline-start: 3px; vertical-align: -.16em; background: var(--accent); animation: b-ai-caret-blink .86s steps(2, start) infinite; }
 @keyframes b-ai-message-in { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
 @keyframes b-ai-user-message-in { from { opacity: 0; transform: translateX(18px); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
-@keyframes b-ai-thinking-pulse { 0%,100% { opacity: .35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
 @keyframes b-ai-caret-blink { 50% { opacity: 0; } }
 
 @media (max-width: 720px) {
@@ -2984,5 +2991,77 @@ body { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .b-ai-message.is-latest, .b-ai-message--user.is-latest,
-  .b-ai-thinking__dots i, .b-ai-stream-caret { animation: none !important; }
+  .b-ai-stream-caret, .b-ai-cloud, .b-ai-bolt, .b-ai-ring, .b-ai-deck__bar-run, .b-ai-deck__seg.is-active, .b-ai-deck__spin { animation: none !important; }
 }
+
+/* ------------------------------------------------------------------ AI turn deck
+   The four cards of the Bento AI Motion board, newest covering the previous
+   one. Only the phase the turn is in plays; the deck unmounts entirely when
+   the turn completes and the plain Bento chat remains. */
+.b-ai-deck { position: relative; flex: none; height: 172px; overflow: hidden; border-radius: 24px; border: 1px solid var(--hairline); background: var(--page-2); }
+.b-ai-deck__card { position: absolute; top: 0; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; gap: 7px; padding: 11px 15px; overflow: hidden; border-radius: 22px; color: #fff; box-shadow: 0 -10px 28px rgba(0, 0, 0, .4); transition: left .35s ease, right .35s ease, filter .35s ease; }
+.b-ai-deck__card.is-covered { filter: brightness(.86); }
+.b-ai-deck__card.is-enter { animation: b-ai-over .46s cubic-bezier(.22, .61, .36, 1) both; }
+@keyframes b-ai-over { from { transform: translateY(105%); } to { transform: none; } }
+.b-ai-deck__scrim { position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
+.b-ai-deck__top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.b-ai-deck__label { font: 600 9.5px 'JetBrains Mono', monospace; letter-spacing: .19em; text-transform: uppercase; }
+.b-ai-deck__pill { font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .14em; text-transform: uppercase; background: rgba(0, 0, 0, .32); border-radius: 999px; padding: 3px 10px; white-space: nowrap; color: rgba(255, 255, 255, .92); }
+.b-ai-deck__body { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 6px; }
+.b-ai-deck__body--think { align-items: stretch; }
+
+.b-ai-deck__card--thinking { background: linear-gradient(165deg, color-mix(in srgb, var(--violet) 74%, #000), color-mix(in srgb, var(--violet-soft) 84%, #000)); }
+.b-ai-deck__card--thinking .b-ai-deck__label { color: color-mix(in srgb, var(--violet) 45%, #fff); }
+.b-ai-deck__card--processing { background: linear-gradient(165deg, var(--navy), color-mix(in srgb, var(--navy) 52%, #000)); }
+.b-ai-deck__card--processing .b-ai-deck__label { color: color-mix(in srgb, var(--navy) 42%, #fff); }
+.b-ai-deck__card--tool { background: linear-gradient(165deg, color-mix(in srgb, var(--plum) 88%, #000), color-mix(in srgb, var(--plum) 46%, #000)); }
+.b-ai-deck__card--tool .b-ai-deck__label { color: color-mix(in srgb, var(--plum) 45%, #fff); }
+.b-ai-deck__card--responding { background: linear-gradient(165deg, var(--teal), color-mix(in srgb, var(--teal) 66%, #000)); }
+.b-ai-deck__card--responding .b-ai-deck__label { color: color-mix(in srgb, var(--teal) 55%, #fff); }
+
+/* 01 · Thinking */
+.b-ai-think-art { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.b-ai-cloud { animation: b-ai-cloud 3s ease-in-out infinite; }
+@keyframes b-ai-cloud { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+.b-ai-bolt { transform-box: fill-box; transform-origin: 50% 20%; animation: b-ai-strike 2.6s linear infinite; }
+.b-ai-bolt--2 { animation-delay: .26s; }
+@keyframes b-ai-strike { 0%, 30%, 100% { opacity: .9; transform: scale(1); } 3% { opacity: 1; transform: scale(1.16); } 7% { opacity: .5; transform: scale(.98); } 11% { opacity: 1; transform: scale(1.07); } 18% { opacity: .94; transform: scale(1); } }
+.b-ai-ring { transform-box: fill-box; transform-origin: center; opacity: 0; animation: b-ai-ring 2.6s ease-out infinite; }
+.b-ai-ring--2 { animation-delay: .5s; }
+.b-ai-ring--3 { animation-delay: 1s; }
+@keyframes b-ai-ring { 0% { opacity: .55; transform: scale(.45); } 100% { opacity: 0; transform: scale(1.18); } }
+.b-ai-deck__title { font: 800 15px/1.2 Inter, system-ui, sans-serif; letter-spacing: -.03em; }
+.b-ai-deck__sub { font: 600 8.5px 'JetBrains Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, var(--violet) 45%, #fff); }
+
+/* Shared indeterminate sweep (`.run` on the board) */
+.b-ai-deck__bar { height: 6px; flex: none; border-radius: 6px; background: rgba(0, 0, 0, .32); overflow: hidden; }
+.b-ai-deck__bar-run { display: block; height: 100%; width: 38%; border-radius: 6px; background: var(--accent); animation: b-ai-run 1.4s cubic-bezier(.5, 0, .5, 1) infinite; }
+@keyframes b-ai-run { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+
+/* 02 · Processing */
+.b-ai-deck__segs { display: flex; gap: 6px; }
+.b-ai-deck__seg { flex: 1; height: 7px; border-radius: 99px; background: rgba(0, 0, 0, .32); overflow: hidden; }
+.b-ai-deck__seg.is-done { background: var(--mint); }
+.b-ai-deck__seg.is-active { background: var(--accent); animation: b-ai-pulse 1s ease-in-out infinite; }
+@keyframes b-ai-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.b-ai-deck__steps { display: flex; flex-direction: column; gap: 5px; }
+.b-ai-deck__step { display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 9px; border-radius: 99px; background: rgba(0, 0, 0, .26); }
+.b-ai-deck__step--now { background: rgba(0, 0, 0, .4); }
+.b-ai-deck__check { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--mint); display: grid; place-items: center; }
+.b-ai-deck__step-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11px 'JetBrains Mono', monospace; color: rgba(255, 255, 255, .92); }
+.b-ai-deck__step--now .b-ai-deck__step-name { font: 700 11.5px Inter, system-ui, sans-serif; color: #fff; }
+.b-ai-deck__ok, .b-ai-deck__now { font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .14em; color: color-mix(in srgb, var(--navy) 42%, #fff); }
+.b-ai-deck__now { color: var(--accent); }
+.b-ai-deck__spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(201, 255, 54, .25); border-top-color: var(--accent); animation: b-ai-spin .9s linear infinite; }
+@keyframes b-ai-spin { to { transform: rotate(360deg); } }
+
+/* 03 · Tool call */
+.b-ai-deck__toolrow { display: flex; align-items: center; gap: 12px; }
+.b-ai-deck__term { flex: none; width: 38px; height: 38px; border-radius: 13px; transform: rotate(8deg); display: grid; place-items: center; color: color-mix(in srgb, var(--plum) 42%, #000); background: color-mix(in srgb, var(--plum) 24%, #fff); }
+.b-ai-deck__toolname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px 'JetBrains Mono', monospace; color: var(--rose); }
+.b-ai-deck__chips { display: flex; gap: 6px; }
+.b-ai-deck__chip { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 99px; background: rgba(0, 0, 0, .28); font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .14em; text-transform: uppercase; color: rgba(255, 255, 255, .85); white-space: nowrap; }
+.b-ai-deck__hint { margin-top: auto; font: 600 8.5px 'JetBrains Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, var(--plum) 45%, #fff); }
+
+/* 04 · Responding */
+.b-ai-deck__answer { flex: 1; min-height: 0; overflow-y: auto; font: 600 13px/1.45 Inter, system-ui, sans-serif; letter-spacing: -.01em; color: var(--on-teal); overflow-wrap: anywhere; }

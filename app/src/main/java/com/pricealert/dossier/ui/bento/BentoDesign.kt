@@ -1463,7 +1463,6 @@ fun BentoChatComposer(
 
 /** Thumbnail for an image attachment; a paperclip glyph for text files. */
 @Composable
-@Composable
 private fun BentoAttachmentThumb(attachment: com.pricealert.dossier.data.ai.AiAttachment) {
     if (attachment.kind != com.pricealert.dossier.data.ai.AiAttachment.KIND_IMAGE) {
         Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
@@ -1475,7 +1474,7 @@ private fun BentoAttachmentThumb(attachment: com.pricealert.dossier.data.ai.AiAt
         value = runCatching {
             val bytes = android.util.Base64.decode(attachment.payload, android.util.Base64.NO_WRAP)
             val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            bitmap?.let { androidx.compose.ui.graphics.asImageBitmap(it) }
+            bitmap?.asImageBitmap()
         }.getOrNull()
     }
     val image = thumb

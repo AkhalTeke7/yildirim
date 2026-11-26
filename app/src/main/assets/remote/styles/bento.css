@@ -1435,7 +1435,7 @@ p { margin: 0; }
 .b-dossier-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .b-dossier-actions > :first-child { grid-column: 1 / -1; }
 .b-dossier-sheet { max-width: 650px; }
-.b-ai-message { min-width: 0; display: grid; gap: 12px; }
+.b-ai-message { min-width: 0; display: grid; gap: 6px; background: none; border: 0; padding: 0; }
 .b-ai-message-meta { font-size: 10px; padding-block: 6px; }
 .b-ai-message-meta .b-flower { width: 24px; height: 24px; }
 .b-ai-report { display: grid; gap: 12px; min-width: 0; }
@@ -1449,7 +1449,6 @@ p { margin: 0; }
 .b-ai-report-caveat { background: var(--plum); color: var(--on-plum); }
 .b-ai-report-caveat blockquote { margin: 10px 0 0; }
 .b-ai-report pre { max-width: 100%; overflow-x: auto; white-space: pre; }
-.b-ai-message--user { background: var(--surface-2); padding: 16px; border-radius: 20px; margin-left: 12%; }
 /* Author display rules must not reveal controls intentionally hidden by state. */
 [hidden] { display: none !important; }
 .b-dossier-sheet > .b-sheet__head { display: none; }
@@ -1473,10 +1472,16 @@ p { margin: 0; }
 /* The AI answer keeps the motion board's `04 · Responding` voice — a teal
    gradient tile — as the plain Bento chat surface once the turn completes.
    The user stays on the board's violet bubble. */
-.b-ai-message { background: linear-gradient(165deg, var(--teal), color-mix(in srgb, var(--teal) 62%, #000)); border: 0; color: var(--on-teal); padding: 18px; border-radius: 20px 20px 20px 5px; gap: 8px; }
-.b-ai-message--user { margin-inline-start: auto; width: fit-content; max-width: min(78%, 520px); background: var(--violet-soft); color: var(--violet-soft-ink); border-radius: 20px 20px 5px 20px; }
-.b-ai-message-meta, .b-ai-message-meta .b-mono { color: color-mix(in srgb, var(--on-teal) 62%, transparent); }
-.b-ai-message--user .b-ai-message-meta, .b-ai-message--user .b-ai-message-meta .b-mono { color: color-mix(in srgb, var(--violet-soft-ink) 62%, transparent); }
+.b-ai-bubble { direction: plaintext; min-width: 0; padding: 14px 16px; border-radius: 24px;
+  background: linear-gradient(165deg, var(--teal), color-mix(in srgb, var(--teal) 62%, #000)); color: var(--on-teal);
+  border: 1px solid rgba(255,255,255,.06); box-shadow: 0 14px 38px rgba(0,0,0,.28); }
+.b-ai-message--user { justify-items: end; }
+.b-ai-message--user .b-ai-bubble { padding: 12px 16px; border: 0; box-shadow: none; width: fit-content; max-width: min(78%, 520px);
+  background: var(--violet-soft); color: var(--violet-soft-ink); border-radius: 22px 22px 6px 22px; }
+.b-ai-bubble .b-dossier-prose { margin: 0; }
+.b-ai-message-meta { padding-block: 1px 4px; }
+.b-ai-message-meta, .b-ai-message-meta .b-mono { color: var(--ink-dim); }
+.b-ai-message--user .b-ai-message-meta, .b-ai-message--user .b-ai-message-meta .b-mono { color: var(--ink-dim); }
 .b-ai-message .markdown :is(h1,h2,h3,h4,p,li,strong,em) { color: inherit; }
 .b-ai-message .markdown a { color: #d8ff6a; }
 .b-ai-message .markdown pre { background: rgba(0, 0, 0, .38); border: 1px solid rgba(255, 255, 255, .12); color: var(--on-teal); }
@@ -1573,7 +1578,7 @@ p { margin: 0; }
   .b-chat-workspace .b-region--conversation > .b-tile { padding: 12px; display: grid; gap: 12px; }
   .b-chat-workspace .b-ai-composer { padding: 12px; }
   .b-chat-workspace .b-ai-message { padding: 12px; }
-  .b-ai-message--user { max-width: 88%; }
+  .b-ai-message--user .b-ai-bubble { max-width: 88%; }
 }
 
 /* Only the chart is Classic; the Bento shell and every other route stay Bento. */
@@ -2914,7 +2919,7 @@ body { font-size: 16px; }
   }
   .b-chat-workspace .b-ai-composer { flex: 0 0 auto; padding: 11px; }
   .b-chat-workspace .b-ai-message { padding: 12px; }
-  .b-ai-message--user { max-width: 88%; }
+  .b-ai-message--user .b-ai-bubble { max-width: 88%; }
   .b-chat-workspace .b-ai-welcome { min-height: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {

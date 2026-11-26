@@ -378,12 +378,15 @@ private fun DrawScope.drawThinkingArt(t: Float, accent: Color, cloud: Color, rin
         topLeft = Offset(center.x - 21.dp.toPx(), cloudCenterY - 5.dp.toPx() + drift),
         size = Size(42.dp.toPx(), 17.dp.toPx()),
     )
-    // Bolts.
+    // Bolts — both hang straight under the cloud, riding the same drift as it.
+    // The small one strikes a beat later and trails the big one's right edge,
+    // the same two-strike composition the web board draws.
     val big = boltScale(t, delay = 0f)
     val small = boltScale(t, delay = 0.09f)
-    drawPath(boltPath(Offset(center.x - 26.dp.toPx(), size.height * 0.42f), 1.55f * big), color = accent)
+    val cloudBottom = cloudCenterY + 12.dp.toPx() + drift
+    drawPath(boltPath(Offset(center.x - 18.6.dp.toPx(), cloudBottom - 4.7.dp.toPx()), 1.55f * big), color = accent)
     drawPath(
-        boltPath(Offset(center.x + 4.dp.toPx(), size.height * 0.50f), 1.18f * small),
+        boltPath(Offset(center.x - 2.2.dp.toPx(), cloudBottom - 3.6.dp.toPx()), 1.18f * small),
         color = mix(Color(0xFF7A5CFF), Color.White, 0.35f),
     )
 }

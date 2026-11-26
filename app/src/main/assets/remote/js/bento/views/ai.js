@@ -378,8 +378,8 @@ export default async function aiView(ctx) {
       + '<g class="b-ai-cloud" fill="#e6e0ff">'
       + '<circle cx="45" cy="29" r="9.4"/><circle cx="60" cy="20.5" r="12.6"/><circle cx="75" cy="29" r="8.8"/>'
       + '<rect x="45" y="25" width="30" height="11"/></g>'
-      + '<g class="b-ai-bolt" transform="translate(45 32) scale(1.5)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#c8f43c"/></g>'
-      + '<g class="b-ai-bolt b-ai-bolt--2" transform="translate(67 37) scale(1.12)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#b9a9ff"/></g>'
+      + '<g class="b-ai-bolt" transform="translate(42 33.2) scale(1.5)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#c8f43c"/></g>'
+      + '<g class="b-ai-bolt b-ai-bolt--2" transform="translate(58.9 37.8) scale(1.12)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#b9a9ff"/></g>'
       + '</svg>';
     return wrap;
   }
@@ -536,6 +536,8 @@ export default async function aiView(ctx) {
     const shouldFollow = followingBottom;
     const previousTop = threadRoot.scrollTop;
     const visibleMessages = messages.filter((message) => String(message.role).toLowerCase() !== 'tool');
+    const bubbleOf = (message) => el('div', { class: 'b-ai-bubble' },
+      message.role === 'user' ? el('p', { class: 'b-dossier-prose', text: message.content || '' }) : reportContent(message.content));
     const nodes = visibleMessages.map((message, index) => el('article', {
       class: `b-ai-message b-ai-message--${message.role === 'user' ? 'user' : 'assistant'}${index === visibleMessages.length - 1 ? ' is-latest' : ''}`,
     },
@@ -543,7 +545,7 @@ export default async function aiView(ctx) {
         el('div', { class: 'b-row' }, message.role === 'user' ? flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 24 }) : appIcon(28),
           mono(message.role === 'user' ? 'You' : 'Yildirim AI')),
         mono(messageTime(message.time))),
-      message.role === 'user' ? el('p', { class: 'b-dossier-prose', text: message.content || '' }) : reportContent(message.content)));
+      bubbleOf(message)));
     if (streaming) { const deck = deckForStreaming(); if (deck) nodes.push(deck); }
     if (!visibleMessages.length && !streaming && !proposals.length) {
       const prompts = promptsForSkill(skills.find((entry) => entry.id === active));

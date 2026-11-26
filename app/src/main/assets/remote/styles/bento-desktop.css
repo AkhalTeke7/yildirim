@@ -709,7 +709,12 @@ body { background: var(--page); }
 .b-trade-row > .b-list-row__value { grid-column: 3; grid-row: 2; }
 .b-trade-row .b-list-row__title { font-size: 16px; }
 .b-trade-row .b-list-row__sub { letter-spacing: 0; }
-.b-workspace--ai.b-chat-workspace { grid-template-columns: minmax(160px, .65fr) minmax(0, 2.4fr) minmax(180px, .75fr); height: calc(100dvh - 120px); min-height: 480px; align-items: start; }
+.b-workspace--ai.b-chat-workspace { grid-template-columns: minmax(168px, 220px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 120px); min-height: 480px; align-items: stretch; }
+/* The desktop heading is a full-width row (the markets page pins its button into
+   the chart toolbar instead — that is why it must opt out of the -59px hack). */
+.b-chat-workspace > .b-region--heading { grid-column: 1 / -1; justify-self: stretch; margin: 0; position: static; padding: 2px 2px 6px; }
+.b-chat-workspace > .b-region--heading .b-title-row { margin: 0; }
+.b-chat-workspace > .b-region--heading .b-title { display: block; }
 .b-chat-workspace > .b-region--conversation { height: 100%; min-height: 0; }
 .b-workspace--ai.b-chat-workspace .b-region--conversation > .b-tile { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .b-chat-workspace .b-chat-thread { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; overscroll-behavior: contain; }
@@ -743,7 +748,7 @@ body { background: var(--page); }
 @media (max-width: 1100px) {
   .b-workspace--ai.b-chat-workspace { grid-template-columns: 160px minmax(0,1fr); }
   .b-chat-workspace > .b-region--provider { grid-column: 1; grid-row: 2; max-height: 260px; }
-  .b-chat-workspace > .b-region--conversation { grid-row: 1 / 3; }
+  .b-chat-workspace > .b-region--conversation { grid-column: 2; grid-row: 2; }
   .b-route-view--feedback > .b-feedback-attachment { grid-column: 1; grid-row: 4; }
 }
 @media (max-width: 800px) {
@@ -756,7 +761,7 @@ body { background: var(--page); }
 .b-workspace--journal .b-region--dossiers .b-list { display: grid; grid-template-columns: 1fr; }
 .b-workspace--journal .b-region--dossiers .b-trade-row > .b-tag { position: static; }
 .b-workspace--journal .b-region--dossiers .b-trade-row > .b-list-row__value { margin: 0; font-size: 20px; }
-@media (min-width: 1101px) { .b-workspace--ai.b-chat-workspace { grid-template-rows: minmax(0, 1fr); align-items: stretch; } }
+@media (min-width: 1101px) { .b-workspace--ai.b-chat-workspace { grid-template-rows: auto minmax(0, 1fr); align-items: stretch; } }
 /* Analyze is a filter toolbar over two independently flowing workbenches. */
 .b-workspace--analysis.has-workspace-columns { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
 .b-workspace--analysis.has-workspace-columns > .b-region--intro { grid-column: 1 / -1; grid-row: 1; }
@@ -1024,3 +1029,15 @@ body { background: var(--page); }
   grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px;
   padding: 14px 16px 12px; border-radius: 24px;
 }
+/* The AI composer is a floating island, not a full-width bar — rounded,
+   elevated and centred, without stretching across the window. */
+.b-chat-workspace .b-ai-composer {
+  align-self: center; width: min(740px, calc(100% - 56px)); margin: 8px auto 6px;
+  border-radius: 26px; border: 1px solid var(--hairline);
+  box-shadow: 0 26px 64px rgba(0,0,0,.5), 0 6px 18px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.06);
+}
+/* An empty thread floats the island in the middle of the page, below the
+   welcome prompts; the first turn docks it back to the bottom. */
+.b-chat-workspace .b-ai-conversation:has(.b-ai-welcome) { justify-content: center; }
+.b-chat-workspace .b-ai-conversation:has(.b-ai-welcome) .b-chat-thread { flex: 0 1 auto; }
+.b-chat-workspace .b-ai-conversation:has(.b-ai-welcome) .b-ai-welcome { min-height: 0; }

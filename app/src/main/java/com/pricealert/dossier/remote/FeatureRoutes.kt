@@ -2083,8 +2083,14 @@ private fun Route.aiRoutes(deps: ServerDeps) {
             val body = call.bodyObject()
             val skillId = body.text("skillId", Limits.NAME).ifBlank { body.text("skill", Limits.NAME) }
             val message = body.text("message", Limits.PROMPT).ifBlank { body.text("prompt", Limits.PROMPT) }
-            if (message.isBlank()) {
-                call.fail(HttpStatusCode.BadRequest, "'message' is required")
+            // Optional: images/text files staged for this turn. The browser
+            // re-encodes images before upload, so payloads are bounded here too.
+            val attachments = runCatching { aiAttachments(body) }.getOrElse { problem ->
+                call.fail(HttpStatusCode.BadRequest, problem.message ?: "Unsupported attachment")
+                return@post
+            }
+            if (message.isBlank() && attachments.isEmpty()) {
+                call.fail(HttpStatusCode.BadRequest, "'message' or an attachment is required")
                 return@post
             }
             val skills = mergeSkills(deps.app.db.skillDao().allOnce())
@@ -2098,7 +2104,7 @@ private fun Route.aiRoutes(deps: ServerDeps) {
             }
             val runId = UUID.randomUUID().toString().take(8)
             val turn = runCatching {
-                deps.app.aiChat.run(skill, message) { event ->
+                deps.app.aiChat.run(skill, message, attachments) { event ->
                     deps.sockets.broadcast(aiEventType(event), aiEventPayload(runId, skill.id, event), topic = "ai")
                 }
             }
@@ -3277,4 +3283,58 @@ private fun inboxJson(): JSONObject {
                 // Empty for a plain message; the client falls back to body/url.
                 .put("article", item.article)
         })
+}
+
+
+/**
+ * Parses and bounds the optional `attachments` array on POST /api/ai/chat.
+ * Images arrive as raw base64 (already downscaled by the client); text files as
+ * UTF-8. Anything over the caps is rejected with a user-facing message — never
+ * silently truncated.
+ */
+private fun aiAttachments(body: JSONObject): List<com.pricealert.dossier.data.ai.AiAttachment> {
+    val array = body.optJSONArray("attachments") ?: return emptyList()
+    require(array.length() <= 4) { "At most 4 attachments per message" }
+    val out = mutableListOf<com.pricealert.dossier.data.ai.AiAttachment>()
+    for (index in 0 until array.length()) {
+        val entry = array.optJSONObject(index) ?: continue
+        val name = entry.text("name", Limits.NAME).ifBlank { "attachment-${index + 1}" }
+        val mime = entry.text("mime", 120).ifBlank { "application/octet-stream" }.lowercase()
+        when (entry.text("kind", 12).lowercase().ifBlank {
+                when {
+                    mime.startsWith("image/") -> "image"
+                    mime == "application/pdf" || name.substringAfterLast('.', "").lowercase() == "pdf" -> "pdf"
+                    else -> "text"
+                }
+            }) {
+            "pdf" -> {
+                require(mime == "application/pdf" || mime == "application/octet-stream" || mime.isBlank()) { "«$name» is marked as a PDF but has type $mime" }
+                val data = entry.rawText("data", Limits.IMAGE).filterNot { it == '\n' || it == '\r' }
+                require(data.isNotBlank()) { "«$name» has no PDF data" }
+                require(data.length <= Limits.IMAGE) { "«$name» exceeds the upload limit (PDF up to 3 MB)" }
+                out += com.pricealert.dossier.data.ai.AiAttachment(
+                    name = name, mime = "application/pdf", kind = com.pricealert.dossier.data.ai.AiAttachment.KIND_PDF, payload = data,
+                )
+            }
+            "image" -> {
+                require(mime.startsWith("image/")) { "«$name» is marked as an image but has type $mime" }
+                val data = entry.rawText("data", Limits.IMAGE).filterNot { it == '\n' || it == '\r' }
+                require(data.isNotBlank()) { "«$name» has no image data" }
+                require(data.length <= Limits.IMAGE) { "«$name» exceeds the upload limit" }
+                out += com.pricealert.dossier.data.ai.AiAttachment(
+                    name = name, mime = if (mime == "image/jpg") "image/jpeg" else mime,
+                    kind = com.pricealert.dossier.data.ai.AiAttachment.KIND_IMAGE, payload = data,
+                )
+            }
+            else -> {
+                val text = entry.optString("text", "")
+                require(text.length <= 220 * 1024) { "«$name» exceeds the 220 KB text-attachment limit" }
+                require(text.isNotBlank()) { "«$name» has no text content" }
+                out += com.pricealert.dossier.data.ai.AiAttachment(
+                    name = name, mime = mime, kind = com.pricealert.dossier.data.ai.AiAttachment.KIND_TEXT, payload = text,
+                )
+            }
+        }
+    }
+    return out
 }

@@ -1,4 +1,3 @@
-import { openProvider } from './settings.js';
 import { region, renderWorkspace } from '../desktop.js';
 /**
  * AI console — skills, threads, streaming turns, proposals and provider keys.
@@ -9,10 +8,11 @@ import { region, renderWorkspace } from '../desktop.js';
  * blank key keeps the stored one, `clear` removes it.
  */
 import { markdown } from '../../markdown.js';
+import { downscaleImage } from '../../image-downscale.js';
 import {
-  report, getSkills, getProviders, getThread, postChat, clearThread,
+  report, getSkills, getProviders, getThread, postChat,
   clearMessages, exportAi, saveSkill, deleteSkill,
-  activateProvider, saveAlert,
+  saveAlert,
 } from '../actions.js';
 import {
   appIcon, btn, chip, circleBtn, el, hint, icon, input, label, mono, openSheet, render,
@@ -67,23 +67,6 @@ function promptsForSkill(skill) {
   ];
 }
 
-// The seven core skills keep recognisable motifs and colours. Custom skills
-// receive a stable motif rather than all falling back to the same decoration.
-const CORE_SKILL_ART = { 'daily-brief': 0, 'global-macro': 1, 'market-analyst': 2,
-  'alert-architect': 3, 'journal-coach': 4, 'macro-news': 5, 'order-blocks': 6 };
-const SKILL_GLYPHS = { 'daily-brief': 'sparkles', 'global-macro': 'globe', 'market-analyst': 'candles',
-  'alert-architect': 'bell', 'journal-coach': 'journal', 'macro-news': 'news', 'order-blocks': 'grid' };
-// The mobile reference gives every core skill its own warm card voice. Custom
-// skills inherit a stable palette from their app-generated ID, never mock data.
-const SKILL_PALETTES = [
-  { from: '#F7F6F2', to: '#E9E7E0', ink: '#1B1B22', badge: '#FFFFFF', badgeInk: '#1B1B22' },
-  { from: '#6B8399', to: '#4E6478', ink: '#FFFFFF', badge: '#17171F', badgeInk: '#F5F5F8' },
-  { from: '#7B9C8B', to: '#5A7C6C', ink: '#FFFFFF', badge: '#17171F', badgeInk: '#F5F5F8' },
-  { from: '#B98D9A', to: '#926C79', ink: '#FFFFFF', badge: '#17171F', badgeInk: '#F5F5F8' },
-  { from: '#BBA9EB', to: '#9A88D0', ink: '#211B2F', badge: '#17171F', badgeInk: '#F5F5F8' },
-  { from: '#A8907E', to: '#826C5D', ink: '#FFFFFF', badge: '#17171F', badgeInk: '#F5F5F8' },
-  { from: '#9EA47C', to: '#7C8260', ink: '#1B1B22', badge: '#17171F', badgeInk: '#F5F5F8' },
-];
 const MODEL_LABELS = {
   'dossier-demo': 'Dossier Demo',
   'claude-sonnet-4-5': 'Claude Sonnet 4.5',
@@ -98,30 +81,6 @@ function aiReplyName(provider) {
   const model = String(provider?.model || provider?.defaultModel || '').toLowerCase();
   return provider?.id === 'anthropic' || model.startsWith('claude-') ? 'Claude' : provider?.name || 'AI';
 }
-function skillStyle(id) {
-  if (Object.hasOwn(CORE_SKILL_ART, id)) return CORE_SKILL_ART[id];
-  let hash = 2166136261;
-  const value = String(id || '');
-  for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
-  return hash % 7;
-}
-function skillArt(index) {
-  const common = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  const patterns = [
-    () => [14, 24, 34].map((r) => svgEl('circle', { cx: 50, cy: 60, r, ...common })),
-    () => [svgEl('circle', { cx: 50, cy: 45, r: 36, ...common }),
-      svgEl('ellipse', { cx: 50, cy: 45, rx: 17, ry: 36, ...common }),
-      svgEl('path', { d: 'M14 45h72', ...common })],
-    () => [25, 45, 65].flatMap((x, i) => [svgEl('path', { d: `M${x} 12v65`, ...common }),
-      svgEl('rect', { x: x - 5, y: 25 + i * 7, width: 10, height: 25, rx: 3, fill: 'currentColor' })]),
-    () => [18, 28, 38].map((r) => svgEl('path', { d: `M12 ${80 - r}a${r} ${r} 0 0 1 ${r} -${r}`, ...common })),
-    () => [20, 39, 58].map((y, i) => svgEl('rect', { x: 14 + i * 5, y, width: 58 - i * 5, height: 10, rx: 5, ...common })),
-    () => [20, 34, 48, 62].map((y, i) => svgEl('path', { d: `M${14 + i * 3} ${y}h${62 - i * 6}`, ...common })),
-    () => [0, 1, 2, 3].map((i) => svgEl('rect', { x: 17 + i % 2 * 27, y: 17 + Math.floor(i / 2) * 27, width: 20, height: 20, rx: 5, ...common })),
-  ];
-  return svgEl('svg', { class: 'b-ai-skill__pattern', viewBox: '0 0 90 90', 'aria-hidden': 'true', 'data-pattern': index }, ...patterns[index]());
-}
-
 export default async function aiView(ctx) {
   const page = el('div', { class: 'b-stack b-chat-workspace' });
   const threadRoot = el('div', { class: 'b-stack b-chat-thread', role: 'log', 'aria-label': 'Conversation' });
@@ -139,6 +98,9 @@ export default async function aiView(ctx) {
   let sending = false;
   let draft = '';
   let composer = null;
+  let composerShell = null;
+  let attachRow = null;
+  let attachments = [];
   let disposed = false;
   let followingBottom = true;
   // AI-motion deck — the four cards of the motion board, stacked newest on top.
@@ -184,53 +146,120 @@ export default async function aiView(ctx) {
     paint();
   }
 
-  function skillCard(entry) {
-    const builtin = Boolean(entry.builtin || entry.builtIn);
-    const pattern = skillStyle(entry.id);
-    const palette = SKILL_PALETTES[pattern];
-    const name = entry.name || entry.id;
-    const activeSkill = entry.id === active;
-    const remove = async () => {
-      if (sending) { ctx.toast('Wait for the current reply before deleting a skill'); return; }
-      const answer = await report(ctx, () => deleteSkill(entry.id), 'Skill deleted');
-      if (answer.ok && !disposed) {
-        if (active === entry.id) {
-          active = null; ++threadGeneration;
-          messages = []; proposals = []; streaming = null; followingBottom = true;
-          paint();
-        }
-        await loadSkills();
-        await loadThread();
+  // --- composer: attachments ------------------------------------------
+  const MAX_ATTACHMENTS = 4;
+  const fileExt = (file) => String(file.name || '').split('.').pop()?.toLowerCase() ?? '';
+  const isPdfFile = (file) => file.type === 'application/pdf' || fileExt(file) === 'pdf';
+  // Read the head of the file and count control bytes — printable enough means text.
+  async function looksLikeText(file) {
+    try {
+      const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
+      if (!head.length) return false;
+      let control = 0;
+      for (const byte of head) {
+        const ok = byte === 9 || byte === 10 || byte === 13 || byte >= 32;
+        if (!ok) control += 1;
       }
-    };
-    return tile({ wide: true, pad: 'sm', class: `b-ai-skill${activeSkill ? ' is-active' : ''}`,
-      style: { background: `linear-gradient(120deg, ${palette.from}, ${palette.to})`, color: palette.ink,
-        boxShadow: activeSkill ? '0 0 0 2px var(--accent)' : 'none' },
-      attrs: { 'data-skill': entry.id, 'data-pattern': String(pattern) } },
-      skillArt(pattern),
-      el('button', { class: 'b-ai-skill__select', type: 'button', 'aria-label': name,
-        'aria-pressed': String(activeSkill), onClick: () => {
-          if (sending) { ctx.toast('Wait for the current reply before changing skill'); return; }
-          if (activeSkill) return;
-          active = entry.id; ++threadGeneration;
-          messages = []; proposals = []; streaming = null; followingBottom = true;
-          paint();
-          loadThread().catch((error) => { if (!disposed) ctx.toast(error.message, { tone: 'error' }); });
-        } },
-        el('span', { class: 'b-ai-skill-flower' }, flower({ glyphIcon: SKILL_GLYPHS[entry.id] || 'sparkles',
-          color: palette.badge, glyphColor: palette.badgeInk, size: 40, glyphScale: 1.8 })),
-        el('span', { class: 'b-ai-skill__text' }, el('strong', { text: name }), mono(builtin ? 'CORE' : 'CUSTOM'))),
-      builtin ? null : circleBtn('trash', { size: 'sm', class: 'b-ai-skill__delete', label: `Delete ${name}`, onClick: remove }));
+      return control / head.length <= 0.15;
+    } catch { return false; }
+  }
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => { const s = String(reader.result || ''); const comma = s.indexOf(','); resolve(comma >= 0 ? s.slice(comma + 1) : s); };
+      reader.onerror = () => reject(new Error(`«${file.name || 'file'}» could not be read`));
+      reader.readAsDataURL(file);
+    });
+  }
+  const attachmentSummaryOf = (list) => list.map((entry) => entry.name).join(', ');
+  async function handleFiles(list) {
+    const incoming = [...(list || [])].filter(Boolean);
+    if (!incoming.length) return;
+    for (const file of incoming) {
+      if (attachments.length >= MAX_ATTACHMENTS) { ctx.toast(`At most ${MAX_ATTACHMENTS} attachments per message`, { tone: 'error' }); break; }
+      if (file.type?.startsWith('image/')) {
+        try {
+          const dataUrl = await downscaleImage(file);
+          const comma = dataUrl.indexOf(',');
+          attachments.push({ name: file.name || 'image.jpg', kind: 'image', mime: 'image/jpeg', data: dataUrl.slice(comma + 1), preview: dataUrl });
+        } catch (error) {
+          ctx.toast(error.message || 'That picture could not be processed', { tone: 'error' });
+        }
+      } else if (isPdfFile(file)) {
+        if (file.size > 3 * 1024 * 1024) { ctx.toast(`«${file.name}» is too big — PDFs up to 3 MB can be sent`, { tone: 'error' }); continue; }
+        const data = await fileToBase64(file);
+        attachments.push({ name: file.name || 'document.pdf', kind: 'pdf', mime: 'application/pdf', data });
+      } else {
+        if (file.size > 220 * 1024) { ctx.toast(`«${file.name}» is too big for a text attachment (max 220 KB)`, { tone: 'error' }); continue; }
+        if (await looksLikeText(file)) {
+          const text = await file.text();
+          attachments.push({ name: file.name || 'notes.txt', kind: 'text', mime: file.type || 'text/plain', text });
+        } else {
+          ctx.toast(`«${file.name}» cannot be read as text or PDF — export it first (PDF, CSV, TXT…)`, { tone: 'error' });
+        }
+      }
+    }
+    renderAttachRow();
+  }
+  function renderAttachRow() {
+    if (!attachRow) return;
+    attachRow.replaceChildren(...attachments.map((entry, index) => el('span', { class: 'b-ai-attach' },
+      entry.kind === 'image'
+        ? el('img', { class: 'b-ai-attach__thumb', src: entry.preview, alt: entry.name })
+        : icon('paperclip', 14, { bare: true }),
+      el('span', { class: 'b-ai-attach__name', text: entry.name, title: entry.name }),
+      el('button', { class: 'b-ai-attach__remove', type: 'button', 'aria-label': `Remove ${entry.name}`,
+        onClick: () => { attachments.splice(index, 1); renderAttachRow(); } }, icon('close', 12, { bare: true })))));
+    attachRow.hidden = attachments.length === 0;
   }
 
-  function addSkillCard() {
-    return el('button', { class: 'b-ai-skill-add', type: 'button', 'aria-label': 'Add a skill', onClick: skillSheet },
-      el('span', { class: 'b-ai-skill-add__icon', 'aria-hidden': 'true', text: '+' }),
-      el('span', { class: 'b-ai-skill-add__copy' },
-        el('strong', { text: 'Add a skill' }),
-        el('small', { text: 'Create or connect your own' })));
+  // --- composer: short popovers (skill / model) -------------------------
+  let openMenu = null;
+  let outsideHandler = null;
+  function closeMenus() {
+    openMenu?.remove();
+    openMenu = null;
+    if (outsideHandler) { document.removeEventListener('pointerdown', outsideHandler, true); outsideHandler = null; }
+    page.querySelectorAll('[aria-expanded="true"]').forEach((node) => node.setAttribute('aria-expanded', 'false'));
   }
-
+  function openMenuPanel(anchor, panel) {
+    closeMenus();
+    panel.setAttribute('role', 'listbox');
+    composerShell.append(panel);
+    openMenu = panel;
+    anchor?.setAttribute('aria-expanded', 'true');
+    outsideHandler = (event) => { if (!panel.contains(event.target) && event.target !== anchor && !anchor?.contains(event.target)) closeMenus(); };
+    document.addEventListener('pointerdown', outsideHandler, true);
+    panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); closeMenus(); anchor?.focus?.(); } });
+  }
+  function selectSkillById(id) {
+    if (sending) { ctx.toast('Wait for the current reply before changing skill'); return; }
+    if (id === active) return;
+    active = id; ++threadGeneration;
+    messages = []; proposals = []; streaming = null; followingBottom = true;
+    paint();
+    loadThread().catch((error) => { if (!disposed) ctx.toast(error.message, { tone: 'error' }); });
+  }
+  function skillMenuPanel(anchor) {
+    const panel = el('div', { class: 'b-ai-menu b-ai-skill-menu' });
+    skills.forEach((entry) => {
+      const isActive = entry.id === active;
+      panel.append(el('button', {
+        class: `b-ai-menu__item${isActive ? ' is-active' : ''}`, type: 'button', role: 'option',
+        'aria-selected': String(isActive), onClick: () => { closeMenus(); selectSkillById(entry.id); },
+      },
+        icon('sparkles', 16, { bare: true }),
+        el('span', { class: 'b-ai-menu__text' },
+          el('strong', { text: entry.name || entry.id }),
+          el('small', { text: entry.tagline || '' })),
+        isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true', text: '✓' }) : null));
+    });
+    panel.append(el('button', {
+      class: 'b-ai-menu__item b-ai-menu__item--quiet', type: 'button',
+      onClick: () => { closeMenus(); skillSheet(); },
+    }, icon('plus', 16, { bare: true }), el('span', { class: 'b-ai-menu__text' }, el('strong', { text: 'New skill…' }))));
+    return panel;
+  }
   function composerRoot() {
     const currentSkill = skills.find((entry) => entry.id === active);
     const provider = providers.find((entry) => entry.id === activeProvider);
@@ -248,38 +277,57 @@ export default async function aiView(ctx) {
         send(text);
       }
     });
+    // Paste an image (or several files) straight into the field.
+    text.addEventListener('paste', (event) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      const files = [...(clipboard.files || [])];
+      for (const item of [...(clipboard.items || [])]) {
+        const file = item.kind === 'file' ? item.getAsFile?.() : null;
+        if (file && !files.includes(file)) files.push(file);
+      }
+      if (files.length) { event.preventDefault(); handleFiles(files); }
+    });
+    const fileInput = el('input', {
+      type: 'file', multiple: true, hidden: true, tabindex: '-1', 'aria-hidden': 'true',
+      accept: '*/*',
+    });
+    fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
     const addButton = el('button', {
-      class: 'b-ai-composer__add', type: 'button', 'aria-label': 'More AI actions', onClick: toolsSheet,
-    }, icon('plus', 20, { bare: true }));
+      class: 'b-ai-composer__add', type: 'button', 'aria-label': 'Attach image or file', onClick: () => fileInput.click(),
+    }, icon('paperclip', 20, { bare: true }));
     const modelButton = el('button', {
-      class: 'b-ai-composer__model', type: 'button', title: 'Change AI provider or model', onClick: providerSheet,
+      class: 'b-ai-composer__model', type: 'button', title: 'Open AI settings — active providers',
+      onClick: () => ctx.go('settings/ai'),
     }, el('span', { text: model }), icon('chevronDown', 16, { bare: true }));
+    const skillButton = el('button', {
+      class: 'b-ai-composer__skill', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+      onClick: () => { if (openMenu?.classList.contains('b-ai-skill-menu')) { closeMenus(); return; } openMenuPanel(skillButton, skillMenuPanel(skillButton)); },
+    }, icon('sparkles', 14, { bare: true }), el('span', { text: currentSkill?.name || 'Choose a skill' }), icon('chevronDown', 12, { bare: true }));
     const sendButton = el('button', {
       class: 'b-ai-composer__send', type: 'button', 'aria-label': 'Send',
       disabled: sending || !active, onClick: () => send(text),
     }, icon('arrowUp', 20, { bare: true }));
     composer = { input: text, sendButton };
-    return el('div', { class: 'b-ai-composer' },
+    attachRow = el('div', { class: 'b-ai-attach-row', hidden: true });
+    composerShell = el('div', { class: 'b-ai-composer' },
       el('div', { class: 'b-ai-composer__meta' },
-        el('span', { class: 'b-ai-composer__skill' },
-          icon('sparkles', 14, { bare: true }),
-          el('span', { text: currentSkill?.name || 'Choose a skill' })),
+        skillButton,
         el('span', { class: 'b-ai-composer__dot', 'aria-hidden': 'true' }),
         el('span', { class: 'b-ai-composer__tagline', text: currentSkill?.tagline || 'Select a skill to start a conversation.' })),
       text,
-      el('div', { class: 'b-ai-composer__actions' }, addButton, modelButton, sendButton));
+      attachRow,
+      el('div', { class: 'b-ai-composer__actions' }, addButton, modelButton, sendButton),
+      fileInput);
+    renderAttachRow();
+    return composerShell;
   }
 
   function paint() {
     if (disposed) return;
-    const skillCount = String(skills.length).padStart(2, '0');
     renderWorkspace(page, 'ai',
       region('heading', titleRow('AI console', { right: circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'AI tools', onClick: toolsSheet }) })),
       region('provider', providerDetails),
-      region('skills',
-        el('div', { class: 'b-ai-skills-heading' }, label('Skills'), mono(`${skillCount} ACTIVE`)),
-        el('div', { class: 'b-ai-skill-list', role: 'group', 'aria-label': 'Choose an AI skill' },
-          ...skills.map(skillCard), addSkillCard())),
       region('conversation', tile({ wide: true, pad: 'lg', class: 'b-ai-conversation' },
         threadRoot, composerRoot())));
     paintThread();
@@ -301,7 +349,7 @@ export default async function aiView(ctx) {
         el('h2', { text: provider?.name || activeProvider }),
         mono(provider?.model || provider?.defaultModel || 'Phone default model'),
         chip(provider?.keyless ? 'No key required' : provider?.hasKey ? 'Key saved on phone' : 'Key not configured', { sm: true }),
-        btn('Provider keys', { sm: true, variant: 'ghost', onClick: providerSheet })),
+        btn('AI provider settings', { sm: true, variant: 'ghost', onClick: () => ctx.go('settings/ai') })),
       tile({ tone: 'navy', art: 'ab', pad: 'lg' }, label('Keys stay on your phone'),
         hint('Provider changes affect the next reply, not old messages. Saved keys alone do not activate a provider. Model output still needs independent verification.')));
   }
@@ -528,19 +576,42 @@ export default async function aiView(ctx) {
 
   async function send(textNode) {
     const message = (textNode?.value || draft || '').trim();
-    if (!message || !active || sending) return;
+    if ((!message && !attachments.length) || !active || sending) return;
+    const activeCat = providers.find((entry) => entry.id === activeProvider);
+    const activeModel = String(activeCat?.model || activeCat?.defaultModel || '').toLowerCase();
+    const activeKind = String(activeCat?.kind || '').toLowerCase();
+    const visionHint = ['gpt-4o', 'gpt-4.1', 'o3', 'o4-mini', 'vision', '-vl', 'vl-', 'vl:', 'pixtral', 'llava', 'claude', 'gemini', 'qwen2.5-vl', 'qwen2-vl', 'deepseek-vl', 'grok-2-vision', 'llama-3.2'];
+    const canSeeImages = activeKind !== 'demo'
+      && (visionHint.some((hint) => activeModel.includes(hint))
+        || ['anthropic', 'google', 'openai', 'mistral'].includes(activeKind));
+    if (attachments.some((entry) => entry.kind === 'image') && !canSeeImages) {
+      ctx.toast('مدل فعال تصویر نمی‌بیند. یک مدل دارای بینایی (vision) را در تنظیمات → AI فعال کنید.', { tone: 'error' });
+      return;
+    }
+    if (attachments.some((entry) => entry.kind === 'pdf') && !['anthropic', 'google'].includes(activeKind)) {
+      ctx.toast('ارائه‌دهنده فعال فایل PDF نمی‌پذیرد — متن/فایل متنی بفرستید یا Claude / Gemini را فعال کنید.', { tone: 'error' });
+      return;
+    }
     const skillId = active;
+    const staged = attachments;
+    attachments = [];
+    renderAttachRow();
     ++threadGeneration; // An older thread read must not erase the new turn.
     sending = true;
     followingBottom = true;
     draft = '';
-    messages = [...messages, { role: 'user', content: message, time: Date.now() }];
+    const marker = staged.length ? `\n📎 ${attachmentSummaryOf(staged)}` : '';
+    messages = [...messages, { role: 'user', content: (message + marker).trim(), time: Date.now() }];
     streaming = { runId: '', skillId: active, text: '', tool: '', tools: [] };
     if (textNode) textNode.value = '';
     if (composer) { composer.sendButton.disabled = true; composer.input.disabled = true; }
     paintThread();
     try {
-      const result = await postChat({ skillId, message });
+      const result = await postChat({ skillId, message, ...(staged.length ? { attachments: staged.map((entry) => entry.kind === 'image'
+        ? { name: entry.name, kind: 'image', mime: entry.mime, data: entry.data }
+        : entry.kind === 'pdf'
+          ? { name: entry.name, kind: 'pdf', mime: 'application/pdf', data: entry.data }
+          : { name: entry.name, kind: 'text', mime: entry.mime, text: entry.text }) } : {}) });
       if (disposed || active !== skillId) return;
       streaming = null;
       messages = result.messages || messages;
@@ -549,6 +620,8 @@ export default async function aiView(ctx) {
     } catch (error) {
       if (!disposed && active === skillId) {
         streaming = null;
+        attachments = staged;
+        renderAttachRow();
         ctx.toast(error.message, { tone: 'error' });
       }
     } finally {
@@ -556,15 +629,6 @@ export default async function aiView(ctx) {
       if (textNode) textNode.value = '';
       if (!disposed) paint();
     }
-  }
-
-  async function newChat() {
-    if (sending || !active) return;
-    if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return;
-    const skillId = active;
-    ++threadGeneration;
-    const answer = await report(ctx, () => clearThread(skillId), 'Thread cleared');
-    if (answer.ok && !disposed && active === skillId) { messages = []; proposals = []; followingBottom = true; paint(); }
   }
 
   async function exportHistory() {
@@ -616,35 +680,10 @@ export default async function aiView(ctx) {
       tile({ tone: 'violet', pad: 'lg' }, label('Provider · next reply'),
         el('strong', { class: 'b-tile__value b-tile__value--md', text: provider?.name || activeProvider }),
         hint(`${provider?.model || provider?.defaultModel || 'Phone default model'} · keys stay on the phone`),
-        btn('Provider keys', { sm: true, onClick: () => { ctx.closeSheet(); providerSheet(); } })),
-      btn('AI provider settings', { wide: true, variant: 'ghost', icon: 'sliders', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai'); } }),
+        btn('AI provider settings', { wide: true, variant: 'ghost', icon: 'sliders', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai'); } })),
       btn('Custom API endpoint', { wide: true, variant: 'ghost', icon: 'key', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai/custom'); } }),
-      btn('New chat', { wide: true, variant: 'ghost', onClick: newChat }),
-      btn('New skill', { wide: true, onClick: () => { ctx.closeSheet(); skillSheet(); } }),
       btn('Export history', { wide: true, variant: 'ghost', onClick: exportHistory }),
       btn('Wipe history', { wide: true, variant: 'quiet', onClick: wipeHistory })) });
-  }
-
-  function providerSheet() {
-    const sheetUi = openSheet({ eyebrow: 'AI console', title: 'Provider keys', body: el('div', { class: 'b-stack' }) });
-    const root = sheetUi.body.firstElementChild;
-    function repaint() {
-      render(root, ...providers.map((provider) => tile({ wide: true, pad: 'lg', class: 'b-provider-choice' },
-        label(provider.id === activeProvider ? 'Active connection' : provider.kind === 'demo' ? 'Offline example' : 'Available provider'),
-        el('strong', { text: provider.name || provider.id }), hint(provider.hint || ''),
-        btn(provider.id === 'custom' ? 'Custom API' : 'Configure', { sm: true, onClick: () => {
-          ctx.closeSheet();
-          if (provider.id === 'custom') ctx.go('settings/ai/custom');
-          else openProvider(ctx, provider, loadProviders);
-        } }),
-        provider.id !== activeProvider ? btn('Activate', { sm: true, variant: 'ghost', onClick: async () => {
-          const answer = await report(ctx, () => activateProvider(provider.id), 'Active provider changed');
-          if (answer.ok) { await loadProviders(); repaint(); }
-        } }) : chip('Active', { active: true, sm: true }))));
-
-    }
-    repaint();
-    return sheetUi;
   }
 
   await Promise.all([loadSkills(), loadProviders()]);

@@ -65,6 +65,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -1586,162 +1594,6 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
 
 /* ----------------------------------------------------------------------- AI */
 
-/** Give the built-in skills their own motif; custom IDs use a stable fallback. */
-private fun aiSkillPattern(id: String): Int = when (id) {
-    "daily-brief" -> 0
-    "global-macro" -> 1
-    "market-analyst" -> 2
-    "alert-architect" -> 3
-    "journal-coach" -> 4
-    "macro-news" -> 5
-    "order-blocks" -> 6
-    else -> (id.hashCode() and Int.MAX_VALUE) % 7
-}
-
-private fun DrawScope.aiSkillArt(id: String, ink: Color) {
-    val pattern = aiSkillPattern(id)
-    val color = ink.copy(alpha = .22f)
-    val x = size.width * .79f
-    val y = size.height * .50f
-    val unit = size.minDimension * .12f
-    when (pattern) {
-        0 -> (1..3).forEach { drawCircle(color, unit * it, Offset(x, y), style = Stroke(width = 2.dp.toPx())) }
-        1 -> {
-            drawCircle(color, unit * 2.2f, Offset(x, y), style = Stroke(width = 2.dp.toPx()))
-            drawOval(color, Offset(x - unit, y - unit * 2.2f), Size(unit * 2, unit * 4.4f), style = Stroke(width = 2.dp.toPx()))
-            drawLine(color, Offset(x - unit * 2.2f, y), Offset(x + unit * 2.2f, y), 2.dp.toPx())
-        }
-        2 -> (0..2).forEach { i ->
-            val px = x - unit * 1.5f + i * unit * 1.4f
-            drawLine(color, Offset(px, y - unit * 2), Offset(px, y + unit * 2), 2.dp.toPx())
-            drawRoundRect(color, Offset(px - unit * .32f, y - unit * (i + 1) * .42f),
-                Size(unit * .64f, unit * (i + 2) * .6f), CornerRadius(unit * .2f))
-        }
-        3 -> (0..2).forEach { i ->
-            drawArc(color, 180f, 90f, false, topLeft = Offset(x - unit * (i + 1), y - unit * (i + 1)),
-                size = Size(unit * (i + 1) * 2, unit * (i + 1) * 2), style = Stroke(width = 2.dp.toPx()))
-        }
-        4 -> (0..2).forEach { i ->
-            drawRoundRect(color, Offset(x - unit * 2 + i * unit * .3f, y - unit * 1.5f + i * unit),
-                Size(unit * (4f - i * .3f), unit * .6f), CornerRadius(unit * .3f), style = Stroke(width = 2.dp.toPx()))
-        }
-        5 -> (0..3).forEach { i ->
-            drawLine(color, Offset(x - unit * 2, y - unit * 1.5f + i * unit),
-                Offset(x + unit * 2, y - unit * 1.5f + i * unit), 3.dp.toPx(), cap = StrokeCap.Round)
-        }
-        else -> (0..1).forEach { row -> (0..1).forEach { col ->
-            drawRoundRect(color, Offset(x - unit * 1.8f + col * unit * 1.6f, y - unit * 1.8f + row * unit * 1.6f),
-                Size(unit * 1.25f, unit * 1.25f), CornerRadius(unit * .3f), style = Stroke(width = 2.dp.toPx()))
-        } }
-    }
-}
-
-private data class BentoAiSkillPalette(
-    val start: Color,
-    val end: Color,
-    val ink: Color,
-    val badge: Color,
-    val badgeInk: Color,
-)
-
-private val BENTO_AI_SKILL_PALETTES = listOf(
-    BentoAiSkillPalette(Color(0xFFF7F6F2L), Color(0xFFE9E7E0L), Color(0xFF1B1B22L), Color.White, Color(0xFF1B1B22L)),
-    BentoAiSkillPalette(Color(0xFF6B8399L), Color(0xFF4E6478L), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
-    BentoAiSkillPalette(Color(0xFF7B9C8BL), Color(0xFF5A7C6CL), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
-    BentoAiSkillPalette(Color(0xFFB98D9AL), Color(0xFF926C79L), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
-    BentoAiSkillPalette(Color(0xFFBBA9EBL), Color(0xFF9A88D0L), Color(0xFF211B2FL), Color(0xFF17171FL), Color(0xFFF5F5F8L)),
-    BentoAiSkillPalette(Color(0xFFA8907EL), Color(0xFF826C5DL), Color.White, Color(0xFF17171FL), Color(0xFFF5F5F8L)),
-    BentoAiSkillPalette(Color(0xFF9EA47CL), Color(0xFF7C8260L), Color(0xFF1B1B22L), Color(0xFF17171FL), Color(0xFFF5F5F8L)),
-)
-
-@Composable
-private fun BentoAiSkillCard(skill: Skill, active: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    val palette = BENTO_AI_SKILL_PALETTES[aiSkillPattern(skill.id)]
-    val selectionColor by animateColorAsState(
-        targetValue = if (active) Dossier.bento.accent else Color.White.copy(alpha = .18f),
-        animationSpec = tween(220),
-        label = "ai-skill-selection",
-    )
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        Modifier
-            .width(174.dp)
-            .heightIn(min = 84.dp)
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(palette.start, palette.end)))
-            .border(if (active) 2.dp else 1.dp, selectionColor, shape)
-            .alpha(if (enabled) 1f else .58f)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-            .semantics { selected = active },
-    ) {
-        Canvas(Modifier.matchParentSize()) { aiSkillArt(skill.id, palette.ink) }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 13.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val glyph = when (skill.id) {
-                "daily-brief" -> "sparkles"
-                "global-macro" -> "globe"
-                "market-analyst" -> "candles"
-                "alert-architect" -> "bell"
-                "journal-coach" -> "journal"
-                "macro-news" -> "news"
-                "order-blocks" -> "grid"
-                else -> "sparkles"
-            }
-            BentoFlowerMark(size = 40.dp, color = palette.badge, glyphIcon = glyph, glyphColor = palette.badgeInk)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    skill.name,
-                    fontFamily = Dossier.fonts.spaceGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = palette.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BentoMono(if (skill.builtin) "CORE" else "CUSTOM", color = palette.ink.copy(alpha = .65f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun BentoAiAddSkillCard(onClick: () -> Unit) {
-    val b = Dossier.bento
-    BentoTileCard(
-        modifier = Modifier.width(174.dp).heightIn(min = 84.dp),
-        tone = BentoTone.DASHED,
-        pad = BentoPad.SMALL,
-        onClick = onClick,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.matchParentSize()) {
-                    val stroke = 1.dp.toPx()
-                    drawRoundRect(
-                        color = b.hairlineStrong,
-                        topLeft = Offset(stroke / 2f, stroke / 2f),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = CornerRadius(12.dp.toPx()),
-                        style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
-                    )
-                }
-                Text("+", fontFamily = Dossier.fonts.inter, fontSize = 22.sp, color = b.inkDim)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Add a skill", fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = b.ink)
-                Text("Create or connect your own", fontFamily = Dossier.fonts.inter, fontSize = 10.sp, color = b.inkDim, maxLines = 2)
-            }
-        }
-    }
-}
-
 @Composable
 private fun BentoAiMessageBubble(message: AiMessageEntity) {
     val b = Dossier.bento
@@ -1812,7 +1664,91 @@ fun BentoAiScreen(
     val visibleMessages = remember(thread) { thread.filterNot { it.role.equals("tool", ignoreCase = true) } }
     val listState = rememberLazyListState()
     var prompt by remember { mutableStateOf("") }
-    var workspaceSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val focusView = LocalView.current
+    val attachScope = rememberCoroutineScope()
+    var attachments by remember { mutableStateOf(listOf<com.pricealert.dossier.data.ai.AiAttachment>()) }
+    var attachmentError by remember { mutableStateOf<String?>(null) }
+    // Images are staged into the request only when the active model can see them —
+    // tell the user plainly otherwise, and keep the draft untouched.
+    val canSeeImages = activeCatalog?.let { catalog ->
+        com.pricealert.dossier.data.ai.modelSupportsVision(catalog, activeModelId)
+    } == true
+
+    fun stageUris(uris: List<Uri>) {
+        attachScope.launch {
+            for (uri in uris) {
+                if (attachments.size >= com.pricealert.dossier.data.ai.AiAttachments.MAX_ATTACHMENTS) {
+                    attachmentError = "At most ${com.pricealert.dossier.data.ai.AiAttachments.MAX_ATTACHMENTS} attachments per message"
+                    break
+                }
+                runCatching { com.pricealert.dossier.data.ai.AiAttachments.read(context, uri) }
+                    .onSuccess { staged -> attachments = attachments + staged }
+                    .onFailure { error -> attachmentError = error.message ?: "That attachment could not be read" }
+            }
+        }
+    }
+
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        stageUris(uris)
+    }
+
+    // Direct paste of an image/file into the composer, straight from the keyboard's
+    // commit-content channel (Gboard "Paste" on an image). Plain text pastes flow
+    // to the field as usual; only URIs we can stage are consumed.
+    DisposableEffect(focusView) {
+        val resolver = context.contentResolver
+        val listener = androidx.core.view.OnReceiveContentListener { _, payload ->
+            val clip = payload.clip
+            val items = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it) }
+            val withUris = items.filter { it.uri != null }
+            if (withUris.isEmpty()) return@OnReceiveContentListener payload
+            val stageable = withUris.filter { item ->
+                val mime = runCatching { resolver.getType(item.uri) }.getOrNull()?.lowercase().orEmpty()
+                val ext = item.uri.toString().substringAfterLast('.', "").lowercase()
+                mime.startsWith("image/") || mime.startsWith("text/") ||
+                    mime in setOf("application/json", "application/xml", "application/csv",
+                        "application/x-yaml", "application/yaml", "application/octet-stream") ||
+                    ext in setOf("txt", "md", "markdown", "csv", "tsv", "json", "xml", "yml", "yaml",
+                        "log", "kt", "kts", "java", "js", "ts", "py", "pine", "png", "jpg", "jpeg", "webp", "gif")
+            }
+            if (stageable.isEmpty()) return@OnReceiveContentListener payload
+            stageUris(stageable.map { it.uri })
+            null // consume the staged portion
+        }
+        val mimeTypes = arrayOf("image/*", "text/*", "application/octet-stream", "application/json", "application/xml")
+        androidx.core.view.ContentViewCompat.setOnReceiveContentListener(focusView, mimeTypes, listener)
+        onDispose {
+            androidx.core.view.ContentViewCompat.setOnReceiveContentListener(focusView, mimeTypes, null)
+        }
+    }
+
+    fun onSendStaged() {
+        val staged = attachments
+        val hasImages = staged.any { it.kind == com.pricealert.dossier.data.ai.AiAttachment.KIND_IMAGE }
+        if (hasImages && !canSeeImages) {
+            attachmentError = "مدل «${activeCatalog?.name ?: activeProviderId} · $modelLabel» تصویر نمی‌بیند — یک مدل دارای بینایی (vision) در تنظیمات → AI فعال کنید، یا فقط متن/فایل متنی بفرستید."
+            return
+        }
+        val hasPdf = staged.any { it.kind == com.pricealert.dossier.data.ai.AiAttachment.KIND_PDF }
+        if (hasPdf && activeCatalog?.let { com.pricealert.dossier.data.ai.modelSupportsPdf(it) } != true) {
+            attachmentError = "ارائه‌دهنده «${activeCatalog?.name ?: activeProviderId}» فایل PDF نمی‌پذیرد — متن/فایل متنی بفرستید یا Claude / Gemini را فعال کنید."
+            return
+        }
+        if ((prompt.isNotBlank() || staged.isNotEmpty()) && !stream.sending) {
+            viewModel.sendWith(prompt, staged)
+            prompt = ""
+            attachments = emptyList()
+        }
+    }
+
+    LaunchedEffect(attachmentError) {
+        if (attachmentError != null) {
+            kotlinx.coroutines.delay(6_000)
+            attachmentError = null
+        }
+    }
+
     val turnPhase = aiTurnPhase(stream)
     val showTurnError = stream.error != null
     val showWelcome = visibleMessages.isEmpty() && turnPhase == null && !showTurnError && proposals.isEmpty()
@@ -1829,40 +1765,27 @@ fun BentoAiScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = 18.dp).padding(bottom = 12.dp),
+        Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         BentoTitleRow("Ask the market", right = {
-            BentoCircleButton("sliders", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
+            BentoCircleButton("sliders", { onNavigate("settings/ai") }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
         })
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BentoLabel("Skills")
-            Spacer(Modifier.weight(1f))
-            BentoMono("${skills.size.toString().padStart(2, '0')} ACTIVE", color = b.inkDim)
-        }
-        BentoScrollRow(Modifier.fillMaxWidth()) {
-            skills.forEach { skill ->
-                BentoAiSkillCard(skill, skill.id == activeSkillId, enabled = !stream.sending) { viewModel.selectSkill(skill.id) }
-            }
-            BentoAiAddSkillCard(onClick = { onNavigate("settings/skills") })
-        }
-        BentoTileCard(wide = true, tone = BentoTone.VIOLET, pad = BentoPad.NORMAL, art = "ab") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BentoGlyph("sparkles", size = 32.dp, tint = b.accent)
-                Column(Modifier.weight(1f)) {
-                    BentoLabel("Skill")
-                    BentoValue(activeSkill?.name ?: "Select a skill", fontSize = 22.sp)
-                    BentoHint("Provider · ${activeCatalog?.name ?: activeProviderId}")
-                }
-                BentoPillButton("New chat", { viewModel.newChat() }, variant = BentoButtonVariant.ACTION, enabled = !stream.sending)
-            }
-        }
         if (notice != null) {
             BentoTileCard(wide = true, tone = BentoTone.LIME, pad = BentoPad.SMALL, onClick = { viewModel.clearNotice() }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BentoHint(notice.orEmpty())
                     Spacer(Modifier.weight(1f))
                     BentoGlyph("close", size = 14.dp, tint = b.onAccent)
+                }
+            }
+        }
+        if (attachmentError != null) {
+            BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.SMALL, onClick = { attachmentError = null }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    BentoGlyph("close", size = 16.dp, tint = b.rose)
+                    Spacer(Modifier.width(8.dp))
+                    BentoHint(attachmentError.orEmpty())
                 }
             }
         }
@@ -1923,31 +1846,17 @@ fun BentoAiScreen(
             skillTagline = activeSkill?.tagline ?: "Select a skill to start a conversation.",
             modelLabel = modelLabel,
             placeholder = "Reply to $replyTarget…",
-            onAdd = { workspaceSheet = true },
+            onAdd = { pickFiles.launch(arrayOf("*/*")) },
             onChooseModel = { onNavigate("settings/ai") },
-            onSend = {
-                if (prompt.isNotBlank() && !stream.sending) {
-                    viewModel.send(prompt)
-                    prompt = ""
-                }
-            },
+            onSend = ::onSendStaged,
             sending = stream.sending,
             enabled = activeSkill != null,
+            attachments = attachments,
+            onRemoveAttachment = { index -> attachments = attachments.toMutableList().also { it.removeAt(index) } },
+            skillOptions = remember(skills) { skills.map { BentoSkillOption(it.id, it.name, it.tagline) } },
+            activeSkillId = activeSkillId,
+            onSelectSkill = { viewModel.selectSkill(it) },
         )
-    }
-
-    if (workspaceSheet) {
-        BentoSheet("AI console tools", "Dossier Mode", { workspaceSheet = false }) {
-            BentoPillButton("Open AI provider keys", {
-                workspaceSheet = false
-                onNavigate("settings/ai")
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "sliders")
-            BentoPillButton("Custom API endpoint", {
-                workspaceSheet = false
-                onNavigate("settings/ai/custom")
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "key")
-            BentoCapabilityWorkspace("ai")
-        }
     }
 }
 

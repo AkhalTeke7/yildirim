@@ -24,11 +24,18 @@ class AiEngine(private val http: OkHttpClient) {
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
+    /**
+     * @param attachments images from the user's turn; the last user message in
+     *   [history] is rebuilt as a multi-part message when they are present. The
+     *   caller is responsible for rejecting image attachments on models that
+     *   cannot see them (see modelSupportsVision).
+     */
     fun streamChat(
         catalog: ProviderCatalog,
         config: ProviderConfig?,
         systemPrompt: String,
         history: List<Pair<String, String>>,
+        attachments: List<AiAttachment> = emptyList(),
         onEvent: (ChatStreamEvent) -> Unit,
     ) {
         if (catalog.kind == "demo") {
@@ -48,9 +55,9 @@ class AiEngine(private val http: OkHttpClient) {
         }
         try {
             when (catalog.kind) {
-                "anthropic" -> streamAnthropic(base, key, model, systemPrompt, history, onEvent)
-                "google" -> streamGoogle(base, key, model, systemPrompt, history, onEvent)
-                else -> streamOpenAi(base, key, model, systemPrompt, history, onEvent)
+                "anthropic" -> streamAnthropic(base, key, model, systemPrompt, history, attachments, onEvent)
+                "google" -> streamGoogle(base, key, model, systemPrompt, history, attachments, onEvent)
+                else -> streamOpenAi(base, key, model, systemPrompt, history, attachments, onEvent)
             }
         } catch (e: Exception) {
             onEvent(ChatStreamEvent.Failed(connectionHelp(e) ?: e.message ?: "Network error"))
@@ -62,14 +69,31 @@ class AiEngine(private val http: OkHttpClient) {
     private fun streamOpenAi(
         base: String, key: String, model: String,
         systemPrompt: String, history: List<Pair<String, String>>,
+        attachments: List<AiAttachment>,
         onEvent: (ChatStreamEvent) -> Unit,
     ) {
+        if (attachments.any { it.kind == AiAttachment.KIND_PDF }) {
+            onEvent(ChatStreamEvent.Failed("این ارائه‌دهنده فایل PDF نمی‌پذیرد — متن را پیست کنید یا Claude / Gemini را فعال کنید."))
+            return
+        }
         val messages = JSONArray()
         if (systemPrompt.isNotBlank()) {
             messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         }
-        history.takeLast(40).forEach { (role, content) ->
-            messages.put(JSONObject().put("role", role).put("content", content))
+        val windowed = history.takeLast(40)
+        windowed.forEachIndexed { index, (role, content) ->
+            val isEdge = index == windowed.lastIndex && role == "user"
+            val images = attachments.filter { it.kind == AiAttachment.KIND_IMAGE }
+            if (isEdge && images.isNotEmpty()) {
+                val parts = JSONArray().put(JSONObject().put("type", "text").put("text", content))
+                images.forEach { image ->
+                    parts.put(JSONObject().put("type", "image_url").put("image_url",
+                        JSONObject().put("url", "data:${image.mime};base64,${image.payload}")))
+                }
+                messages.put(JSONObject().put("role", "user").put("content", parts))
+            } else {
+                messages.put(JSONObject().put("role", role).put("content", content))
+            }
         }
         val body = JSONObject().put("model", model).put("messages", messages).put("stream", true)
         val request = Request.Builder()
@@ -102,15 +126,39 @@ class AiEngine(private val http: OkHttpClient) {
     private fun streamAnthropic(
         base: String, key: String, model: String,
         systemPrompt: String, history: List<Pair<String, String>>,
+        attachments: List<AiAttachment>,
         onEvent: (ChatStreamEvent) -> Unit,
     ) {
         val messages = JSONArray()
-        history.takeLast(40).forEach { (role, content) ->
-            messages.put(
-                JSONObject()
-                    .put("role", if (role == "assistant") "assistant" else "user")
-                    .put("content", content)
-            )
+        val windowed = history.takeLast(40)
+        windowed.forEachIndexed { index, (role, content) ->
+            val roleName = if (role == "assistant") "assistant" else "user"
+            val isEdge = index == windowed.lastIndex && roleName == "user"
+            val vision = attachments.filter { it.kind == AiAttachment.KIND_IMAGE || it.kind == AiAttachment.KIND_PDF }
+            if (isEdge && vision.isNotEmpty()) {
+                val parts = JSONArray()
+                vision.forEach { item ->
+                    if (item.kind == AiAttachment.KIND_PDF) {
+                        parts.put(JSONObject()
+                            .put("type", "document")
+                            .put("source", JSONObject()
+                                .put("type", "base64")
+                                .put("media_type", "application/pdf")
+                                .put("data", item.payload)))
+                    } else {
+                        parts.put(JSONObject()
+                            .put("type", "image")
+                            .put("source", JSONObject()
+                                .put("type", "base64")
+                                .put("media_type", item.mime)
+                                .put("data", item.payload)))
+                    }
+                }
+                parts.put(JSONObject().put("type", "text").put("text", content))
+                messages.put(JSONObject().put("role", "user").put("content", parts))
+            } else {
+                messages.put(JSONObject().put("role", roleName).put("content", content))
+            }
         }
         val body = JSONObject()
             .put("model", model)
@@ -147,15 +195,24 @@ class AiEngine(private val http: OkHttpClient) {
     private fun streamGoogle(
         base: String, key: String, model: String,
         systemPrompt: String, history: List<Pair<String, String>>,
+        attachments: List<AiAttachment>,
         onEvent: (ChatStreamEvent) -> Unit,
     ) {
         val contents = JSONArray()
-        history.takeLast(40).forEach { (role, content) ->
-            contents.put(
-                JSONObject()
-                    .put("role", if (role == "assistant") "model" else "user")
-                    .put("parts", JSONArray().put(JSONObject().put("text", content)))
-            )
+        val windowed = history.takeLast(40)
+        windowed.forEachIndexed { index, (role, content) ->
+            val roleName = if (role == "assistant") "model" else "user"
+            val isEdge = index == windowed.lastIndex && roleName == "user"
+            val files = attachments.filter { it.kind == AiAttachment.KIND_IMAGE || it.kind == AiAttachment.KIND_PDF }
+            val parts = JSONArray()
+            if (isEdge && files.isNotEmpty()) {
+                files.forEach { file ->
+                    parts.put(JSONObject().put("inline_data",
+                        JSONObject().put("mime_type", file.mime).put("data", file.payload)))
+                }
+            }
+            parts.put(JSONObject().put("text", content))
+            contents.put(JSONObject().put("role", roleName).put("parts", parts))
         }
         val body = JSONObject()
         if (systemPrompt.isNotBlank()) {

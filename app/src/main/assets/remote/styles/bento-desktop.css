@@ -709,12 +709,13 @@ body { background: var(--page); }
 .b-trade-row > .b-list-row__value { grid-column: 3; grid-row: 2; }
 .b-trade-row .b-list-row__title { font-size: 16px; }
 .b-trade-row .b-list-row__sub { letter-spacing: 0; }
-.b-workspace--ai.b-chat-workspace { grid-template-columns: minmax(168px, 220px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 120px); min-height: 480px; align-items: stretch; }
+.b-workspace--ai.b-chat-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 120px); min-height: 480px; align-items: stretch; }
 /* The desktop heading is a full-width row (the markets page pins its button into
    the chart toolbar instead — that is why it must opt out of the -59px hack). */
 .b-chat-workspace > .b-region--heading { grid-column: 1 / -1; justify-self: stretch; margin: 0; position: static; padding: 2px 2px 6px; }
 .b-chat-workspace > .b-region--heading .b-title-row { margin: 0; }
 .b-chat-workspace > .b-region--heading .b-title { display: block; }
+.b-ai-heading-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 2px 4px; }
 .b-chat-workspace > .b-region--conversation { height: 100%; min-height: 0; }
 .b-workspace--ai.b-chat-workspace .b-region--conversation > .b-tile { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .b-chat-workspace .b-chat-thread { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; overscroll-behavior: contain; }
@@ -746,9 +747,9 @@ body { background: var(--page); }
 .b-chart-indicator-panel .b-pine-editor .b-textarea { min-height: 180px !important; }
 .b-workspace--markets.is-fullscreen { grid-template-rows: auto; }
 @media (max-width: 1100px) {
-  .b-workspace--ai.b-chat-workspace { grid-template-columns: 160px minmax(0,1fr); }
+  .b-workspace--ai.b-chat-workspace { grid-template-columns: minmax(0, 1fr); }
   .b-chat-workspace > .b-region--provider { grid-column: 1; grid-row: 2; max-height: 260px; }
-  .b-chat-workspace > .b-region--conversation { grid-column: 2; grid-row: 2; }
+  .b-chat-workspace > .b-region--conversation { grid-column: 1 / -1; grid-row: 2; }
   .b-route-view--feedback > .b-feedback-attachment { grid-column: 1; grid-row: 4; }
 }
 @media (max-width: 800px) {
@@ -991,15 +992,16 @@ body { background: var(--page); }
    competing columns. Secondary provider/history controls remain in AI tools. */
 @media (min-width: 801px) {
   .b-workspace--ai.b-chat-workspace {
-    grid-template-columns: clamp(190px, 22%, 320px) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     height: calc(100dvh - 110px);
     align-items: stretch;
   }
-  .b-workspace--ai.b-chat-workspace > .b-region--skills { grid-column: 1; grid-row: 1; min-height: 0; max-height: 100%; }
+  .b-workspace--ai.b-chat-workspace > .b-region--skills { grid-column: 1; grid-row: 2; min-height: 0; max-height: 100%; }
   .b-workspace--ai.b-chat-workspace > .b-region--provider { display: none; }
+  .b-workspace--ai.b-chat-workspace > .b-region--heading { grid-row: 1; }
   .b-workspace--ai.b-chat-workspace > .b-region--conversation {
-    grid-column: 2; grid-row: 1; height: 100%; min-height: 0;
+    grid-column: 1 / -1; grid-row: 2; height: 100%; min-height: 0;
     grid-template-rows: minmax(0, 1fr); align-content: stretch;
   }
   .b-workspace--ai.b-chat-workspace .b-region--conversation > .b-tile { height: 100%; }
@@ -1032,7 +1034,7 @@ body { background: var(--page); }
 /* The AI composer is a floating island, not a full-width bar — rounded,
    elevated and centred, without stretching across the window. */
 .b-chat-workspace .b-ai-composer {
-  align-self: center; width: min(740px, calc(100% - 56px)); margin: 8px auto 6px;
+  align-self: center; width: min(920px, calc(100% - 56px)); margin: 8px auto 6px;
   border-radius: 26px; border: 1px solid var(--hairline);
   box-shadow: 0 26px 64px rgba(0,0,0,.5), 0 6px 18px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.06);
 }

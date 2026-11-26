@@ -16,7 +16,7 @@ import {
 } from '../actions.js';
 import {
   appIcon, btn, chip, circleBtn, el, hint, icon, input, label, mono, openSheet, render,
-  svgEl, textarea, tile, titleRow, flower,
+  svgEl, textarea, tile, flower,
 } from '../kit.js';
 
 const SKILL_PROMPTS = {
@@ -364,7 +364,9 @@ export default async function aiView(ctx) {
   function paint() {
     if (disposed) return;
     renderWorkspace(page, 'ai',
-      region('heading', titleRow('AI console', { right: circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'AI tools', onClick: toolsSheet }) })),
+      // No page watermark: the only chrome on this row is the AI-tools button.
+      region('heading', el('div', { class: 'b-ai-heading-actions' },
+        circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'AI tools', onClick: toolsSheet }))),
       region('provider', providerDetails),
       region('conversation', tile({ wide: true, pad: 'lg', class: 'b-ai-conversation' },
         threadRoot, composerRoot())));

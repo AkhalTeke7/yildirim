@@ -169,11 +169,26 @@ await sleep(10);
 assert(!root3.querySelector('.b-ai-skill-menu'), 'the picker closes after selection');
 assert(root3.querySelector('.b-ai-composer__skill')?.textContent.includes('Market analyst'), 'the chip shows the chosen skill');
 
-// 3) The model button navigates to the AI settings section.
+// 3) The model button opens the model popover (like the skill chip): the
+//    ready providers, one tap to switch, and a quiet “Add a model…” row that
+//    goes to the AI keys settings page.
 const modelButton = root3.querySelector('.b-ai-composer__model');
 assert(modelButton, 'the model button is rendered');
 modelButton.click();
-assert.deepEqual(navigations, ['settings/ai'], 'the model button goes to settings/ai, got: ' + navigations);
+assert.deepEqual(navigations, [], 'the model button no longer navigates away');
+const modelMenu = root3.querySelector('.b-ai-model-menu');
+assert(modelMenu, 'tapping the model button opens the configured models');
+const readyRows = modelMenu.querySelectorAll('.b-ai-menu__item:not(.b-ai-menu__item--quiet)');
+assert.equal(readyRows.length, 1, 'one row per ready provider, demo listed, got: ' + readyRows.length);
+modelMenu.querySelector('.b-ai-menu__item').click();
+await sleep(10);
+assert(!root3.querySelector('.b-ai-model-menu'), 'the popover closes after choosing a model');
+modelButton.click();
+const addModelRow = root3.querySelector('.b-ai-model-menu .b-ai-menu__item--quiet');
+assert(addModelRow, 'the Add a model… row closes the list');
+addModelRow.click();
+assert.deepEqual(navigations, ['settings/ai'], 'the Add a model… row goes to settings/ai, got: ' + navigations);
+assert(!root3.querySelector('.b-ai-model-menu'), 'the popover closes after Add a model…');
 
 // 4) Upload: a text file attached to the composer shows a removable chip, and the send carries it.
 const posts = [];
@@ -207,5 +222,5 @@ assert.equal(posts[0].message, 'summarize these notes');
 
 dispose3();
 console.log('bento-ai-motion: OK — thinking-only for greetings, tool phase only during fetch, newest card covers, deck unmounts to plain Bento chat');
-console.log('bento-ai-composer: OK — skill picker in the chip, upload chip + paste channel, model button goes to settings/ai, skills region removed');
+console.log('bento-ai-composer: OK — skill picker in the chip, upload chip + paste channel, model popover with Add a model… row, skills region removed');
 process.exit(0);

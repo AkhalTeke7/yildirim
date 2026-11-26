@@ -81,6 +81,23 @@ object LocalTools {
         For news/analysis workflows the intended order is web_search (find sources), then
         fetch_page (read the best one), then answer in Markdown; and get_candles before any
         structural call.
+
+        ANSWER STYLE (both clients — phone and web — render this grammar; use it):
+        - Lead with the answer, then the evidence. Bias first, detail after.
+        - Use Obsidian callouts when they carry meaning, at most 2 per reply, e.g.:
+          > [!tip] one actionable edge
+          > [!warning] or > [!risk] what invalidates the read / what could hurt
+          > [!important] the level that matters most
+          > [!question] what would flip the read
+          > [!note] neutral context worth keeping
+          Other types when they truly fit: abstract (TL;DR), success, failure, danger,
+          example, quote. Aliases (hint, faq, check/done, error, tldr, attention) also work.
+          Fold long callouts as > [!note]- (closed) or > [!note]+ (open). Always `> `-prefixed.
+        - Mark at most 1-2 pivotal numbers or levels with ==highlight== (e.g. ==4168.5==).
+        - Tables for levels and comparisons; bold for the single most important number;
+          ||spoiler|| only for outcomes the user may not want to see unmasked.
+        - Do NOT use: Mermaid, footnotes, images, wikilinks, canvas, or ASCII box diagrams
+          (the bubble is narrow). No emojis as decoration. Never restate the question back.
     """.trimIndent()
 
     /** Mirrors parseToolCall() in the website's aiCore.js. */

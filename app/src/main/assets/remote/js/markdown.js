@@ -9,7 +9,7 @@
 import { el } from './ui.js';
 
 const STRIP_COMMENTS = /<!--[\s\S]*?-->/g;
-const INLINE = /(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s<>()[\]{}"']+)/g;
+const INLINE = /(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|==[^=\n]{1,240}==|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s<>()[\]{}"']+)/g;
 const LINK_TOKEN = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 const BARE_URL = /^https?:\/\//i;
 const TRAILING_PUNCT = /[.,:;!?)]+$/;
@@ -42,6 +42,8 @@ function inline(text) {
       result.append(el('em', {}, inline(token.slice(1, -1))));
     } else if (token.startsWith('~~')) {
       result.append(el('s', {}, inline(token.slice(2, -2))));
+    } else if (token.startsWith('==')) {
+      result.append(el('mark', { class: 'md-mark' }, token.slice(2, -2)));
     } else if (token.startsWith('[')) {
       const matcher = token.match(LINK_TOKEN);
       const href = sanitizeHref(matcher?.[2]);
@@ -66,6 +68,16 @@ const columnAlign = (cell) => {
   if (trimmed.startsWith(':') && trimmed.endsWith(':')) return 'center';
   if (trimmed.endsWith(':')) return 'right';
   return 'start';
+};
+const CALLOUT_ALIASES = { summary: 'abstract', tldr: 'abstract', hint: 'tip', attention: 'warning',
+  caution: 'warning', check: 'success', done: 'success', help: 'question', faq: 'question',
+  fail: 'failure', missing: 'failure', error: 'danger', cite: 'quote' };
+const CALLOUT_TYPES = new Set(['note', 'abstract', 'info', 'todo', 'tip', 'important', 'success', 'question',
+  'warning', 'failure', 'danger', 'bug', 'example', 'quote', 'risk']);
+const canonCallout = (raw) => {
+  const token = String(raw || '').toLowerCase();
+  const mapped = CALLOUT_ALIASES[token] || token;
+  return CALLOUT_TYPES.has(mapped) ? mapped : 'note';
 };
 const isTask = (line) => /^\s{0,3}[-*+]\s+\[[ xX]\]\s+/.test(line);
 const taskMatch = (line) => line.match(/^\s{0,3}[-*+]\s+\[([ xX])\]\s+(.*)$/);
@@ -128,6 +140,25 @@ export function markdown(text) {
     if (/^\s*>/.test(line)) {
       const quote = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) quote.push(lines[i++].replace(/^\s*>\s?/, ''));
+      const callout = quote[0]?.match(/^\[!([A-Za-z-]+)\]([+-]?)\s*(.*)$/);
+      if (callout) {
+        const canon = canonCallout(callout[1]);
+        const foldable = callout[2] === '-' || callout[2] === '+';
+        const folded = callout[2] === '-';
+        const title = callout[3].trim();
+        const body = quote.slice(1).join('\n').trim();
+        const label = el('span', { class: 'callout__label', text: canon.toUpperCase() });
+        const head = el('div', { class: 'callout__head' }, label, ...(title ? [el('span', { class: 'callout__title', text: title })] : []));
+        const content = body ? el('div', { class: 'callout__body' }, markdown(body)) : null;
+        if (foldable) {
+          root.append(el('details', { class: `callout callout--${canon}`, 'data-callout': canon, ...(folded ? {} : { open: '' }) },
+            el('summary', { class: 'callout__summary' }, head, el('span', { class: 'callout__fold', 'aria-hidden': 'true', text: '▸' })),
+            content));
+        } else {
+          root.append(el('aside', { class: `callout callout--${canon}`, 'data-callout': canon, role: 'note' }, head, content));
+        }
+        continue;
+      }
       const note = quote[0]?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i);
       if (note) quote[0] = quote[0].replace(note[0], `**${note[1].toUpperCase()}**`);
       root.append(el('blockquote', {}, markdown(quote.join('\n')))); continue;

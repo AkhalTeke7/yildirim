@@ -1611,7 +1611,7 @@ private fun BentoAiMessageBubble(message: AiMessageEntity) {
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 20.sp, color = b.violetSoftInk,
-                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.ContentBased))
+                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
                 }
             }
         } else {

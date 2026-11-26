@@ -150,7 +150,7 @@ private fun MarkdownContentBody(markdown: String) {
                     Text(inlineMarkdown(title), fontFamily = persianAware(title, Dossier.fonts.spaceGrotesk),
                         fontWeight = FontWeight.SemiBold, fontSize = when (level) { 1 -> 19.sp; 2 -> 17.sp; else -> 15.sp },
                         lineHeight = 22.sp, color = mdInk,
-                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.ContentBased))
+                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
                     index++
                 }
                 Regex("^\\s{0,3}([-*_])(?:\\s*\\1){2,}\\s*$").containsMatchIn(line) -> {
@@ -342,7 +342,7 @@ private fun InteractiveParagraph(
             fontSize = fontSize,
             lineHeight = lineHeight,
             color = mdInk,
-            textDirection = androidx.compose.ui.text.style.TextDirection.ContentBased,
+            textDirection = androidx.compose.ui.text.style.TextDirection.Content,
         ),
         onClick = { offset ->
             built.getStringAnnotations(TAG_URL, offset, offset).firstOrNull()?.let { annotation ->
@@ -398,7 +398,7 @@ private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpe
                             fontSize = 11.5.sp, lineHeight = 16.sp,
                             color = if (rowIndex == 0) mdInk else mdSoft,
                             textAlign = align.compose,
-                            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.ContentBased),
+                            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                         )
                     }
                 }
@@ -465,7 +465,7 @@ private fun MarkdownCallout(lines: List<String>) {
                 fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
             Text(inlineMarkdown(content, interactive = false), fontFamily = persianAware(content, Dossier.fonts.inter), fontSize = 12.5.sp,
                 lineHeight = 18.sp, color = mdInk,
-                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.ContentBased))
+                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
         }
     }
 }

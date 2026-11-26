@@ -56,11 +56,12 @@ private const val TAG_SPOILER = "md-spoiler"
  * masked until tapped, and every link must be absolute http(s) — or, when
  * [LocalHttpsOnlyLinks] is set by an admin-authored article, https only.
  */
-@Composable
 private val PERSIAN_SCRIPT = Regex("[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+@Composable
 private fun persianAware(text: String, fallback: androidx.compose.ui.text.font.FontFamily): androidx.compose.ui.text.font.FontFamily =
     if (PERSIAN_SCRIPT.containsMatchIn(text)) Dossier.fonts.vazirmatn else fallback
 
+@Composable
 internal fun MarkdownContent(markdown: String, httpsOnly: Boolean = false) {
     CompositionLocalProvider(LocalHttpsOnlyLinks provides httpsOnly) { MarkdownContentBody(markdown) }
 }

@@ -1717,9 +1717,9 @@ fun BentoAiScreen(
             null // consume the staged portion
         }
         val mimeTypes = arrayOf("image/*", "text/*", "application/octet-stream", "application/json", "application/xml")
-        androidx.core.view.ContentViewCompat.setOnReceiveContentListener(focusView, mimeTypes, listener)
+        androidx.core.view.ViewCompat.setOnReceiveContentListener(focusView, mimeTypes, listener)
         onDispose {
-            androidx.core.view.ContentViewCompat.setOnReceiveContentListener(focusView, mimeTypes, null)
+            androidx.core.view.ViewCompat.setOnReceiveContentListener(focusView, mimeTypes, null)
         }
     }
 

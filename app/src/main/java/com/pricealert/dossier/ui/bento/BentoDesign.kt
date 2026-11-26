@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +49,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -1459,6 +1462,7 @@ fun BentoChatComposer(
 }
 
 /** Thumbnail for an image attachment; a paperclip glyph for text files. */
+@Composable
 @Composable
 private fun BentoAttachmentThumb(attachment: com.pricealert.dossier.data.ai.AiAttachment) {
     if (attachment.kind != com.pricealert.dossier.data.ai.AiAttachment.KIND_IMAGE) {

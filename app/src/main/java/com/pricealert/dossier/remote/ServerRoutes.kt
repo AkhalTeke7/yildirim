@@ -810,8 +810,8 @@ internal object Limits {
     const val PROMPT = 8_000
     const val ITEMS = 400
 
-    /** One base64 journal image (a 1280 px JPEG is ~300 KB once encoded). */
-    const val IMAGE = 4_000_000
+    /** One base64 journal image, or an AI-attached PDF (3 MB of bytes ≈ 4.2 M of base64). */
+    const val IMAGE = 6_000_000
 
     /** A whole journal backup, images included. */
     const val BACKUP = 24_000_000

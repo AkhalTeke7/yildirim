@@ -222,12 +222,15 @@ async function providers(ctx, focusedProviderId = null) {
 
   function body() {
     const allRows = payload.providers || [];
-    const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
+    // Only what is ready to use: the keyless demo and every provider with a saved key.
+    const ready = (entry) => entry.keyless || entry.saved || entry.hasKey;
+    const activeRows = allRows.filter(ready);
+    const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : activeRows;
     return [
       crumb('Settings / AI', () => ctx.go('settings')),
-      titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'AI provider keys'),
+      titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'Active AI providers'),
       focusedProviderId ? btn('All AI providers', { sm: true, variant: 'ghost', icon: 'chevronLeft', onClick: () => ctx.go('settings/ai') })
-        : hint(`${allRows.filter((entry) => entry.hasKey).length} of ${allRows.length} providers with keys. Keys never leave the phone; the API only returns a masked value.`),
+        : hint(`Only the AIs that are ready to use are listed — ${activeRows.length} of ${allRows.length} providers. Save a new key from the phone (Classic → Settings → AI) to add another one here.`),
       ...rows.map((provider, index) => tile({
         tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, art: 'bc', pad: 'lg',
       },

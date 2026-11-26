@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +49,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -1228,7 +1231,18 @@ fun BentoInput(
     }
 }
 
-/** Chat composer shared by Bento AI screens: context, reply field and actions in one dock. */
+/** One selectable skill inside the composer's compact picker. */
+data class BentoSkillOption(val id: String, val name: String, val tagline: String = "")
+
+private val BENTO_PERSIAN = Regex("[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+/**
+ * Chat composer shared by Bento AI screens: context, reply field and actions in one dock.
+ *
+ * The "+" button is the upload affordance (image or text-like file); the skill
+ * chip opens a short inline picker; the model button hugs its label so its
+ * touch target never stretches across the row.
+ */
 @Composable
 fun BentoChatComposer(
     value: String,
@@ -1243,27 +1257,38 @@ fun BentoChatComposer(
     sending: Boolean,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    attachments: List<com.pricealert.dossier.data.ai.AiAttachment> = emptyList(),
+    onRemoveAttachment: (Int) -> Unit = {},
+    skillOptions: List<BentoSkillOption> = emptyList(),
+    activeSkillId: String? = null,
+    onSelectSkill: (String) -> Unit = {},
 ) {
     val b = Dossier.bento
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(22.dp)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val canSend = enabled && !sending && value.isNotBlank()
+    val canSend = enabled && !sending && (value.isNotBlank() || attachments.isNotEmpty())
+    var skillMenuOpen by remember { mutableStateOf(false) }
+    val persianInput = BENTO_PERSIAN.containsMatchIn(value) || BENTO_PERSIAN.containsMatchIn(placeholder)
+    val fieldFamily = if (persianInput) Dossier.fonts.vazirmatn else Dossier.fonts.inter
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(b.surface)
             .border(1.dp, if (focused) b.accent else b.hairline, shape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Meta row: skill chip (short picker) · provider tagline. Persian copy uses Vazirmatn.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(.44f), verticalAlignment = Alignment.CenterVertically) {
+            Box {
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(b.rose.copy(alpha = .12f).compositeOver(b.surface))
+                        .clickable(role = Role.Button) { skillMenuOpen = true }
+                        .semantics { contentDescription = "Skill: $skillName. Choose skill." }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -1278,6 +1303,29 @@ fun BentoChatComposer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    BentoGlyph("chevronDown", size = 11.dp, tint = b.rose, decorated = false)
+                }
+                DropdownMenu(
+                    expanded = skillMenuOpen,
+                    onDismissRequest = { skillMenuOpen = false },
+                    modifier = Modifier.background(b.surface2),
+                ) {
+                    skillOptions.forEach { option ->
+                        val active = option.id == activeSkillId
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(option.name, color = b.ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (option.tagline.isNotBlank()) {
+                                        Text(option.tagline, color = b.inkDim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            },
+                            onClick = { skillMenuOpen = false; onSelectSkill(option.id) },
+                            leadingIcon = { BentoGlyph("sparkles", size = 16.dp, tint = b.rose, decorated = false) },
+                            trailingIcon = if (active) ({ Text("✓", color = b.accent, fontSize = 13.sp) }) else null,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -1285,36 +1333,36 @@ fun BentoChatComposer(
             Spacer(Modifier.width(8.dp))
             Text(
                 skillTagline.ifBlank { "AI brief" },
-                Modifier.weight(.56f),
-                fontFamily = Dossier.fonts.inter,
+                Modifier.weight(1f),
+                fontFamily = Dossier.fonts.vazirmatn,
                 fontSize = 12.sp,
                 color = b.inkDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 120.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 118.dp)) {
             if (value.isEmpty()) {
                 Text(
                     placeholder,
-                    fontFamily = Dossier.fonts.inter,
+                    fontFamily = if (BENTO_PERSIAN.containsMatchIn(placeholder)) Dossier.fonts.vazirmatn else Dossier.fonts.inter,
                     fontWeight = FontWeight.Normal,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
                     color = b.inkDim,
                 )
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 120.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 118.dp),
                 enabled = enabled && !sending,
                 interactionSource = interaction,
                 textStyle = TextStyle(
-                    fontFamily = Dossier.fonts.inter,
+                    fontFamily = fieldFamily,
                     fontWeight = FontWeight.Normal,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
                     color = b.ink,
                 ),
                 cursorBrush = SolidColor(b.accent),
@@ -1322,7 +1370,47 @@ fun BentoChatComposer(
                 keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
             )
         }
+        // Staged attachments — tap the x to remove one before sending.
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                attachments.forEachIndexed { index, attachment ->
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(b.surface2)
+                            .border(1.dp, b.hairline, RoundedCornerShape(12.dp))
+                            .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BentoAttachmentThumb(attachment)
+                        Text(
+                            attachment.name,
+                            fontFamily = Dossier.fonts.inter,
+                            fontSize = 11.sp,
+                            color = b.inkSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 140.dp),
+                        )
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .clickable(role = Role.Button) { onRemoveAttachment(index) }
+                                .semantics { contentDescription = "Remove ${attachment.name}" },
+                            contentAlignment = Alignment.Center,
+                        ) { BentoGlyph("close", size = 12.dp, tint = b.inkDim, decorated = false) }
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Upload: image or text-like file, picked from the phone or pasted into the field.
             Box(
                 Modifier
                     .size(44.dp)
@@ -1330,26 +1418,25 @@ fun BentoChatComposer(
                     .background(b.surface)
                     .border(1.dp, b.hairline, RoundedCornerShape(13.dp))
                     .clickable(role = Role.Button, onClick = onAdd)
-                    .semantics { contentDescription = "More AI actions" },
+                    .semantics { contentDescription = "Attach image or file" },
                 contentAlignment = Alignment.Center,
             ) {
-                BentoGlyph("plus", size = 20.dp, tint = b.inkSoft, decorated = false)
+                BentoGlyph("paperclip", size = 19.dp, tint = b.inkSoft, decorated = false)
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(8.dp))
+            // Hover/touch target hugs the label — never stretches across the row.
             Row(
                 Modifier
-                    .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onChooseModel)
                     .semantics { contentDescription = "AI model: $modelLabel. Change model." }
-                    .padding(horizontal = 7.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Text(
                     modelLabel,
-                    Modifier.weight(1f),
-                    fontFamily = Dossier.fonts.inter,
+                    fontFamily = Dossier.fonts.vazirmatn,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     color = b.inkSoft,
@@ -1358,7 +1445,7 @@ fun BentoChatComposer(
                 )
                 BentoGlyph("chevronDown", size = 15.dp, tint = b.inkDim, decorated = false)
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.weight(1f))
             Box(
                 Modifier
                     .size(48.dp)
@@ -1371,6 +1458,36 @@ fun BentoChatComposer(
                 BentoGlyph("arrowUp", size = 20.dp, tint = if (canSend) b.page else b.inkDim, decorated = false)
             }
         }
+    }
+}
+
+/** Thumbnail for an image attachment; a paperclip glyph for text files. */
+@Composable
+private fun BentoAttachmentThumb(attachment: com.pricealert.dossier.data.ai.AiAttachment) {
+    if (attachment.kind != com.pricealert.dossier.data.ai.AiAttachment.KIND_IMAGE) {
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            BentoGlyph("paperclip", size = 18.dp, tint = Dossier.bento.inkDim, decorated = false)
+        }
+        return
+    }
+    val thumb by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, attachment.payload) {
+        value = runCatching {
+            val bytes = android.util.Base64.decode(attachment.payload, android.util.Base64.NO_WRAP)
+            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            bitmap?.asImageBitmap()
+        }.getOrNull()
+    }
+    val image = thumb
+    if (image == null) {
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            BentoGlyph("image", size = 18.dp, tint = Dossier.bento.inkDim, decorated = false)
+        }
+    } else {
+        androidx.compose.foundation.Image(
+            bitmap = image,
+            contentDescription = attachment.name,
+            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
+        )
     }
 }
 

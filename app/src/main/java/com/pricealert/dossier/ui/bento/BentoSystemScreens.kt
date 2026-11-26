@@ -342,9 +342,10 @@ fun BentoSettingsScreen(
                 if (focusedCustomProvider) {
                     BentoPillButton("All AI providers", { onNavigate("settings/ai") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "chevronLeft")
                 } else {
-                    BentoHint("${PROVIDER_CATALOG.count { settings.providers[it.id]?.apiKey?.isNotBlank() == true }} of ${PROVIDER_CATALOG.size} providers have a key.")
+                    BentoHint("Active AIs only — " + PROVIDER_CATALOG.count { it.keyless || settings.providers[it.id]?.apiKey?.isNotBlank() == true } + " of " + PROVIDER_CATALOG.size + " providers are ready to use. Save a new key from Classic, Settings, AI to add another one.")
                 }
-                val providerCatalog = if (focusedCustomProvider) PROVIDER_CATALOG.filter { it.id == "custom" } else PROVIDER_CATALOG
+                val providerCatalog = if (focusedCustomProvider) PROVIDER_CATALOG.filter { it.id == "custom" }
+                    else PROVIDER_CATALOG.filter { it.keyless || settings.providers[it.id]?.apiKey?.isNotBlank() == true }
                 providerCatalog.forEach { catalog ->
                     val savedConfig = settings.providers[catalog.id]
                     val saved = savedConfig?.apiKey?.isNotBlank() == true
@@ -393,8 +394,10 @@ fun BentoSettingsScreen(
                                     baseUrlValue,
                                 )
                             }, Modifier.weight(1f), BentoButtonVariant.GHOST, "send")
-                            BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "check")
-                            BentoPillButton("Remove", { settingsViewModel.removeProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
+                            BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(if (savedConfig != null) 1f else 1f), BentoButtonVariant.QUIET, "check")
+                            if (savedConfig != null) {
+                                BentoPillButton("Remove", { settingsViewModel.removeProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
+                            }
                         }
                     }
                 }

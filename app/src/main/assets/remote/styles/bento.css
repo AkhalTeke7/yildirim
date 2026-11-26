@@ -1474,7 +1474,7 @@ p { margin: 0; }
    gradient tile — as the plain Bento chat surface once the turn completes.
    The user stays on the board's violet bubble. */
 .b-ai-message { background: linear-gradient(165deg, var(--teal), color-mix(in srgb, var(--teal) 62%, #000)); border: 0; color: var(--on-teal); padding: 18px; border-radius: 20px 20px 20px 5px; gap: 8px; }
-.b-ai-message--user { margin-inline-start: 12%; background: var(--violet-soft); color: var(--violet-soft-ink); border-radius: 20px 20px 5px 20px; }
+.b-ai-message--user { margin-inline-start: auto; width: fit-content; max-width: min(78%, 520px); background: var(--violet-soft); color: var(--violet-soft-ink); border-radius: 20px 20px 5px 20px; }
 .b-ai-message-meta, .b-ai-message-meta .b-mono { color: color-mix(in srgb, var(--on-teal) 62%, transparent); }
 .b-ai-message--user .b-ai-message-meta, .b-ai-message--user .b-ai-message-meta .b-mono { color: color-mix(in srgb, var(--violet-soft-ink) 62%, transparent); }
 .b-ai-message .markdown :is(h1,h2,h3,h4,p,li,strong,em) { color: inherit; }
@@ -1495,9 +1495,9 @@ p { margin: 0; }
 .b-ai-message .markdown table { display: block; overflow-x: auto; border-collapse: collapse; max-width: 100%; }
 .b-ai-message .markdown :is(td,th) { border: 1px solid var(--hairline); padding: 8px 12px; text-align: start; }
 .b-ai-message .markdown blockquote { border-inline-start: 3px solid var(--accent); margin: 12px 0; padding-inline-start: 14px; color: var(--ink-dim); }
-.b-ai-composer { display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--hairline);
-  border-radius: 24px; padding: 14px 16px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.035); }
-.b-ai-composer .b-textarea { min-height: 52px !important; }
+.b-ai-composer { position: relative; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--hairline);
+  border-radius: 22px; padding: 12px 14px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.035); }
+.b-ai-composer .b-textarea { min-height: 44px !important; }
 .b-confirmation-fields { display: grid; gap: 12px; }
 .b-confirmation-fields .stack { display: grid; gap: 10px; }
 .b-confirmation-fields :is(.cond-pill,.seg__item,.cond-yn) { border: 1px solid var(--hairline); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 9px 12px; cursor: pointer; }
@@ -1565,18 +1565,15 @@ p { margin: 0; }
 .b-ai-message .spoiler:not(.spoiler--open) .spoiler__text { filter: blur(5px); }
 .b-result-card:not(:has(.b-tile__spark)) { min-height: 0 !important; }
 @media (max-width: 720px) {
-  /* Keep phone chat a compact console, not six full-height skill cards above an article. */
-  .b-chat-workspace .b-region--skills > .b-tile { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 10px; }
-  .b-chat-workspace .b-region--skills > .b-tile > .b-label { display: none; }
-  .b-chat-workspace .b-ai-skill { flex: 0 0 auto; width: auto; display: flex; gap: 8px; align-items: center; padding: 6px; }
+  /* Phone chat: the thread takes the whole remaining height — no max-height cap. */
   .b-chat-workspace .b-region--provider > .b-tile { padding: 16px; }
   .b-chat-workspace .b-region--provider .b-tile__value { font-size: 20px; }
   .b-chat-workspace .b-region--provider .b-tile__art { display: none; }
-  .b-chat-workspace .b-chat-thread { max-height: 52dvh; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+  .b-chat-workspace .b-chat-thread { overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   .b-chat-workspace .b-region--conversation > .b-tile { padding: 12px; display: grid; gap: 12px; }
   .b-chat-workspace .b-ai-composer { padding: 12px; }
   .b-chat-workspace .b-ai-message { padding: 12px; }
-  .b-chat-workspace .b-ai-message--user { margin-inline-start: 6%; }
+  .b-ai-message--user { max-width: 88%; }
 }
 
 /* Only the chart is Classic; the Bento shell and every other route stay Bento. */
@@ -2652,21 +2649,6 @@ body { font-size: 16px; }
 .b-journal-search-tile .b-field--search .b-field__badge { width: 34px; height: 34px; }
 .b-journal-search-tile .b-field--search { min-height: 66px; gap: 12px; }
 
-/* Core skills retain their own motif and a generous, accessible select target. */
-.b-ai-skill { position: relative; overflow: hidden; padding: 0; }
-.b-ai-skill__pattern { position: absolute; z-index: 0; width: 90px; height: 90px; right: -4px; top: -8px; opacity: .16; pointer-events: none; }
-.b-ai-skill__select { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px;
-  width: 100%; min-height: 82px; padding: 13px; border: 0; background: transparent; color: inherit; text-align: start; cursor: pointer; }
-.b-ai-skill__select:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: inherit; }
-.b-ai-skill__select .b-ai-skill-flower { position: static; display: block; flex: none; line-height: 0; }
-.b-ai-skill__text { display: grid; gap: 5px; min-width: 0; }
-.b-ai-skill__text strong { font: 700 14px/1.2 'Space Grotesk', sans-serif; overflow-wrap: anywhere; }
-.b-ai-skill__text .b-mono { color: inherit; opacity: .7; font-size: 9px; }
-.b-ai-skill__delete { position: relative; z-index: 1; margin: 0 10px 10px; }
-@media (max-width: 720px) {
-  .b-chat-workspace .b-ai-skill { min-width: 180px; min-height: 82px; padding: 0; }
-}
-
 /* News filters use the same compact controls as the phone; the native select
    remains the hit target, with the visual chevron centered inside its frame. */
 .b-workspace--news .b-region--filters .b-news-filters { padding: 16px; }
@@ -2737,16 +2719,19 @@ body { font-size: 16px; }
 }
 .b-ai-composer__field .b-field__text { width: 100%; }
 .b-chat-workspace .b-ai-composer .b-ai-composer__field .b-textarea {
-  min-height: 52px !important; max-height: 124px; padding: 4px 0; resize: vertical;
-  font: 500 16px/1.45 Inter, system-ui, sans-serif; letter-spacing: normal;
+  min-height: 44px !important; max-height: 118px; padding: 4px 0; resize: vertical;
+  font: 400 15px/1.5 'Vazirmatn', Inter, system-ui, sans-serif; letter-spacing: normal;
 }
 .b-ai-composer__meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .b-ai-composer__skill {
-  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; max-width: 45%;
-  padding: 7px 10px; border-radius: 10px;
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; max-width: 52%;
+  padding: 7px 10px; border: 0; border-radius: 10px; cursor: pointer;
   background: color-mix(in srgb, var(--rose) 12%, var(--surface)); color: var(--rose);
-  font: 600 12px/1.1 Inter, system-ui, sans-serif;
+  font: 600 12px/1.1 'Vazirmatn', Inter, system-ui, sans-serif; text-align: start;
+  transition: background .18s ease, color .18s ease;
 }
+.b-ai-composer__skill:hover { background: color-mix(in srgb, var(--rose) 20%, var(--surface)); }
+.b-ai-composer__skill:focus-visible { outline: 2px solid color-mix(in srgb, var(--rose) 65%, transparent); outline-offset: 2px; }
 .b-ai-composer__skill > svg { flex: none; }
 .b-ai-composer__skill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b-ai-composer__dot { flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-dim); }
@@ -2758,10 +2743,11 @@ body { font-size: 16px; }
 }
 .b-ai-composer__add:hover { border-color: var(--hairline-strong); background: var(--surface-2); }
 .b-ai-composer__model {
-  display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0;
-  padding: 10px 6px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-soft);
-  font: 500 13px/1.2 Inter, system-ui, sans-serif; text-align: start; cursor: pointer;
+  display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0;
+  width: fit-content; max-width: 100%; padding: 9px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-soft);
+  font: 500 13px/1.2 'Vazirmatn', Inter, system-ui, sans-serif; text-align: start; cursor: pointer;
 }
+.b-ai-composer__model:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 2px; }
 .b-ai-composer__model > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b-ai-composer__model > svg { flex: none; color: var(--ink-dim); }
 .b-ai-composer__model:hover { background: var(--surface-2); }
@@ -2892,49 +2878,6 @@ body { font-size: 16px; }
 @media (max-width: 440px) { .b-sheet.b-send-sheet { padding: 16px; } .b-send-card { padding: 14px; border-radius: 18px; } .b-send-topbar__meta { display: none; } .b-send-topbar .b-btn { margin-left: auto; } .b-send-actions { bottom: -16px; } }
 @media (max-width: 340px) { .b-send-grid { grid-template-columns: minmax(0,1fr); } .b-send-card--wide { grid-column: auto; } }
 
-/* AI console refresh: the reference's individually coloured skill cards and
-   dashed final action, with motion reserved for actual chat state changes. */
-.b-ai-skills-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
-.b-ai-skills-heading .b-mono { color: var(--ink-dim); white-space: nowrap; }
-.b-ai-skill-list { display: grid; gap: 10px; min-width: 0; }
-.b-ai-skill {
-  min-height: 84px;
-  border: 1px solid rgba(255,255,255,.10);
-  border-radius: 18px;
-  transition: filter .18s ease, transform .18s ease, box-shadow .18s ease;
-}
-.b-ai-skill:hover { filter: brightness(1.04); transform: translateY(-2px); }
-.b-ai-skill.is-active { border-color: var(--accent); }
-.b-ai-skill__select { min-height: 82px; gap: 13px; padding: 13px 16px; }
-.b-ai-skill__select .b-ai-skill-flower { width: 40px; height: 40px; }
-.b-ai-skill__text { gap: 3px; }
-.b-ai-skill__text strong { font: 700 15px/1.2 Inter, system-ui, sans-serif; letter-spacing: -.015em; }
-.b-ai-skill__text .b-mono { font-size: 9px; letter-spacing: .16em; }
-.b-ai-skill__pattern { width: 82px; height: 62px; top: 50%; right: 14px; transform: translateY(-50%); opacity: .34; }
-.b-ai-skill__delete {
-  position: absolute; z-index: 2; top: 8px; right: 8px;
-  width: 30px; height: 30px; min-height: 30px;
-  border: 1px solid currentColor; background: rgba(0,0,0,.10); color: inherit;
-  opacity: .78;
-}
-.b-ai-skill-add {
-  display: flex; flex: 0 0 auto; align-items: center; gap: 13px;
-  width: 100%; min-width: 0; min-height: 84px; padding: 14px 16px;
-  border: 1.5px dashed var(--hairline-strong); border-radius: 18px;
-  background: color-mix(in srgb, var(--surface) 25%, transparent); color: var(--ink-dim);
-  text-align: start; transition: border-color .18s ease, background .18s ease, color .18s ease;
-}
-.b-ai-skill-add:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--ink); }
-.b-ai-skill-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.b-ai-skill-add__icon {
-  display: grid; flex: 0 0 40px; place-items: center; width: 40px; height: 40px;
-  border: 1px dashed var(--hairline-strong); border-radius: 12px; font-size: 22px; font-weight: 400; line-height: 1;
-}
-.b-ai-skill-add:hover .b-ai-skill-add__icon { border-color: var(--accent); color: var(--accent); }
-.b-ai-skill-add__copy { display: grid; gap: 3px; }
-.b-ai-skill-add__copy strong { font: 600 14px/1.2 Inter, system-ui, sans-serif; color: var(--ink); }
-.b-ai-skill-add__copy small { color: var(--ink-dim); font-size: 11px; }
-
 /* New messages enter once; streaming deltas update their own body in place. */
 .b-ai-message.is-latest { animation: b-ai-message-in .36s cubic-bezier(.2,.8,.2,1) both; }
 .b-ai-message--user.is-latest { animation-name: b-ai-user-message-in; }
@@ -2959,21 +2902,6 @@ body { font-size: 16px; }
   }
   .b-chat-workspace > .b-region--heading { flex: 0 0 auto; }
   .b-chat-workspace > .b-region--provider { display: none !important; }
-  .b-chat-workspace > .b-region--skills { display: grid; flex: 0 0 auto; gap: 7px; min-width: 0; overflow: visible; }
-  .b-ai-skills-heading { padding-inline: 2px; }
-  .b-ai-skill-list {
-    display: flex; flex-wrap: nowrap; gap: 9px; width: 100%; min-width: 0;
-    overflow-x: auto; overflow-y: hidden; padding: 2px 3px 7px;
-    overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .b-ai-skill-list::-webkit-scrollbar { display: none; }
-  .b-ai-skill-list > .b-ai-skill, .b-ai-skill-list > .b-ai-skill-add {
-    flex: 0 0 174px; width: 174px; scroll-snap-align: start;
-  }
-  .b-ai-skill-list > .b-ai-skill { min-height: 84px; }
-  .b-ai-skill__select { min-height: 82px; padding-inline: 13px; }
-  .b-ai-skill__delete { top: 6px; right: 6px; width: 26px; height: 26px; min-height: 26px; }
   .b-chat-workspace > .b-region--conversation { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; }
   .b-chat-workspace .b-region--conversation > .b-ai-conversation {
     display: flex; flex: 1 1 0; flex-direction: column; gap: 10px;
@@ -2986,7 +2914,7 @@ body { font-size: 16px; }
   }
   .b-chat-workspace .b-ai-composer { flex: 0 0 auto; padding: 11px; }
   .b-chat-workspace .b-ai-message { padding: 12px; }
-  .b-chat-workspace .b-ai-message--user { margin-inline-start: 6%; }
+  .b-ai-message--user { max-width: 88%; }
   .b-chat-workspace .b-ai-welcome { min-height: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3065,3 +2993,37 @@ body { font-size: 16px; }
 
 /* 04 · Responding */
 .b-ai-deck__answer { flex: 1; min-height: 0; overflow-y: auto; font: 600 13px/1.45 Inter, system-ui, sans-serif; letter-spacing: -.01em; color: var(--on-teal); overflow-wrap: anywhere; }
+
+.b-ai-message .b-dossier-prose, .b-ai-message .markdown { direction: plaintext; }
+.b-ai-message--user .b-dossier-prose { direction: plaintext; text-align: start; }
+
+/* --- AI console rework: short popovers, attachments, Persian face --- */
+.b-ai-menu { position: absolute; inset-inline-start: 0; bottom: calc(100% + 8px); z-index: 40;
+  display: grid; gap: 2px; width: min(340px, 100%); max-height: 284px; overflow-y: auto;
+  padding: 6px; border: 1px solid var(--hairline-strong); border-radius: 16px;
+  background: var(--surface-2); box-shadow: 0 18px 44px rgba(0, 0, 0, .42); }
+.b-ai-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--ink); text-align: start; cursor: pointer;
+  font-family: 'Vazirmatn', Inter, system-ui, sans-serif; }
+.b-ai-menu__item:hover, .b-ai-menu__item:focus-visible { background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
+.b-ai-menu__item.is-active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.b-ai-menu__text { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.b-ai-menu__text strong { font: 600 13px/1.25 'Vazirmatn', Inter, system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-ai-menu__text small { font: 400 11px/1.2 'Vazirmatn', Inter, system-ui, sans-serif; color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-ai-menu__check { flex: none; font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .14em; color: var(--accent); }
+.b-ai-menu__item--quiet { color: var(--ink-soft); border-top: 1px solid var(--hairline); border-radius: 0 0 12px 12px; margin-top: 2px; padding-top: 10px; }
+.b-ai-menu__empty { padding: 12px 10px; color: var(--ink-dim); font-size: 12px; }
+.b-ai-attach-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; }
+.b-ai-attach { display: inline-flex; flex: none; align-items: center; gap: 8px; max-width: 220px;
+  padding: 6px 8px 6px 6px; border: 1px solid var(--hairline); border-radius: 12px;
+  background: var(--surface-2); color: var(--ink-soft); }
+.b-ai-attach__thumb { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; display: block; }
+.b-ai-attach__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'Vazirmatn', Inter, sans-serif; }
+.b-ai-attach__remove { display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; color: var(--ink-dim); cursor: pointer; }
+.b-ai-attach__remove:hover { background: color-mix(in srgb, var(--rose) 18%, transparent); color: var(--rose); }
+.b-ai-message, .b-ai-message .markdown, .b-dossier-prose, .b-ai-composer__meta,
+.b-ai-composer__tagline, .b-ai-welcome, .b-ai-conversation .b-hint, .b-ai-menu { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif; }
+.b-ai-message .markdown :is(h1, h2, h3, h4, strong, em) { font-family: 'Space Grotesk', 'Vazirmatn', sans-serif; }
+.b-ai-message .markdown :is(code, pre, .b-mono) { font-family: 'JetBrains Mono', monospace; }
+.b-ai-deck__answer-text { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif !important; }

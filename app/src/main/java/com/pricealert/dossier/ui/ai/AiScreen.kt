@@ -234,17 +234,20 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
      * conversation implementation and one `ai_messages` table: a chat started in
      * a browser is visible in this thread, and the other way round.
      */
-    fun send(prompt: String) = viewModelScope.launch {
+    fun send(prompt: String) = sendWith(prompt, emptyList())
+
+    /** Compose Bento stages attachments for the same turn pipeline as the classic screen. */
+    fun sendWith(prompt: String, attachments: List<com.pricealert.dossier.data.ai.AiAttachment>) = viewModelScope.launch {
         val text = prompt.trim()
         val skillId = _skillId.value
-        if (text.isBlank() || skillId.isBlank() || _stream.value.sending) return@launch
+        if ((text.isBlank() && attachments.isEmpty()) || skillId.isBlank() || _stream.value.sending) return@launch
         val skill = skills.value.firstOrNull { it.id == skillId } ?: return@launch
 
         turnCounter += 1
         val turnId = turnCounter
         _stream.value = StreamUi(sending = true, turnId = turnId)
         val builder = StringBuilder()
-        val result = container.aiChat.run(skill, text) { event ->
+        val result = container.aiChat.run(skill, text, attachments) { event ->
             when (event) {
                 // The next model round starts: clear the streamed text but keep the
                 // turn's tool history so the UI can distinguish "still thinking the

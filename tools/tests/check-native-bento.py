@@ -130,13 +130,13 @@ assert "vm.applyPort(" in bento_workspaces
 ai_screen = bento_tools.split("fun BentoAiScreen(", 1)[1].split("internal fun bentoAiModelLabel", 1)[0]
 for token in (
     "BentoChatComposer(", "skillName = activeSkill?.name", "skillTagline = activeSkill?.tagline",
-    'onAdd = { workspaceSheet = true }', 'onChooseModel = { onNavigate("settings/ai") }',
-    "viewModel.send(prompt)", "sending = stream.sending", "enabled = activeSkill != null",
+    'onAdd = { pickFiles.launch(arrayOf("*/*")) }', 'onChooseModel = { onNavigate("settings/ai") }',
+    "viewModel.sendWith(prompt, staged)", "sending = stream.sending", "enabled = activeSkill != null", "onSendStaged",
 ):
     assert token in ai_screen, f"native AI composer lost its live context/action: {token}"
 ai_composer = bento_document.split("fun BentoChatComposer(", 1)[1].split("\n/**", 1)[0]
 for token in (
-    "BasicTextField(", "ImeAction.Send", "More AI actions", "AI model: $modelLabel",
+    "BasicTextField(", "ImeAction.Send", "Attach image or file", "AI model: $modelLabel", "BentoAttachmentThumb",
     "Send message", "value.isNotBlank()", "onClick = onChooseModel", "onClick = onAdd", "onSend()",
 ):
     assert token in ai_composer, f"native AI composer lost its interaction: {token}"

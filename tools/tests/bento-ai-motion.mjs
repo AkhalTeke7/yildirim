@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://phone.test', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'navigator', 'localStorage', 'location', 'Node']) {
+for (const key of ['window', 'document', 'navigator', 'localStorage', 'location', 'Node', 'HTMLElement', 'FileReader', 'Uint8Array', 'CustomEvent']) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
@@ -141,5 +141,71 @@ assert(!root2.querySelector('.b-ai-deck'), 'deck unmounts after the tool turn co
 assert(root2.textContent.includes('Gold candles confirm.'), 'final plain Bento answer remains');
 
 dispose2();
+
+// === Composer rework: skill picker, upload, model navigation ===========
+const navigations = [];
+ctx.go = (route) => { navigations.push(route); };
+thread.length = 0;
+const third = await ai(ctx);
+root.append(third.node);
+const root3 = root;
+const dispose3 = third.dispose;
+
+// 1) The old skills region and add-skill card are gone entirely.
+assert(!root3.querySelector('.b-ai-skill-list'), 'the big skills list is removed');
+assert(!root3.querySelector('.b-ai-skill-add'), 'the add-a-skill card is removed');
+assert(!root3.querySelector('.b-ai-skills-heading'), 'the skills heading row is removed');
+
+// 2) The skill chip opens a short picker; choosing an entry selects the skill.
+const chip = root3.querySelector('.b-ai-composer__skill');
+assert(chip, 'the composer skill chip is rendered');
+chip.click();
+await sleep(10);
+const skillMenu = root3.querySelector('.b-ai-skill-menu');
+assert(skillMenu, 'tapping the chip opens the short skill list');
+assert.equal(skillMenu.querySelectorAll('.b-ai-menu__item:not(.b-ai-menu__item--quiet)').length, 1, 'one row per skill, plus the New skill… row');
+skillMenu.querySelector('.b-ai-menu__item').click();
+await sleep(10);
+assert(!root3.querySelector('.b-ai-skill-menu'), 'the picker closes after selection');
+assert(root3.querySelector('.b-ai-composer__skill')?.textContent.includes('Market analyst'), 'the chip shows the chosen skill');
+
+// 3) The model button navigates to the AI settings section.
+const modelButton = root3.querySelector('.b-ai-composer__model');
+assert(modelButton, 'the model button is rendered');
+modelButton.click();
+assert.deepEqual(navigations, ['settings/ai'], 'the model button goes to settings/ai, got: ' + navigations);
+
+// 4) Upload: a text file attached to the composer shows a removable chip, and the send carries it.
+const posts = [];
+api.post = async (path, body) => {
+  if (path === '/api/ai/chat') {
+    posts.push(body);
+    thread.push({ role: 'user', content: body.message, time: 3 });
+    thread.push({ role: 'assistant', content: 'noted.', time: 4 });
+    return { messages: [...thread], proposals: [] };
+  }
+  return {};
+};
+const fileInput = root3.querySelector('input[type="file"]');
+assert(fileInput, 'a hidden file input is mounted');
+const notes = new dom.window.File(['row one\nrow two, 42'], 'thesis-notes.txt', { type: 'text/plain' });
+Object.defineProperty(fileInput, 'files', { value: [notes], configurable: true });
+fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await sleep(30);
+const attachChip = root3.querySelector('.b-ai-attach');
+assert(attachChip, 'the staged file renders as an attachment chip');
+assert(attachChip.textContent.includes('thesis-notes.txt'), 'the chip shows the file name');
+const input3 = root3.querySelector('.b-ai-composer textarea');
+input3.value = 'summarize these notes';
+input3.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+root3.querySelector('.b-ai-composer__send').click();
+await sleep(30);
+assert.equal(posts.length, 1, 'one chat request went out');
+assert.equal(posts[0].attachments?.[0]?.kind, 'text', 'the text file rides as a text attachment');
+assert.equal(posts[0].attachments?.[0]?.name, 'thesis-notes.txt');
+assert.equal(posts[0].message, 'summarize these notes');
+
+dispose3();
 console.log('bento-ai-motion: OK — thinking-only for greetings, tool phase only during fetch, newest card covers, deck unmounts to plain Bento chat');
+console.log('bento-ai-composer: OK — skill picker in the chip, upload chip + paste channel, model button goes to settings/ai, skills region removed');
 process.exit(0);

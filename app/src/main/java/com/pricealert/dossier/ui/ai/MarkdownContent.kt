@@ -56,6 +56,11 @@ private const val TAG_SPOILER = "md-spoiler"
  * masked until tapped, and every link must be absolute http(s) — or, when
  * [LocalHttpsOnlyLinks] is set by an admin-authored article, https only.
  */
+private val PERSIAN_SCRIPT = Regex("[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+@Composable
+private fun persianAware(text: String, fallback: androidx.compose.ui.text.font.FontFamily): androidx.compose.ui.text.font.FontFamily =
+    if (PERSIAN_SCRIPT.containsMatchIn(text)) Dossier.fonts.vazirmatn else fallback
+
 @Composable
 internal fun MarkdownContent(markdown: String, httpsOnly: Boolean = false) {
     CompositionLocalProvider(LocalHttpsOnlyLinks provides httpsOnly) { MarkdownContentBody(markdown) }
@@ -142,7 +147,7 @@ private fun MarkdownContentBody(markdown: String) {
                     val head = line.trimStart()
                     val level = head.takeWhile { it == '#' }.length.coerceIn(1, 6)
                     val title = head.removePrefix("#".repeat(level)).trim()
-                    Text(inlineMarkdown(title), fontFamily = Dossier.fonts.spaceGrotesk,
+                    Text(inlineMarkdown(title), fontFamily = persianAware(title, Dossier.fonts.spaceGrotesk),
                         fontWeight = FontWeight.SemiBold, fontSize = when (level) { 1 -> 19.sp; 2 -> 17.sp; else -> 15.sp },
                         lineHeight = 22.sp, color = mdInk)
                     index++
@@ -332,7 +337,7 @@ private fun InteractiveParagraph(
         text = built,
         modifier = modifier.fillMaxWidth(),
         style = androidx.compose.ui.text.TextStyle(
-            fontFamily = Dossier.fonts.inter,
+            fontFamily = persianAware(source, Dossier.fonts.inter),
             fontSize = fontSize,
             lineHeight = lineHeight,
             color = mdInk,
@@ -386,7 +391,7 @@ private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpe
                     ) {
                         Text(
                             inlineMarkdown(value, interactive = false),
-                            fontFamily = if (rowIndex == 0) Dossier.fonts.spaceGrotesk else Dossier.fonts.inter,
+                            fontFamily = if (rowIndex == 0) persianAware(value, Dossier.fonts.spaceGrotesk) else persianAware(value, Dossier.fonts.inter),
                             fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 11.5.sp, lineHeight = 16.sp,
                             color = if (rowIndex == 0) mdInk else mdSoft,
@@ -455,7 +460,7 @@ private fun MarkdownCallout(lines: List<String>) {
         Column {
             Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
                 fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
-            Text(inlineMarkdown(content, interactive = false), fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp,
+            Text(inlineMarkdown(content, interactive = false), fontFamily = persianAware(content, Dossier.fonts.inter), fontSize = 12.5.sp,
                 lineHeight = 18.sp, color = mdInk)
         }
     }
@@ -544,8 +549,10 @@ private fun buildInline(
         """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
     )
     var spoilerOrdinal = 0
+    val persianBody = PERSIAN_SCRIPT.containsMatchIn(source)
     return buildAnnotatedString {
         if (baseStyle != null) pushStyle(baseStyle)
+        if (persianBody) pushStyle(SpanStyle(fontFamily = fonts.vazirmatn))
         var cursor = 0
         for (match in pattern.findAll(source)) {
             append(source.substring(cursor, match.range.first))
@@ -627,6 +634,7 @@ private fun buildInline(
             cursor = match.range.last + 1
         }
         if (cursor < source.length) append(source.substring(cursor))
+        if (persianBody) pop()
         if (baseStyle != null) pop()
     }
 }

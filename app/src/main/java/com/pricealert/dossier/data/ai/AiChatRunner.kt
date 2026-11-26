@@ -74,18 +74,49 @@ class AiChatRunner(private val app: PriceAlertApp) {
     suspend fun run(
         skill: Skill,
         prompt: String,
+        attachments: List<AiAttachment> = emptyList(),
         onEvent: suspend (AiTurnEvent) -> Unit = {},
     ): AiTurnResult {
         val text = prompt.trim()
         val skillId = skill.id
-        if (text.isBlank()) return AiTurnResult(skillId, "", emptyList(), "Nothing to send")
+        if (text.isBlank() && attachments.isEmpty()) {
+            return AiTurnResult(skillId, "", emptyList(), "Nothing to send")
+        }
         if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("ai")) {
             return AiTurnResult(skillId, "", emptyList(), com.pricealert.dossier.data.admin.FeatureGate.message("ai"))
         }
         val dao = app.db.aiMessageDao()
         val proposals = mutableListOf<AlertProposal>()
+        // Text-like attachments are part of the prompt any model can read.
+        val textFiles = attachments.filter { it.kind == AiAttachment.KIND_TEXT }
+        val separator = "\n\n"
+        val inlined = if (textFiles.isEmpty()) "" else textFiles.joinToString(separator, prefix = separator) { file ->
+            "--- ${file.name} (${file.mime}) ---\n${file.payload}"
+        }
+        val effectivePrompt = (text + inlined).trim()
+        // Images only reach vision-capable models; otherwise we say so plainly.
+        val settingsSnapshot = app.settings.settings.first()
+        val earlyCatalog = providerById(settingsSnapshot.activeProvider.ifBlank { "demo" }) ?: providerById("demo")!!
+        val earlyModel = settingsSnapshot.providers[earlyCatalog.id]?.model
+            ?.trim().orEmpty().ifBlank { earlyCatalog.defaultModel }
+        val images = attachments.filter { it.kind == AiAttachment.KIND_IMAGE }
+        if (images.isNotEmpty() && !modelSupportsVision(earlyCatalog, earlyModel)) {
+            return AiTurnResult(
+                skillId, "", emptyList(),
+                "مدل «${earlyCatalog.name} · $earlyModel» تصویر نمی‌بیند. یک مدل دارای بینایی (vision) را در تنظیمات → AI فعال کنید؛ فایل‌های متنی و PDF بدون تصویر فرستاده می‌شوند.",
+            )
+        }
+        val pdfs = attachments.filter { it.kind == AiAttachment.KIND_PDF }
+        if (pdfs.isNotEmpty() && !modelSupportsPdf(earlyCatalog)) {
+            return AiTurnResult(
+                skillId, "", emptyList(),
+                "ارائه‌دهنده «${earlyCatalog.name}» فایل PDF نمی‌پذیرد — متن/فایل متنی بفرستید یا Claude یا Gemini را فعال کنید.",
+            )
+        }
 
-        dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = text, time = clock()))
+        val marker = AiAttachments.historyMarker(attachments)
+        val stored = if (marker.isBlank()) effectivePrompt else (effectivePrompt + "\n\n" + marker).trim()
+        dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = stored, time = clock()))
         val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
         var rounds = 0
         var lastAnswer = ""
@@ -101,6 +132,9 @@ class AiChatRunner(private val app: PriceAlertApp) {
                 val role = if (it.role == "tool") "user" else it.role
                 role to it.content
             }
+            // Attachments ride only on the freshest user message — the turn being
+            // answered — so earlier screenshots are not re-sent on every round.
+            val edgeAttachments = if (rounds == 0) attachments.filter { it.kind == AiAttachment.KIND_IMAGE || it.kind == AiAttachment.KIND_PDF } else emptyList()
 
             val builder = StringBuilder()
             var failure: String? = null
@@ -113,7 +147,7 @@ class AiChatRunner(private val app: PriceAlertApp) {
             coroutineScope {
                 launch(Dispatchers.IO) {
                     try {
-                        app.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
+                        app.aiEngine.streamChat(catalog, config, systemPrompt, history, edgeAttachments) { event ->
                             chunks.trySend(event)
                         }
                     } catch (cancel: CancellationException) {

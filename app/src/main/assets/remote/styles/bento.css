@@ -3032,3 +3032,26 @@ body { font-size: 16px; }
 .b-ai-message .markdown :is(h1, h2, h3, h4, strong, em) { font-family: 'Space Grotesk', 'Vazirmatn', sans-serif; }
 .b-ai-message .markdown :is(code, pre, .b-mono) { font-family: 'JetBrains Mono', monospace; }
 .b-ai-deck__answer-text { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif !important; }
+
+/* Obsidian-style callouts and ==highlight== inside markdown bodies — the same
+   grammar the phone renders, theme-safe via translucent accents. */
+.callout { --callout-accent: #5aa2ff; display: grid; gap: 4px; padding: 10px 12px 11px; border-radius: 12px; font-size: 13px; line-height: 1.55;
+  border: 1px solid color-mix(in srgb, var(--callout-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--callout-accent) 11%, transparent); }
+.callout--tip, .callout--success { --callout-accent: #3bd671; }
+.callout--warning, .callout--important, .callout--example, .callout--question { --callout-accent: #d4b106; }
+.callout--todo { --callout-accent: #bb9af7; }
+.callout--danger, .callout--failure, .callout--bug, .callout--risk { --callout-accent: #f2545b; }
+.callout--info, .callout--abstract, .callout--note { --callout-accent: #5aa2ff; }
+.callout--quote { --callout-accent: #a9b1d6; }
+.callout__head { display: flex; align-items: center; gap: 8px; }
+.callout__label { font: 800 9px 'JetBrains Mono', monospace; letter-spacing: .14em; color: var(--callout-accent); }
+.callout__title { font-weight: 700; font-size: 12px; color: inherit; }
+.callout__body > :first-child { margin-top: 2px; }
+.callout__body > :last-child { margin-bottom: 0; }
+.callout__body .markdown { font-size: 13px; }
+.callout__summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; }
+.callout__summary::-webkit-details-marker { display: none; }
+details.callout[open] .callout__fold { transform: rotate(90deg); }
+.callout__fold { transition: transform .18s ease; color: var(--callout-accent); }
+.md-mark { background: #d4b106; color: #1b1b22; border-radius: 3px; padding: 0 2px; }

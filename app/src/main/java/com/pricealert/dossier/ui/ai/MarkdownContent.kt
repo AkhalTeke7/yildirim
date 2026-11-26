@@ -24,7 +24,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +48,10 @@ import com.pricealert.dossier.ui.theme.Dossier
 
 private const val TAG_URL = "md-url"
 private const val TAG_SPOILER = "md-spoiler"
+
+/** Fixed gold pair — readable on the dark page, the teal tile and light themes alike. */
+private val HIGHLIGHT = Color(0xFFFFD54F)
+private val HIGHLIGHT_INK = Color(0xFF1A1A1A)
 
 /**
  * Markdown for the AI console - the phone's half of the same grammar the web
@@ -429,30 +435,38 @@ private fun MarkdownCallout(lines: List<String>) {
     val palette = Dossier.colors
     val tone = LocalMarkdownTone.current
     val mdInk = tone?.ink ?: palette.bone
-    val mdSoft = tone?.soft ?: palette.muted
-    val mdDim = tone?.dim ?: palette.dim
-    val mdCodeBg = tone?.codeBackground ?: palette.bg
-    val mdCodeBar = tone?.codeBar ?: palette.panel2
-    val mdCodeCell = tone?.codeCell ?: palette.panel
-    val mdDivider = tone?.divider ?: palette.line
-    val first = lines.firstOrNull().orEmpty()
-    val label = when {
-        first.contains("tip", true) || first.contains("\u0646\u06A9\u062A\u0647", true) || first.contains("\u067E\u06CC\u0634\u0646\u0647\u0627\u062F", true) -> "TIP"
-        first.contains("warn", true) || first.contains("\u0647\u0634\u062F\u0627\u0631", true) -> "WARNING"
-        first.contains("caution", true) -> "CAUTION"
-        first.contains("important", true) -> "IMPORTANT"
-        first.contains("risk", true) || first.contains("\u0631\u06CC\u0633\u06A9", true) -> "RISK"
-        else -> "NOTE"
+    val first = lines.firstOrNull().orEmpty().trim()
+    // Obsidian grammar on the first quoted line: [!type][+/-] optional title.
+    // [+] folds open by default, [-] folds closed; anything else stays static.
+    val tag = Regex("^\[!([A-Za-z-]+)]([+-]?)\s*(.*)$").matchEntire(first)
+    val foldMarker: String
+    val title: String
+    val bodyLines: List<String>
+    val kind: String
+    if (tag != null) {
+        kind = canonCalloutKind(tag.groupValues[1])
+        foldMarker = tag.groupValues[2]
+        title = tag.groupValues[3].trim()
+        bodyLines = lines.drop(1)
+    } else {
+        // Legacy forms the model already emits: "tip: …", "💡 …", "⚠ …", "✅ …".
+        kind = legacyCalloutKind(first)
+        foldMarker = ""
+        title = ""
+        bodyLines = buildList {
+            val strippedFirst = first.replace(
+                Regex("^(?:tip|note|warning|caution|important|risk|success|danger|bug|info|example|hint|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9|\u067E\u06CC\u0634\u0646\u0647\u0627\u062F)\s*[:\uFF1A-]\s*", RegexOption.IGNORE_CASE),
+                "",
+            ).trim()
+            add(strippedFirst)
+            addAll(lines.drop(1))
+        }
     }
-    val accent = when (label) {
-        "WARNING", "RISK", "CAUTION" -> palette.red
-        "TIP" -> palette.up
-        "IMPORTANT" -> palette.filled
-        else -> palette.red
-    }
-    val content = lines.mapIndexed { idx, line ->
-        if (idx == 0) line.replace(Regex("^(?:tip|note|warning|caution|important|risk|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9)\\s*[:\uFF1A-]?\\s*", RegexOption.IGNORE_CASE), "") else line
-    }.filter(String::isNotBlank).joinToString(" ").ifBlank { lines.joinToString(" ") }
+    val foldable = foldMarker.isNotEmpty()
+    var open by remember(first) { mutableStateOf(foldMarker != "-") }
+    val accent = calloutAccent(kind, palette.dark)
+    val label = if (kind == "risk") "RISK" else kind.uppercase()
+    val content = bodyLines.filter(String::isNotBlank).joinToString(" ").trim()
     Row(
         Modifier.fillMaxWidth().clip(Dossier.corner(6.dp)).background(accent.copy(alpha = .09f))
             .border(1.dp, accent.copy(alpha = .4f), Dossier.corner(6.dp)).padding(10.dp),
@@ -460,20 +474,84 @@ private fun MarkdownCallout(lines: List<String>) {
     ) {
         Box(Modifier.size(4.dp).clip(Dossier.corner(2.dp)).background(accent))
         Spacer(Modifier.width(8.dp))
-        Column {
-            Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
-                fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
-            Text(inlineMarkdown(content, interactive = false), fontFamily = persianAware(content, Dossier.fonts.inter), fontSize = 12.5.sp,
-                lineHeight = 18.sp, color = mdInk,
-                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+        val headerModifier = if (foldable) Modifier.clickable { open = !open } else Modifier
+        Column(Modifier.weight(1f)) {
+            Row(headerModifier, verticalAlignment = Alignment.CenterVertically) {
+                Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
+                if (title.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(title, fontFamily = persianAware(title, Dossier.fonts.inter), fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, color = mdInk, maxLines = 1)
+                }
+                if (foldable) {
+                    Spacer(Modifier.weight(1f))
+                    Text(if (open) "\u25BE" else "\u25B8", fontSize = 11.sp, color = accent)
+                }
+            }
+            if (open && content.isNotBlank()) {
+                Text(inlineMarkdown(content, interactive = false), fontFamily = persianAware(content, Dossier.fonts.inter), fontSize = 12.5.sp,
+                    lineHeight = 18.sp, color = mdInk, modifier = Modifier.padding(top = 3.dp),
+                    style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+            }
         }
     }
+}
+
+private val CALLOUT_KINDS = setOf(
+    "note", "abstract", "info", "todo", "tip", "important", "success", "question",
+    "warning", "failure", "danger", "bug", "example", "quote", "risk",
+)
+
+/** Obsidian aliases plus the Persian words the model reaches for. */
+private fun canonCalloutKind(raw: String): String {
+    val token = raw.lowercase()
+    val mapped = when (token) {
+        "summary", "tldr" -> "abstract"
+        "hint" -> "tip"
+        "attention", "caution" -> "warning"
+        "check", "done" -> "success"
+        "help", "faq" -> "question"
+        "fail", "missing" -> "failure"
+        "error" -> "danger"
+        "cite" -> "quote"
+        "\u0646\u06A9\u062A\u0647", "\u067E\u06CC\u0634\u0646\u0647\u0627\u062F" -> "tip"
+        "\u062A\u0648\u062C\u0647", "\u0647\u0634\u062F\u0627\u0631" -> "warning"
+        "\u0631\u06CC\u0633\u06A9", "\u062E\u0637\u0631" -> "risk"
+        "\u0645\u0648\u0641\u0642\u06CC\u062A" -> "success"
+        "\u0633\u0648\u0627\u0644", "\u067E\u0631\u0633\u0634" -> "question"
+        "\u06CC\u0627\u062F\u062F\u0627\u0634\u062A" -> "note"
+        else -> token
+    }
+    return if (mapped in CALLOUT_KINDS) mapped else "note"
+}
+
+private fun legacyCalloutKind(line: String): String = when {
+    line.contains("tip", true) || line.contains("\u0646\u06A9\u062A\u0647") || line.contains("\u067E\u06CC\u0634\u0646\u0647\u0627\u062F") || line.startsWith("\uD83D\uDCA1") -> "tip"
+    line.contains("warn", true) || line.contains("\u0647\u0634\u062F\u0627\u0631") || line.contains("\u062A\u0648\u062C\u0647") || line.startsWith("\u26A0") -> "warning"
+    line.contains("caution", true) || line.contains("attention", true) -> "warning"
+    line.contains("important", true) -> "important"
+    line.contains("risk", true) || line.contains("\u0631\u06CC\u0633\u06A9") -> "risk"
+    line.contains("success", true) || line.contains("done", true) || line.startsWith("\u2705") -> "success"
+    line.contains("danger", true) || line.contains("error", true) -> "danger"
+    line.contains("faq", true) || line.contains("question", true) -> "question"
+    else -> "note"
+}
+
+/** Green/red come from the app's own pair; amber/blue/violet are theme-tuned. */
+private fun calloutAccent(kind: String, dark: Boolean): Color = when (kind) {
+    "tip", "success" -> if (dark) Color(0xFF3BC47A) else Color(0xFF1E7A3C)
+    "warning", "important", "question", "example" -> if (dark) Color(0xFFE3B341) else Color(0xFF8F6D00)
+    "todo" -> if (dark) Color(0xFFBB9AF7) else Color(0xFF6D4BD4)
+    "danger", "failure", "bug", "risk" -> if (dark) Color(0xFFFF6B5E) else Color(0xFFB3261E)
+    "quote" -> if (dark) Color(0xFFA9B1D6) else Color(0xFF4A5068)
+    else -> if (dark) Color(0xFF6FA8FF) else Color(0xFF1D4ED8)
 }
 
 private fun isCalloutLine(line: String): Boolean {
     val value = line.trim().removePrefix("> ").trim()
     return value.startsWith("\uD83D\uDCA1") || value.startsWith("\u26A0") || value.startsWith("\u2705") ||
-        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|caution|important|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9)(?:\\*\\*)?\\s*[:\uFF1A-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|caution|important|success|danger|bug|info|example|abstract|todo|question|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9)(?:\\*\\*)?\\s*[:\uFF1A-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
 }
 
 private fun isListLine(line: String): Boolean =
@@ -520,7 +598,7 @@ private fun inlineMarkdown(source: String, interactive: Boolean = true): Annotat
  * The one inline grammar, shared by every block renderer.
  *
  * Order (first match wins): code -> spoiler -> bold -> italic -> strikethrough ->
- * markdown link -> bare URL. Spoilers are masked in non-interactive contexts.
+ * highlight -> markdown link -> bare URL. Spoilers are masked in non-interactive contexts.
  */
 private fun buildInline(
     source: String,
@@ -550,7 +628,7 @@ private fun buildInline(
     // spacing: `see http://x now` would render as `see http://x now` glued around a
     // dropped match. The opt-out happens below, in `allowed`.
     val pattern = Regex(
-        """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
+        """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|==[^=\n]{1,240}==|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
     )
     var spoilerOrdinal = 0
     val persianBody = PERSIAN_SCRIPT.containsMatchIn(source)
@@ -595,6 +673,11 @@ private fun buildInline(
                 }
                 token.startsWith("~~") -> {
                     pushStyle(SpanStyle(color = mdDim, textDecoration = TextDecoration.LineThrough))
+                    append(token.substring(2, token.length - 2))
+                    pop()
+                }
+                token.startsWith("==") -> {
+                    pushStyle(SpanStyle(background = HIGHLIGHT, color = HIGHLIGHT_INK))
                     append(token.substring(2, token.length - 2))
                     pop()
                 }

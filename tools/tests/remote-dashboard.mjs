@@ -894,6 +894,15 @@ assert(md.querySelector('blockquote'));
 assert.equal(md.querySelector('pre code').textContent, 'alert(1)');
 assert(!md.querySelector('script'));
 assert(!md.querySelector('a[href^="javascript:"]'));
+// Obsidian grammar: meaning-mapped callouts with aliases, foldables, ==highlight==.
+const md2 = markdown('> [!WARNING] Watch the Fed\n> this invalidates the setup\n\n> [!tldr]- Collapsed\n> hidden detail\n\n==4168== is the level');
+assert(md2.querySelector('.callout--warning'), 'warning callout renders');
+assert.equal(md2.querySelector('.callout__label').textContent, 'WARNING');
+assert(md2.textContent.includes('Watch the Fed'));
+assert(md2.querySelector('.callout--abstract'), 'tldr alias maps to abstract');
+assert(md2.querySelector('details.callout'), '[ -] callout is a foldable');
+assert(!md2.querySelector('details[open]'), '[ -] foldable starts collapsed');
+assert.equal(md2.querySelector('.md-mark').textContent, '4168');
 // Creating a level requires a deliberate draw gesture; normal pan must not create alerts.
 const { createChart } = await import('../../app/src/main/assets/remote/js/chart.js');
 const chartRoot = document.createElement('div');

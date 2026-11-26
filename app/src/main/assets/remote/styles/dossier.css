@@ -3967,3 +3967,7 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
 details.callout[open] .callout__fold { transform: rotate(90deg); }
 .callout__fold { transition: transform .18s ease; color: var(--callout-accent); }
 .md-mark { background: #d4b106; color: #1b1b22; border-radius: 3px; padding: 0 2px; }
+
+/* Bidi: Latin runs and standalone numbers must not mirror inside Persian RTL
+   prose — each table cell and code span resolves its own base direction. */
+.markdown :is(td, th, code) { unicode-bidi: plaintext; }

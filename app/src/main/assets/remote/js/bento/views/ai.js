@@ -12,7 +12,7 @@ import { downscaleImage } from '../../image-downscale.js';
 import {
   report, getSkills, getProviders, getThread, postChat,
   clearMessages, exportAi, saveSkill, deleteSkill,
-  saveAlert,
+  saveAlert, activateProvider,
 } from '../actions.js';
 import {
   appIcon, btn, chip, circleBtn, el, hint, icon, input, label, mono, openSheet, render,
@@ -260,6 +260,43 @@ export default async function aiView(ctx) {
     }, icon('plus', 16, { bare: true }), el('span', { class: 'b-ai-menu__text' }, el('strong', { text: 'New skill…' }))));
     return panel;
   }
+  async function activateModel(id) {
+    if (sending) { ctx.toast('Wait for the current reply before changing model'); return; }
+    if (id === activeProvider) return;
+    try {
+      await activateProvider(id);
+      ++providersGeneration;
+      activeProvider = id;
+      paint();
+    } catch (error) {
+      ctx.toast(error.message || 'The provider could not be activated', { tone: 'error' });
+    }
+  }
+  // Mirrors the skills popover: the models that are ready to use (demo or a
+  // saved key), one tap to switch, and the last row goes to the AI keys page.
+  function modelMenuPanel(anchor) {
+    const panel = el('div', { class: 'b-ai-menu b-ai-model-menu' });
+    const ready = providers.filter((entry) => entry.keyless || entry.saved || entry.hasKey);
+    if (!ready.length) panel.append(el('div', { class: 'b-ai-menu__empty', text: 'No model added yet' }));
+    ready.forEach((entry) => {
+      const isActive = entry.id === activeProvider;
+      const model = String(entry.model || entry.defaultModel || '').trim();
+      panel.append(el('button', {
+        class: `b-ai-menu__item${isActive ? ' is-active' : ''}`, type: 'button', role: 'option',
+        'aria-selected': String(isActive), onClick: () => { closeMenus(); activateModel(entry.id); },
+      },
+        icon('bolt', 16, { bare: true }),
+        el('span', { class: 'b-ai-menu__text' },
+          el('strong', { text: aiModelLabel(entry) }),
+          el('small', { text: [entry.name, model && model !== aiModelLabel(entry) ? model : ''].filter(Boolean).join(' · ') })),
+        isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true', text: '✓' }) : null));
+    });
+    panel.append(el('button', {
+      class: 'b-ai-menu__item b-ai-menu__item--quiet', type: 'button',
+      onClick: () => { closeMenus(); ctx.go('settings/ai'); },
+    }, icon('plus', 16, { bare: true }), el('span', { class: 'b-ai-menu__text' }, el('strong', { text: 'Add a model…' }))));
+    return panel;
+  }
   function composerRoot() {
     const currentSkill = skills.find((entry) => entry.id === active);
     const provider = providers.find((entry) => entry.id === activeProvider);
@@ -297,8 +334,9 @@ export default async function aiView(ctx) {
       class: 'b-ai-composer__add', type: 'button', 'aria-label': 'Attach image or file', onClick: () => fileInput.click(),
     }, icon('paperclip', 20, { bare: true }));
     const modelButton = el('button', {
-      class: 'b-ai-composer__model', type: 'button', title: 'Open AI settings — active providers',
-      onClick: () => ctx.go('settings/ai'),
+      class: 'b-ai-composer__model', type: 'button', title: 'Choose the AI model',
+      'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+      onClick: () => { if (openMenu?.classList.contains('b-ai-model-menu')) { closeMenus(); return; } openMenuPanel(modelButton, modelMenuPanel(modelButton)); },
     }, el('span', { text: model }), icon('chevronDown', 16, { bare: true }));
     const skillButton = el('button', {
       class: 'b-ai-composer__skill', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',

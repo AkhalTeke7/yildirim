@@ -43,16 +43,17 @@ data class ServerStatus(
     /** Port actually bound — may differ from [configuredPort] after a conflict. */
     val boundPort: Int = 0,
     val address: String? = null,
-    /** Direct-IP fallback, kept even when the advertised name is ready. */
+    /** Direct local IPv4 address, used as the primary dashboard URL. */
     val ipUrl: String? = null,
     val hostname: String = RemoteHostname.DEFAULT,
     val hostnameState: HostnameState = HostnameState.STOPPED,
     val hostnameUrl: String? = null,
     val hostnameError: String? = null,
     val addresses: List<LocalNetwork.Address> = emptyList(),
-    /** Advertised name when ready, otherwise the direct-IP fallback. */
+    /** Primary dashboard URL, using IP; the optional hostname is exposed separately. */
     val url: String? = null,
     val transport: String = "",
+    val vpnActive: Boolean = false,
     val startedAt: Long = 0L,
     val error: String? = null,
     val clients: Int = 0,
@@ -180,6 +181,7 @@ class ServerManager(private val app: PriceAlertApp) {
                             ipUrl = url,
                             addresses = LocalNetwork.addresses(app),
                             transport = primary?.transport.orEmpty(),
+                            vpnActive = LocalNetwork.tunnelUp(app),
                             url = url,
                             startedAt = System.currentTimeMillis(),
                             error = if (boundPort != requested) {
@@ -283,7 +285,15 @@ class ServerManager(private val app: PriceAlertApp) {
         val intent = ServerService.intent(context, ServerService.ACTION_START)
         port?.let { intent.putExtra(ServerService.EXTRA_PORT, it) }
         runCatching { ContextCompat.startForegroundService(context, intent) }
-            .onFailure { Log.e(TAG, "could not start the server service", it) }
+            .onFailure { error ->
+                Log.e(TAG, "could not start the server service", error)
+                _status.update { it.copy(state = ServerState.FAILED, error = "Android could not start Desktop Mode: ${error.message ?: "try opening the app and retrying"}") }
+            }
+    }
+
+    /** Foreground-service promotion can be denied after Android accepted the request. */
+    fun reportServiceStartFailure(message: String) {
+        _status.update { it.copy(state = ServerState.FAILED, error = message) }
     }
 
     fun requestStop(context: Context) {
@@ -395,7 +405,7 @@ class ServerManager(private val app: PriceAlertApp) {
                 hostnameState = advertisement.state,
                 hostnameUrl = advertisement.url,
                 hostnameError = advertisement.error,
-                url = advertisement.url ?: current.ipUrl,
+                url = current.ipUrl,
             )
         }
         publishStatus()
@@ -411,8 +421,9 @@ class ServerManager(private val app: PriceAlertApp) {
      * kept: a dead address in the pane is what sends a browser to a timeout.
      */
     fun refreshNetwork() {
-        val primary = LocalNetwork.primary(app)
         val all = LocalNetwork.addresses(app)
+        val primary = all.firstOrNull()
+        val vpnActive = LocalNetwork.tunnelUp(app)
         _status.update { current ->
             val port = if (current.boundPort > 0) current.boundPort else current.configuredPort
             val ipUrl = if (current.running) primary?.url(port) else null
@@ -423,8 +434,7 @@ class ServerManager(private val app: PriceAlertApp) {
                 all.firstOrNull { !it.ipv6 }?.host
             val hostnameUrl = current.hostnameUrl.takeIf { reachable && !addressChanged }
             // Whether this phone is on a network someone else could be on. It is
-            // separate from `url`, which keeps the last good address so the pane can
-            // still show the user what to reconnect to once Wi-Fi returns.
+            // separate from `url`, which is cleared when no local link remains.
             val joinable = primary != null
             current.copy(
                 addresses = all,
@@ -432,6 +442,7 @@ class ServerManager(private val app: PriceAlertApp) {
                 address = primary?.host,
                 ipUrl = ipUrl,
                 transport = primary?.transport.orEmpty(),
+                vpnActive = vpnActive,
                 hostnameUrl = hostnameUrl,
                 hostnameState = when {
                     !reachable -> HostnameState.STOPPED
@@ -439,7 +450,7 @@ class ServerManager(private val app: PriceAlertApp) {
                     else -> current.hostnameState
                 },
                 hostnameError = if (reachable) current.hostnameError else null,
-                url = hostnameUrl ?: ipUrl,
+                url = ipUrl,
                 clients = sockets.clientCount,
                 devices = current.devices,
                 requestsServed = requestsServed,
@@ -496,6 +507,7 @@ class ServerManager(private val app: PriceAlertApp) {
         return JSONObject()
             .put("state", current.state.name)
             .put("running", current.running)
+            .put("vpnActive", current.vpnActive)
             // Unreachable means reachable-by-nobody: the listener is up, but this
             // phone has no address on a shared link, so the next request can only
             // arrive from this device.
@@ -540,9 +552,10 @@ class ServerManager(private val app: PriceAlertApp) {
     /** What the pairing QR encodes: the dashboard URL plus the code to type in. */
     suspend fun pairingUrl(): String? {
         val current = _status.value
-        val port = current.boundPort.takeIf { it > 0 } ?: store.configOnce().port
-        // Never encode a name that failed registration or belongs to an old port.
-        val base = current.url ?: LocalNetwork.primary(app)?.url(port) ?: return null
+        if (!current.running) return null
+        // mDNS often fails on Windows, VPNs and guest Wi-Fi even after announcing.
+        // Encode the direct LAN IPv4 so a QR does not depend on name resolution.
+        val base = current.ipUrl ?: return null
         val code = auth.ensurePairingCode().code
         return "$base/#pair=$code"
     }

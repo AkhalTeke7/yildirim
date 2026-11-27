@@ -53,9 +53,9 @@ assert "restartEngine" not in manager.split("suspend fun setHostname", 1)[1].spl
 assert "firstOrNull { !it.ipv6 }" in manager
 assert "onLinkPropertiesChanged" in manager
 assert "hostnames.stop()" in manager
-assert "url = advertisement.url ?: current.ipUrl" in manager
+assert "url = current.ipUrl" in manager
 assert 'put("hostnameState"' in manager and 'put("ipUrl"' in manager
-assert 'val base = current.url ?: LocalNetwork.primary(app)?.url(port)' in manager
+assert 'val base = current.ipUrl ?: return null' in manager
 
 # The endpoint is authenticated, validated, registered, and used by the browser.
 hostname_route = routes.split('put("hostname")', 1)[1].split('get("qr.png")', 1)[0]
@@ -69,7 +69,7 @@ assert ".teke" in pane and ".teke" in browser
 assert "router DNS" not in pane, "the Desktop Mode pane no longer carries the chat-style filler"
 assert "ADDRESSES ON THIS DEVICE" not in pane and "ON THIS PHONE · LOOPBACK" not in pane
 assert 'status.ipUrl?.takeIf { it != status.url }' in pane, "the direct IP fallback remains available"
-assert "On the phone:" not in browser and "loopbackUrl" not in browser
+assert "location.hostname" in browser and "This phone only" in browser
 assert "status?.ipUrl && status.ipUrl !== status.url" in browser
 
 assert "CacheControl, \"no-store\"" in routes

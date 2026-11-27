@@ -768,6 +768,7 @@ fun BentoServerScreen(
     val busy by viewModel.busy.collectAsState()
     val qr by viewModel.qr.collectAsState()
     val pairing by viewModel.pairing.collectAsState()
+    val serverFlash by viewModel.flash.collectAsState()
     val remainingSeconds by produceState(
         initialValue = pairing?.remainingSeconds ?: 0L,
         key1 = pairing?.expiresAt,
@@ -792,15 +793,31 @@ fun BentoServerScreen(
         BentoTitleRow("Desktop mode", fontSize = 34.sp, right = {
             BentoCircleButton("more", { workspaceSheet = true }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
         })
-        BentoHint("The phone is the server. Both UIs are served from this address over your own Wi-Fi.")
+        BentoHint("The phone is the server. Open the direct IP address on a computer connected to the same Wi-Fi.")
+        status.error?.let { BentoTileCard(wide = true, tone = BentoTone.ROSE) { BentoHint(it) } }
+        serverFlash?.let { BentoHint(it) }
+        if (status.vpnActive) {
+            BentoTileCard(wide = true, pad = BentoPad.LARGE) {
+                BentoLabel("VPN and local network")
+                BentoHint("A VPN can block local connections or mDNS. Enable Allow LAN / local network access in the VPN on both devices, or pause it and retry. Some VPNs cannot allow LAN access.")
+            }
+        }
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 BentoFlowerMark(size = 54.dp, color = b.accent, glyphIcon = "wifi", glyphColor = b.onAccent)
                 BentoChip(if (status.running) "Serving" else "Stopped", active = status.running, sm = true)
             }
             BentoLabel("Local address")
-            BentoValue(status.url ?: "Not serving", fontSize = 20.sp)
-            BentoHint("${status.hostname} · everything stays on the LAN")
+            BentoValue(status.ipUrl ?: if (status.running) "No local IPv4 address" else "Not serving", fontSize = 20.sp)
+            BentoHint("Use this address on your computer. Guest Wi-Fi may isolate devices.")
+            status.ipUrl?.let { address ->
+                BentoPillButton("Copy address", {
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Desktop Mode", address))
+                    Toast.makeText(context, "Address copied", Toast.LENGTH_SHORT).show()
+                }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "copy")
+            }
+            status.hostnameUrl?.let { BentoHint("Optional local name: $it") }
+            status.loopbackUrl?.let { BentoHint("On this phone only: $it") }
         }
         BentoGrid {
             cell { BentoTileCard(tone = BentoTone.LIME, art = "c") { BentoLabel("Paired devices"); BentoValue(devices.size.toString(), fontSize = 36.sp); BentoHint("max 24") } }
@@ -855,7 +872,7 @@ fun BentoServerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     variant = BentoButtonVariant.ACTION,
                     leadingIcon = "refresh",
-                    enabled = !busy,
+                    enabled = !busy && status.running && status.ipUrl != null,
                 )
             }
         }
@@ -882,7 +899,7 @@ fun BentoServerScreen(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BentoPillButton(if (status.running) "Stop" else "Start", { if (status.running) viewModel.stop() else viewModel.start() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "wifi")
+            BentoPillButton(if (status.running) "Stop" else "Start", { if (status.running) viewModel.stop() else viewModel.start() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "wifi", enabled = !busy && status.state != com.pricealert.dossier.remote.ServerState.STARTING)
             BentoPillButton("Settings", { onNavigate("settings") }, Modifier.weight(1f), BentoButtonVariant.QUIET, "sliders")
         }
     }

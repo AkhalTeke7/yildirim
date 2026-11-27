@@ -35,6 +35,7 @@ import com.pricealert.dossier.ui.journal.journalOutcome
 import com.pricealert.dossier.ui.journal.journalPnl
 import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.journal.journalTradeDate
+import com.pricealert.dossier.ui.journal.journalWinRate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -244,7 +245,7 @@ object RemoteJson {
             .put("wins", stats.wins)
             .put("losses", stats.losses)
             .put("breakeven", stats.breakeven)
-            .put("winRate", winRate(stats.wins, stats.losses) ?: JSONObject.NULL)
+            .put("winRate", journalWinRate(stats.wins, stats.losses) ?: JSONObject.NULL)
             .num("net", stats.net)
             .num("grossProfit", stats.grossProfit)
             .num("grossLoss", stats.grossLoss)
@@ -275,9 +276,6 @@ object RemoteJson {
             .num("shortPnl", stats.shortPnl)
             .put("sessionBuckets", jsonArray(stats.sessionBuckets, ::bucket))
     }
-
-    private fun winRate(wins: Int, losses: Int): Int? =
-        if (wins + losses == 0) null else (wins * 100) / (wins + losses)
 
     // ------------------------------------------------------------------------ ai
 

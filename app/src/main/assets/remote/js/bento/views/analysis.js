@@ -3,7 +3,8 @@
 import { region, renderWorkspace } from '../desktop.js';
 import { journalFilterBar } from '../journal-filter-bar.js';
 import { getStats, getTrades, getFolders, getStrategies, getJournalPairs } from '../actions.js';
-import { openCalendarDaySheet } from '../flows.js';
+import { openCalendarDaySheet, openTradeDetailSheet } from '../flows.js';
+import { equityModel, createEquityChart } from '../journal-equity.js';
 import { finiteNumber, tradeOutcome } from '../../journal-values.js';
 import {
   bar, btn, calendarGrid, chip, circleBtn, donut, el, histogram, hint, input, label,
@@ -34,53 +35,6 @@ function statCard(tone, name, value, detail, decoration = null) {
     detail ? el('span', { class: 'b-analysis-metric__detail', text: detail }) : null);
 }
 
-/** One point per filtered journal record, taken from the phone's realised P&L
- * series. Values are percentage points, not an invented account balance. */
-function realisedCurve(values) {
-  if (values.length < 2) return hint('No journal entries in this selection.');
-  const low = Math.min(0, ...values), high = Math.max(0, ...values);
-  const padding = high === low ? 0.5 : (high - low) * 0.08;
-  const bottom = low - padding, top = high + padding;
-  const ticks = high === low ? [0] : [...new Set([high, 0, low])];
-  const chart = svgEl('svg', { class: 'b-realised-curve__svg', viewBox: '0 0 600 130',
-    role: 'img', 'aria-label': `Cumulative realised P and L in percentage points, ${values.length - 1} journal records, ending ${percent(values.at(-1))}` });
-
-  // The old fixed viewBox was stretched to every desktop width with
-  // preserveAspectRatio="none". That also stretched SVG text and distorted the
-  // curve. Redraw in the chart's measured CSS-pixel coordinate space instead:
-  // it keeps the same full-width plot and height while preserving glyph shape,
-  // stroke weight, and the data's actual vertical scale at every breakpoint.
-  const draw = (width, height) => {
-    const left = 46, right = Math.max(left + 1, width - 10);
-    const topY = 10, bottomY = Math.max(topY + 1, height - 10);
-    const x = (index) => left + index / (values.length - 1) * (right - left);
-    const y = (value) => topY + (top - value) / (top - bottom) * (bottomY - topY);
-    const path = values.map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(2)},${y(value).toFixed(2)}`).join(' ');
-    chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    chart.replaceChildren(
-      ...ticks.flatMap((tick) => [
-        svgEl('line', { x1: left, y1: y(tick), x2: right, y2: y(tick), stroke: 'currentColor',
-          'stroke-opacity': tick === 0 ? '.48' : '.18', 'stroke-dasharray': tick === 0 ? '4 4' : null }),
-        svgEl('text', { x: left - 6, y: y(tick) + 3, 'text-anchor': 'end', fill: 'currentColor', 'font-size': '10' }, `${tick.toFixed(2)}`),
-      ]),
-      svgEl('path', { d: path, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5,
-        'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
-      svgEl('circle', { cx: x(values.length - 1), cy: y(values.at(-1)), r: 3.5, fill: 'var(--accent)' }));
-  };
-  draw(600, 130);
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width > 0 && height > 0) draw(width, height);
-    });
-    observer.observe(chart);
-  }
-  return el('div', { class: 'b-realised-curve' },
-    el('div', { class: 'b-realised-curve__heading' }, mono('CUMULATIVE REALISED P&L · % POINTS'), mono(`END ${percent(values.at(-1))}`)),
-    chart,
-    el('div', { class: 'b-realised-curve__axis' }, mono('START · 0'), mono(`${values.length - 1} JOURNAL RECORDS`)));
-}
-
 function bucketList(entries, empty = 'No results yet.') {
   const rows = Array.isArray(entries) ? entries : [];
   if (!rows.length) return hint(empty);
@@ -109,7 +63,7 @@ export default async function analysisView(ctx) {
   let stats = {}, trades = [], folders = [], strategies = [], pairs = [];
   let month = new Date().getMonth(), year = new Date().getFullYear();
   let searchTimer = 0, generation = 0, disposed = false, searchInput = null;
-  let off = [];
+  let off = [], chartDispose = null;
 
   async function reload() {
     const ticket = ++generation;
@@ -188,15 +142,24 @@ export default async function analysisView(ctx) {
     return bar;
   }
   function overview() {
-    const wins = count(stats.wins), losses = count(stats.losses), even = count(stats.breakeven);
-    const decided = wins + losses + even, winRate = number(stats.winRate);
-    const equity = Array.isArray(stats.equity) ? stats.equity.map(number).filter((n) => n !== null) : [];
+    const model = equityModel(matchingTrades(), trades);
+    const wins = model.wins, losses = model.losses, even = count(stats.breakeven);
+    const decided = wins + losses + even, winRate = model.winRate;
     const factor = number(stats.profitFactor);
-    const hero = tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg', class: 'b-analysis-hero' },
-      el('div', { class: 'b-analysis-hero__head' }, label(`Net result · ${days ? `${days} days` : 'all time'}`),
-        chip(`${count(stats.totalTrades ?? stats.trades)} trades`, { active: true, sm: true })),
-      el('strong', { class: 'b-analysis-hero__value', text: percent(stats.net) }),
-      realisedCurve(equity));
+    const chart = createEquityChart(model, (trade, rank) => openTradeDetailSheet(ctx, trade, null, reload,
+      { rank: rank == null ? '' : `#${String(rank).padStart(2, '0')}` }));
+    chartDispose = chart.dispose;
+    const stat = (name, amount, color) => el('div', { class: 'b-equity-summary__row' },
+      el('span', { text: name }), el('strong', { class: color, text: amount }));
+    const hero = el('section', { class: 'b-analysis-hero b-analysis-hero--equity' },
+      el('div', { class: 'b-equity-summary' },
+        el('span', { class: 'b-equity-summary__label', text: `Net result · ${days ? `${days} days` : 'all time'}` }),
+        el('strong', { class: `b-equity-summary__value${model.total < 0 ? ' is-loss' : ''}`, text: percent(model.total) }),
+        el('span', { class: 'b-equity-summary__count', text: `${model.points.length} ${model.points.length === 1 ? 'trade' : 'trades'}` }),
+        el('div', { class: 'b-equity-summary__stats' },
+          stat(`${model.wins} wins`, percent(model.won), 'is-win'),
+          stat(`${model.losses} losses`, percent(model.lost), 'is-loss'),
+          stat(`${model.noResult} no result`, '—', ''))), chart.node);
     const ring = donut(winRate ?? 0, { value: '', thickness: 10, track: 'color-mix(in srgb, var(--on-accent) 20%, transparent)',
       parts: winRate === null ? [] : [{ value: winRate, color: 'var(--on-accent)' }, { value: Math.max(0, 100 - winRate), color: 'transparent' }] });
     const metrics = el('div', { class: 'b-analysis-metrics' },
@@ -307,6 +270,7 @@ export default async function analysisView(ctx) {
       pairsTile, weekdayTile, sessionTile, distribution, streakTile);
   }
   function paint() {
+    chartDispose?.(); chartDispose = null;
     const focused = page.contains(document.activeElement) ? document.activeElement : null;
     const focusKey = focused?.dataset?.focusKey;
     const selection = focused && focused === searchInput ? [searchInput.selectionStart, searchInput.selectionEnd] : null;
@@ -333,5 +297,5 @@ export default async function analysisView(ctx) {
 
   await reload();
   off = [ctx.on?.('journal.changed', () => requestReload())].filter(Boolean);
-  return { node: page, dispose: () => { disposed = true; generation += 1; window.clearTimeout(searchTimer); off.forEach((dispose) => dispose()); } };
+  return { node: page, dispose: () => { disposed = true; generation += 1; chartDispose?.(); chartDispose = null; window.clearTimeout(searchTimer); off.forEach((dispose) => dispose()); } };
 }

@@ -100,6 +100,7 @@ class ServerService : Service() {
         }
 
         if (!promote("Starting the local server…")) {
+            server.reportServiceStartFailure("Android refused the foreground service. Open the app and retry Desktop Mode.")
             stopSelf()
             return START_NOT_STICKY
         }

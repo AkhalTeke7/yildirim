@@ -139,6 +139,9 @@ fun RemoteAccessPane(
             }
         }
 
+        if (status.vpnActive) {
+            Text("VPN detected: enable Allow LAN / local network access on both devices, or pause the VPN and retry. Guest Wi-Fi may also isolate devices.", fontSize = 11.sp, color = palette.muted)
+        }
         val url = status.url
         if (url != null) {
             CopyRow(

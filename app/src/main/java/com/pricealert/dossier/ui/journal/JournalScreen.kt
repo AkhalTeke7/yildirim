@@ -993,7 +993,7 @@ private fun JournalStatsCard(stats: JournalStats, count: Int) {
     val hairline = palette.onFeature.copy(alpha = .14f)
     val accent = if (stats.net < 0) palette.featureDown else palette.featureUp
     val decided = stats.wins + stats.losses
-    val winRate = if (decided == 0) null else stats.wins * 100 / decided
+    val winRate = journalWinRate(stats.wins, stats.losses)
     val hasPnl = stats.pnlTrades.isNotEmpty()
     Column(Modifier.fillMaxWidth().clip(Dossier.corner(20.dp)).background(card).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1280,7 +1280,7 @@ private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
             MonoLabel("EQUITY CURVE · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AnalysisKpi("WIN RATE", stats.let { if (it.wins + it.losses == 0) "—" else "${it.wins * 100 / (it.wins + it.losses)}%" }, Modifier.weight(1f), "${stats.wins}W · ${stats.losses}L · ${stats.breakeven}BE")
+            AnalysisKpi("WIN RATE", journalWinRate(stats.wins, stats.losses)?.let { "$it%" } ?: "—", Modifier.weight(1f), "${stats.wins}W · ${stats.losses}L · ${stats.breakeven}BE")
             AnalysisKpi("PROFIT FACTOR", stats.profitFactor?.let { String.format(Locale.US, "%.2f", it) } ?: if (stats.grossProfit > 0) "∞" else "—", Modifier.weight(1f), String.format(Locale.US, "+%.0f%% won · %.0f%% lost", stats.grossProfit, -stats.grossLoss))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1324,7 +1324,7 @@ private fun OutcomeDonut(stats: JournalStats) {
     val palette = Dossier.colors
     val total = stats.wins + stats.losses + stats.breakeven
     val decided = stats.wins + stats.losses
-    val wr = if (decided == 0) 0 else stats.wins * 100 / decided
+    val wr = journalWinRate(stats.wins, stats.losses) ?: 0
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Box(Modifier.size(124.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().padding(7.dp)) {
@@ -1464,7 +1464,7 @@ private fun JournalBucketTable(title: String, buckets: List<JournalBucket>) {
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(bucket.label, Modifier.weight(1.5f), fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.bone, maxLines = 1)
                 Text(bucket.count.toString(), Modifier.weight(.7f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
-                Text(if (decided == 0) "—" else "${bucket.wins * 100 / decided}%", Modifier.weight(.5f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
+                Text(if (decided == 0) "—" else "${journalWinRate(bucket.wins, bucket.losses)}%", Modifier.weight(.5f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
                 Text(String.format(Locale.US, "%+.2f%%", bucket.pnl), Modifier.weight(.8f), fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 10.sp, color = if (bucket.pnl >= 0) palette.up else palette.red, textAlign = TextAlign.End)
             }

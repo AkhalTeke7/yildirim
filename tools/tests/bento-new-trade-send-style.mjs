@@ -18,6 +18,16 @@ const ctx = { toast() {} };
 const sheet = openTradeEditorSheet(ctx, null, () => { reloaded++; }, {journal:'backtest'});
 await new Promise(r => setTimeout(r, 0));
 assert(sheet.panel.classList.contains('b-send-sheet'));
+// Field's shared row flex-basis must not turn into a 220px height in a
+// vertically stacked card. Verify the scoped override against the real DOM.
+const css = readFileSync(new URL('../../app/src/main/assets/remote/styles/bento.css', import.meta.url), 'utf8');
+const style = document.createElement('style');
+// jsdom's CSS parser does not support all modern rules in the full stylesheet.
+const sizingRules = css.match(/^\.b-field\s*\{[^}]*\}/m)?.[0] + '\n' + css.match(/\.b-new-trade-sheet \.b-send-card > \.b-field\s*\{[^}]*\}/)?.[0];
+style.textContent = sizingRules; document.head.append(style);
+const stackedField = sheet.root.querySelector('.b-send-card > .b-field');
+assert(stackedField); assert.equal(window.getComputedStyle(stackedField).flex, '0 0 auto');
+assert.equal(window.getComputedStyle(stackedField).minHeight, '74px');
 assert.deepEqual([...sheet.root.querySelectorAll('.b-send-card__label')].map(n => n.textContent),
   ['Instrument & date', 'Trade setup', 'Result', 'Send journal to', 'Strategies · pick one or more', 'Note', 'Photos · up to six']);
 const field = label => sheet.root.querySelector(`[aria-label="${label}"]`);

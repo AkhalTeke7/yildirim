@@ -3,6 +3,7 @@ package com.pricealert.dossier.alert
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.pricealert.dossier.PriceAlertApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -15,7 +16,11 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                TradingViewStreamService.sync(context.applicationContext)
+                runCatching { TradingViewStreamService.sync(context.applicationContext) }
+                val app = context.applicationContext as? PriceAlertApp
+                if (app != null && app.server.store.configOnce().autoStart) {
+                    app.server.requestStart(app)
+                }
             } finally {
                 pending.finish()
             }

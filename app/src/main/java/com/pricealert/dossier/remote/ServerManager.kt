@@ -331,6 +331,9 @@ class ServerManager(private val app: PriceAlertApp) {
         scope.launch {
             store.setAutoStart(enabled)
             _status.update { it.copy(autoStart = enabled) }
+            // Start now as well as on future launches. The listener stays bound
+            // without a network and watchNetwork updates its address on return.
+            if (enabled && !_status.value.running) requestStart(app)
         }
     }
 

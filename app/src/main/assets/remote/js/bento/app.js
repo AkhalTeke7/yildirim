@@ -106,12 +106,12 @@ boot();
 async function boot() {
   await loadTranslations();
   render(root, gate('Talking to the phone', 'The Bento UI reads the same local API as the classic dashboard.', null));
-  // Status and the feature registry are two independent questions; asking them
-  // one after the other put a whole round trip in front of the first pixel.
+  // The feature registry requires authentication; check pairing before requesting it.
   let answer;
   let payload;
   try {
-    [answer, payload] = await Promise.all([getStatus(), getFeatures()]);
+    answer = await getStatus();
+    if (answer.paired) payload = await getFeatures();
   } catch (error) {
     render(root, gate('The phone is not answering', error.message || 'No response from the local server.',
       btn('Try again', { onClick: boot })));
@@ -407,10 +407,13 @@ function gate(title, text, action) {
 
 function pairingGate(info) {
   const draft = { code: takePairingCode(), name: (navigator.userAgentData?.platform || navigator.platform || 'Phone browser') };
-  const errorLine = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
+  const errorLine = el('p', { class: 'b-hint', role: 'alert', style: { color: 'var(--rose)' } });
   const codeField = input({ value: draft.code, placeholder: '6 digits from the phone', label: 'Pairing code',
     onInput: (value) => { draft.code = value; }, mono: true });
-  codeField.setAttribute('inputmode', 'numeric');
+  const codeControl = codeField.querySelector('input');
+  codeControl.setAttribute('inputmode', 'numeric');
+  codeControl.setAttribute('autocomplete', 'one-time-code');
+  codeControl.setAttribute('maxlength', '6');
   const nameField = input({ value: draft.name, placeholder: 'This device', label: 'This device',
     onInput: (value) => { draft.name = value; } });
   const pair = btn('Pair this browser', { icon: 'check', wide: true, onClick: async (event) => {
@@ -433,6 +436,7 @@ function pairingGate(info) {
   } });
   return el('div', { class: 'b-gate b-pairing' }, pairingIntro(),
     el('div', { class: 'b-gate__card b-pairing-form' },
+      el('div', { class: 'b-pairing-form__art', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
       el('div', { class: 'b-row', style: { gap: '12px', marginBottom: '12px' } },
         flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
         el('div', {}, eyebrow('Yildirim · Bento'), el('h1', { text: 'Pair this browser' }))),
@@ -440,5 +444,5 @@ function pairingGate(info) {
       info?.url ? chip(info.url, { sm: true }) : null,
       el('div', { class: 'b-stack', style: { margin: '18px 0' } }, codeField, nameField, errorLine),
       pair,
-      hint('The token stays in this browser. The Bento UI reads the same endpoints as the classic dashboard.')));
+      hint('Your token stays in this browser. Pair only on a network you trust.')));
 }

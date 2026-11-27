@@ -3059,3 +3059,18 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 /* Bidi: Latin runs and standalone numbers must not mirror inside Persian RTL
    prose — each table cell and code span resolves its own base direction. */
 .markdown :is(td, th, code) { unicode-bidi: plaintext; }
+
+/* Pairing is a first-class Bento workspace, not a connection error. */
+.b-pairing { position: relative; isolation: isolate; overflow: hidden; gap: 28px; }
+.b-pairing::before, .b-pairing::after { content: ''; position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; }
+.b-pairing::before { width: 42rem; height: 42rem; top: -23rem; right: -12rem; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%); }
+.b-pairing::after { width: 38rem; height: 38rem; bottom: -24rem; left: -10rem; background: radial-gradient(circle, color-mix(in srgb, var(--violet) 25%, transparent), transparent 70%); }
+.b-pairing-form { position: relative; overflow: hidden; padding: clamp(26px, 4vw, 42px); width: min(480px, 100%); box-shadow: 0 30px 80px rgba(0,0,0,.2); }
+.b-pairing-form > :not(.b-pairing-form__art) { position: relative; z-index: 1; }
+.b-pairing-form h1 { margin: 4px 0; }
+.b-pairing-form p { line-height: 1.6; }
+.b-pairing-form__art { position: absolute; right: -60px; top: -100px; width: 260px; height: 260px; pointer-events: none; opacity: .45; }
+.b-pairing-form__art i { position: absolute; inset: 20px; border: 1px solid var(--accent); border-radius: 42%; transform: rotate(35deg) scaleY(.65); }
+.b-pairing-form__art i:nth-child(2) { transform: rotate(-35deg) scaleY(.65); border-color: var(--ink-soft); }
+.b-pairing-form__art i:nth-child(3) { inset: 62px; border-radius: 50%; border-color: var(--accent); }
+.b-pairing-form input[inputmode="numeric"] { font-size: 22px; letter-spacing: .2em; font-variant-numeric: tabular-nums; }

@@ -859,6 +859,11 @@ fun BentoServerScreen(
                 )
             }
         }
+        BentoTileCard(wide = true, tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE) {
+            BentoLabel("Auto-start")
+            BentoCheckRow(status.autoStart, "Start with the phone", onToggle = { viewModel.setAutoStart(!status.autoStart) }, strike = false)
+            BentoHint("Keeps the local server available when the network returns. Android may restrict background starts; open the app if it does not start.")
+        }
         BentoTileCard(wide = true, pad = BentoPad.LARGE) {
             BentoLabel("Local name")
             BentoInput(hostname, { hostname = it }, "Local name", icon = "globe")

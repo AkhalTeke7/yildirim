@@ -174,7 +174,7 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoStart(enabled: Boolean) {
         manager.setAutoStart(enabled)
         _flash.value = if (enabled) {
-            "The server comes back whenever the app starts"
+            "Auto-start enabled — starting the server and restoring it after reboot"
         } else {
             "Auto-start is off — the server only runs when you start it"
         }

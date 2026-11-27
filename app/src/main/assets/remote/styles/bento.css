@@ -3074,3 +3074,29 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-pairing-form__art i:nth-child(2) { transform: rotate(-35deg) scaleY(.65); border-color: var(--ink-soft); }
 .b-pairing-form__art i:nth-child(3) { inset: 62px; border-radius: 50%; border-color: var(--accent); }
 .b-pairing-form input[inputmode="numeric"] { font-size: 22px; letter-spacing: .2em; font-variant-numeric: tabular-nums; }
+
+/* Compact pairing controls with a single real input for typing, editing and paste. */
+.b-pairing-form > .b-stack { gap: 10px; }
+.b-pairing-form .b-field { flex: none; min-height: 64px; padding: 9px 14px 9px 10px; gap: 12px; border-radius: 20px; }
+.b-pairing-form .b-field__badge { width: 40px; height: 40px; border-radius: 14px; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--surface)); }
+.b-pairing-form .b-field:nth-child(2) .b-field__badge { color: var(--violet); background: color-mix(in srgb, var(--violet) 18%, var(--surface)); }
+.b-pairing-form .b-field__badge > svg { width: 21px; height: 21px; }
+.b-pairing-form .b-field__label { font-size: 9px; }
+.b-pairing-form .b-field .b-input { font-size: 15px; line-height: 1.4; }
+.b-pairing-form .b-btn { min-height: 50px; padding: 12px 20px; }
+.b-pairing-form .b-btn svg { width: 20px; height: 20px; }
+.b-pairing-form .b-hint[role="alert"]:empty { display: none; }
+.b-code-entry { position: relative; min-width: 0; direction: ltr; }
+.b-pairing-form .b-code-entry .b-input, .b-pairing-digits {
+  font: 600 19px/1.4 'JetBrains Mono', monospace;
+  letter-spacing: .14em;
+  font-variant-numeric: tabular-nums;
+}
+.b-pairing-form .b-code-entry .b-input::placeholder { font: 500 13px/1.4 'Inter', sans-serif; letter-spacing: 0; }
+.b-pairing-form .b-code-entry.has-digits .b-input { color: transparent; caret-color: var(--accent); }
+.b-code-entry .b-input::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.b-pairing-digits { position: absolute; inset: 0; color: var(--ink); pointer-events: none; white-space: pre; overflow: hidden; }
+.b-pairing-digit { display: inline-block; }
+.b-pairing-digit.is-entering { animation: b-pairing-digit-in .3s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes b-pairing-digit-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .b-pairing-digit.is-entering { animation: none; } }

@@ -275,11 +275,13 @@ fun BentoGlyph(
     flowerInk: Color? = null,
     /** Dense chrome: the palette's resting flower, not the icon's own tint. */
     quiet: Boolean = false,
+    /** Pure stroke vector path without the icon sheet's translucent backing fill. */
+    plain: Boolean = false,
 ) {
     val art = remember(name) { BENTO_SHEET_GLYPHS[name] }
     val paths = remember(name) { BentoGlyphPaths.paths(name) }
     val filled = remember(name) { name in BentoGlyphPaths.FILLED }
-    if (decorated) {
+    if (decorated && !plain) {
         val base = bentoBadgeStyle(name, state, quiet)
         val badge = if (flower != null) base.copy(background = flower, ink = flowerInk ?: flower) else base
         // A danger mark is the tilted squircle whatever the section asked for.
@@ -294,10 +296,10 @@ fun BentoGlyph(
                 BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.70f), 2.3f)
             }
         }
-    } else if (art != null) {
+    } else if (art != null && !plain) {
         BentoSheetGlyphCanvas(art, tint, modifier.size(size))
     } else {
-        BentoGlyphCanvas(paths, filled, tint, modifier.size(size), 1.8f)
+        BentoGlyphCanvas(paths, filled, tint, modifier.size(size), if (plain) 2.3f else 1.8f)
     }
 }
 

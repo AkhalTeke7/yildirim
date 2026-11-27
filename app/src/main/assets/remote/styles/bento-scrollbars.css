@@ -30,8 +30,8 @@ html::-webkit-scrollbar-button, *::-webkit-scrollbar-button {
 /* Chromium gives the standard scrollbar-width precedence over WebKit styling.
    Reset only the existing thin rails; do not override intentional hidden rails. */
 @supports not (-moz-appearance: none) {
-  .b-app, .b-sheet, .b-desktop-sidebar__nav,
-  .b-market-desktop-controls .b-timeframes { scrollbar-width: auto; }
+  .b-app, .b-sheet, .b-sheet > .b-stack, .b-drawer__body, .b-dossier-body,
+  .b-desktop-sidebar__nav, .b-market-desktop-controls .b-timeframes { scrollbar-width: auto; }
 }
 /* Firefox uses native thin scrollbars and follows the current Bento palette. */
 @supports (-moz-appearance: none) {

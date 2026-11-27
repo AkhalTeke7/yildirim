@@ -244,13 +244,14 @@ function buildDrawer() {
       el('div', { class: 'b-grow' }, el('div', { class: 'b-brand__name', text: 'Yildirim' }),
         el('span', { class: 'b-brand__sub', text: 'Bento UI' })),
       circleBtn('close', { onClick: () => setMenu(false), size: 'sm' })),
-    ...groups, connectionRow,
-    el('div', { class: 'b-drawer__group' },
-      eyebrow('This browser'),
-      el('div', { class: 'b-row b-row--wrap' },
-        chip(session.name || status?.device?.name || 'this browser', { sm: true }),
-        btn('Unpair', { sm: true, variant: 'quiet', onClick: unpair })),
-      hint('Served by the phone. Nothing leaves this device except what the API already sends.')));
+    el('div', { class: 'b-drawer__body' },
+      ...groups, connectionRow,
+      el('div', { class: 'b-drawer__group' },
+        eyebrow('This browser'),
+        el('div', { class: 'b-row b-row--wrap' },
+          chip(session.name || status?.device?.name || 'this browser', { sm: true }),
+          btn('Unpair', { sm: true, variant: 'quiet', onClick: unpair })),
+        hint('Served by the phone. Nothing leaves this device except what the API already sends.'))));
 }
 
 async function unpair() {

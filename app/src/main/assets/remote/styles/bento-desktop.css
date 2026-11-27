@@ -19,7 +19,7 @@ body { background: var(--page); }
 .b-desktop-live { display: inline-flex; align-items: center; gap: 6px; font: 700 9px 'JetBrains Mono', monospace; letter-spacing: .12em; text-transform: uppercase; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); padding: 8px 12px; }
 .b-desktop-live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .b-desktop-live.is-live { background: var(--accent); color: var(--on-accent); }
-.b-desktop-sidebar { display: flex; flex-direction: column; position: fixed; inset: 10px auto 10px 10px; width: calc(var(--desktop-sidebar) - 10px); padding: 18px 10px 10px; border: 1px solid var(--hairline); border-radius: 28px; background: var(--page-2); z-index: 30; }
+.b-desktop-sidebar { display: flex; flex-direction: column; position: fixed; inset: 10px auto 10px 10px; width: calc(var(--desktop-sidebar) - 10px); padding: 18px 10px 10px; border: 0; border-radius: 28px 0 28px 28px; --cutout-bg: var(--page-2); --cutout-btn: 44px; --cutout-gap: 8px; --cutout-btn-r: 15px; --cutout-ear: 17px; filter: drop-shadow(0 0 1px var(--hairline-strong)) drop-shadow(0 18px 40px rgba(0, 0, 0, .42)); z-index: 30; }
 .b-desktop-brand { display: flex; align-items: center; gap: 10px; padding: 0 9px 22px; }
 .b-desktop-brand strong { font: 700 19px 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
 .b-desktop-brand .b-eyebrow { display: block; font-size: 7px; letter-spacing: .18em; margin-top: 1px; }
@@ -326,6 +326,35 @@ body { background: var(--page); }
 /* Wide dialogs are centered working surfaces rather than phone bottom sheets. */
 .b-sheet-layer { align-items: center; padding: 28px; }
 .b-sheet { width: min(840px, calc(100vw - 80px)); max-height: calc(100dvh - 56px); border-radius: 28px; border: 1px solid var(--hairline); padding: 26px; }
+.b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet)) {
+  --cutout-btn: 50px;
+  --cutout-gap: 9px;
+  --cutout-btn-r: 17px;
+  --cutout-ear: 20px;
+  border: 0;
+  border-radius: 28px 0 28px 28px;
+  padding: 0;
+}
+.b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet)) > .b-sheet__head {
+  padding: 24px calc(var(--cutout-n) + var(--cutout-ear) + 12px) 16px 26px;
+  min-height: calc(var(--cutout-n) + var(--cutout-ear) + 4px);
+}
+.b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet)) > .b-stack {
+  padding: 0 26px 26px;
+}
+.b-sheet.b-dossier-sheet {
+  --cutout-btn: 48px;
+  --cutout-gap: 8px;
+  --cutout-btn-r: 16px;
+  --cutout-ear: 18px;
+  border-radius: 30px 0 30px 30px;
+}
+.b-sheet.b-dossier-sheet > .b-stack { padding: 0; }
+.b-sheet.b-dossier-lightbox > .b-sheet__head {
+  padding: 22px calc(var(--cutout-n) + var(--cutout-ear) + 12px) 14px 24px;
+  min-height: calc(var(--cutout-n) + var(--cutout-ear) + 4px);
+}
+.b-sheet.b-dossier-lightbox > .b-stack { padding: 0 22px 22px; }
 .b-sheet__handle { display: none; }
 .b-sheet .b-textarea { min-height: 220px; }
 .b-toast-layer { bottom: 24px; left: calc(50% + var(--desktop-sidebar) / 2); }
@@ -1097,6 +1126,26 @@ body { background: var(--page); }
 .b-workspace--journal.has-workspace-columns > .b-workspace-column--navigation,
 .b-workspace--journal.has-workspace-columns > .b-workspace-column--content { grid-row: 3; }
 
-/* A corner close stays large enough to tap, including in the desktop rail. */
-.b-desktop-sidebar__head > .b-corner-close { width: 54px; height: 54px; min-width: 54px; flex-basis: 54px; margin: -18px -10px 0 0; }
-.b-region--heading .b-corner-close { width: 54px; height: 54px; min-width: 54px; flex-basis: 54px; }
+/* A corner close nests flush in the sidebar's top-right cutout, and stays crisp inline. */
+.b-desktop-sidebar__head {
+  padding-right: calc(var(--cutout-n) + var(--cutout-ear) - 4px);
+  min-height: calc(var(--cutout-n) + var(--cutout-ear) - 14px);
+}
+.b-desktop-sidebar__head > .b-corner-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--cutout-btn);
+  height: var(--cutout-btn);
+  min-width: var(--cutout-btn);
+  flex: 0 0 var(--cutout-btn);
+  margin: 0;
+  border-radius: var(--cutout-btn-r);
+}
+.b-region--heading .b-corner-close {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  flex-basis: 44px;
+  border-radius: 15px;
+}

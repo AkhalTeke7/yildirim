@@ -366,6 +366,10 @@ fun BentoSettingsScreen(
                         if (!catalog.keyless) {
                             BentoInput(providerKeys[catalog.id].orEmpty(), { providerKeys = providerKeys + (catalog.id to it) }, "API key", password = true)
                             BentoInput(modelValue, { providerModels = providerModels + (catalog.id to it) }, "Model")
+                            if (catalog.freeModel.isNotBlank()) {
+                                BentoPillButton(catalog.freeLabel, { providerModels = providerModels + (catalog.id to catalog.freeModel); providerUrls = providerUrls + (catalog.id to catalog.baseUrl) }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sparkles")
+                            }
+                            BentoHint(catalog.freeNote)
                             if (catalog.requiresBaseUrl) {
                                 BentoInput(baseUrlValue, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
                             }

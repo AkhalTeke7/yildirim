@@ -17,6 +17,8 @@ const providers = [
   { id: 'saved', name: 'Saved provider', hasKey: true, saved: true, apiKey: 'abc••••••', defaultModel: 'model' },
   { id: 'new', name: 'New provider', hasKey: false, saved: false, defaultModel: 'model' },
   { id: 'custom', name: 'Custom endpoint', requiresBaseUrl: true, hasKey: false },
+  { id: 'google', name: 'Google Gemini', defaultModel: 'gemini-2.5-flash', freeModel: 'gemini-2.5-flash-lite', freeLabel: 'Choose free-tier model', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', freeNote: 'A paid project is billed; verify your billing tier.' },
+  { id: 'openrouter', name: 'OpenRouter', hasKey: false, defaultModel: 'openrouter/free', freeModel: 'openrouter/free', baseUrl: 'https://openrouter.ai/api/v1', customBaseUrl: 'https://other.example/v1', freeNote: 'The free router selects an available free model.' },
 ];
 let saved;
 api.get = async (path) => {
@@ -31,6 +33,27 @@ const ctx = { parts: [], go: (route) => routes.push(route), toast() {}, closeShe
 const overview = await settings(ctx); document.body.append(overview);
 assert.equal(overview.querySelectorAll('.b-settings-index__card').length, 5);
 assert.equal(overview.querySelectorAll('.b-settings-index__card.b-span-2').length, 1);
+const art = [...overview.querySelectorAll('.b-settings-index__art')];
+assert.equal(art.length, 5, 'each settings card has an ornament');
+assert.equal(new Set(art.map((item) => item.dataset.motif)).size, 5, 'drawings do not repeat on the same visit');
+for (const item of art) {
+  assert.match(item.dataset.motif, /^leaf-(0[1-9]|1[0-9]|2[0-4])$/);
+  assert.equal(item.getAttribute('aria-hidden'), 'true');
+  assert.equal(item.getAttribute('style'), null, 'generic clipped positioning is removed');
+  const svg = item.querySelector('svg');
+  assert.equal(svg.getAttribute('preserveAspectRatio'), 'xMidYMid meet');
+  assert.equal(svg.getAttribute('style'), null, 'random transforms do not crop the art');
+}
+
+const realRandom = Math.random;
+Math.random = () => 0;
+const firstDeal = await settings(ctx);
+Math.random = () => 0.999;
+const secondDeal = await settings(ctx);
+Math.random = realRandom;
+assert.notDeepEqual([...firstDeal.querySelectorAll('.b-settings-index__art')].map((item) => item.dataset.motif),
+  [...secondDeal.querySelectorAll('.b-settings-index__art')].map((item) => item.dataset.motif),
+  'different random deals give different artwork');
 assert.match(overview.textContent, /1 linked/);
 assert.match(overview.textContent, /1 with keys/);
 assert.match(overview.textContent, /1 saved/);
@@ -49,4 +72,24 @@ key.value = 'new-secret'; key.dispatchEvent(new window.Event('input', { bubbles:
 [...document.querySelectorAll('.b-sheet button')].find((btn) => btn.textContent === 'Save key').click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(saved.id, 'new'); assert.equal(saved.apiKey, 'new-secret'); assert.equal(saved.makeActive, false);
+const routerCard = [...list.querySelectorAll('.b-provider-card')].find((tile) => tile.textContent.includes('OpenRouter'));
+[...routerCard.querySelectorAll('button')].find((btn) => btn.textContent === 'Configure').click();
+const sheet = document.querySelector('.b-sheet');
+assert(sheet.textContent.includes('free router selects'));
+const endpoint = sheet.querySelector('input[aria-label*="base URL"]');
+assert.equal(endpoint.value, 'https://other.example/v1');
+[...sheet.querySelectorAll('button')].find((btn) => btn.textContent === 'Use free model router').click();
+assert.equal(sheet.querySelector('input[aria-label="Model"]').value, 'openrouter/free');
+assert.equal(endpoint.value, 'https://openrouter.ai/api/v1', 'free router resets an overridden endpoint');
+[...sheet.querySelectorAll('button')].find((btn) => btn.textContent === 'Save key').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(saved.model, 'openrouter/free');
+assert.equal(saved.baseUrl, 'https://openrouter.ai/api/v1');
+const googleCard = [...list.querySelectorAll('.b-provider-card')].find((tile) => tile.textContent.includes('Google Gemini'));
+[...googleCard.querySelectorAll('button')].find((btn) => btn.textContent === 'Configure').click();
+const googleSheet = document.querySelector('.b-sheet');
+assert(googleSheet.textContent.includes('paid project is billed'));
+[...googleSheet.querySelectorAll('button')].find((btn) => btn.textContent === 'Choose free-tier model').click();
+assert.equal(googleSheet.querySelector('input[aria-label="Model"]').value, 'gemini-2.5-flash-lite');
+closeSheet();
 console.log('OK — settings directory and all provider configuration');

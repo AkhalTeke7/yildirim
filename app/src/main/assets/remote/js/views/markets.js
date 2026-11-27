@@ -22,6 +22,7 @@ import {
   button, chip, clear, el, field, fmt, classicIcon as icon, icon as themedIcon, iconButton as sharedIconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
+import { createColorPicker } from '../color-picker.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
 // These controls belong to the shared chart, even when it is hosted by Bento.
@@ -166,16 +167,21 @@ export default async function marketsView(ctx, container, feature) {
   dmenuHead.append(el('div', { class: 'chart-dmenu__heading' }, dmenuTitle, dmenuSubtitle),
     el('span', { class: 'chart-dmenu__grip', 'aria-hidden': 'true', text: '⠿' }));
   drawingMenu.append(dmenuHead, el('div', { class: 'chart-dmenu__sep' }), dmenuList);
-  const selectedColor = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Line color',
-    onInput: event => menuChart().setSelectedStyle({ color: event.target.value }) });
-  const selectedFill = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Fill color',
-    onInput: event => menuChart().setSelectedStyle({ fillColor: event.target.value }) });
-  drawingMenu.append(selectedColor, selectedFill);
-  const targetColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#22a86d', 'aria-label': 'Target zone color',
-    onInput: event => menuChart().setSelectedStyle({ targetColor: event.target.value }) });
-  const stopColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#e34f57', 'aria-label': 'Stop zone color',
-    onInput: event => menuChart().setSelectedStyle({ stopColor: event.target.value }) });
-  drawingMenu.append(targetColorProbe, stopColorProbe);
+  // The same picker as Appearance, including cancel and theme-specific styling.
+  const chartColorPicker = (label, value, onApply) => {
+    const picker = createColorPicker({ value, label,
+      variant: document.documentElement.dataset.bentoUi === 'bento' ? 'bento' : 'classic', onApply });
+    const trigger = picker.trigger;
+    Object.defineProperty(trigger, 'value', { get: () => trigger.dataset.value || value,
+      set: (next) => { trigger.dataset.value = next; picker.setValue(next); } });
+    trigger.value = value;
+    return trigger;
+  };
+  const selectedColor = chartColorPicker('Line color', '#f0b90b', color => menuChart().setSelectedStyle({ color }));
+  const selectedFill = chartColorPicker('Fill color', '#f0b90b', fillColor => menuChart().setSelectedStyle({ fillColor }));
+  const targetColorProbe = chartColorPicker('Target zone color', '#22a86d', targetColor => menuChart().setSelectedStyle({ targetColor }));
+  const stopColorProbe = chartColorPicker('Stop zone color', '#e34f57', stopColor => menuChart().setSelectedStyle({ stopColor }));
+  [selectedColor, selectedFill, targetColorProbe, stopColorProbe].forEach(node => { node.hidden = true; node.style.display = 'none'; drawingMenu.append(node); });
 
   const FILL_TOOLS = new Set(['rect', 'ellipse', 'channel']);
   const SHARED_TOOLS = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
@@ -296,10 +302,10 @@ export default async function marketsView(ctx, container, feature) {
       rows.push(dmenuRow({ icon: 'clock', label: 'New time alert', onClick: () => reviewTimeAlert(drawing.t1) }));
     }
     // Line colour — a filled dot standing in for the phone's tinted circle icon.
-    rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: drawing?.tool === 'text' ? 'Text color' : colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => selectedColor.click() }));
+    rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: drawing?.tool === 'text' ? 'Text color' : colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => { selectedColor.value = cssColorOrDefault(drawing?.color || selection[0]?.color); selectedColor.click(); } }));
     // Fill colour + opacity, fillable tools only.
     if (fills.length) {
-      rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => selectedFill.click() }));
+      rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => { selectedFill.value = cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color); selectedFill.click(); } }));
       rows.push(dmenuRow({ icon: 'droplet', label: 'Fill opacity', trailing: opacityMixed ? 'Mixed' : `${Math.round(opacityNow * 100)}%`,
         choices: OPACITY_STEPS.map(value => ({ value, label: `${Math.round(value * 100)}%` })),
         selectedChoice: opacityNow,
@@ -380,7 +386,7 @@ export default async function marketsView(ctx, container, feature) {
     // own editor and is movable as a separate chart drawing.
     if (single && drawing.tool === 'text') {
       rows.push(dmenuRow({ icon: 'text', label: 'Edit text', onClick: editDrawingText }));
-    } else if (single) {
+    } else if (single && ['trend', 'ray', 'line', 'h', 'v', 'rect', 'ellipse', 'channel'].includes(drawing.tool)) {
       rows.push(dmenuRow({ icon: 'text', label: 'Edit note', onClick: editDrawingNote }));
       const notePosition = NOTE_POSITION_CHOICES.includes(drawing.notePosition) ? drawing.notePosition : 'top-left';
       rows.push(dmenuRow({ icon: 'text', label: 'Text position', trailing: NOTE_POSITION_LABELS[notePosition],
@@ -1082,11 +1088,8 @@ export default async function marketsView(ctx, container, feature) {
   off.push(() => window.removeEventListener('resize', onAnchorMove));
   off.push(() => closeGroupSheet());
   updatePinnedTools();
-  const drawingColor = el('input', {
-    class: 'chart-drawing-color', type: 'color', value: '#f0b90b', title: 'Drawing colour',
-    'aria-label': 'Drawing colour',
-    onInput: (event) => chart.setDrawingStyle({ color: event.target.value }),
-  });
+  const drawingColor = chartColorPicker('Drawing colour', '#f0b90b', color => chart.setDrawingStyle({ color }));
+  drawingColor.classList.add('chart-drawing-color');
   const drawingWidth = el('select', {
     class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
     onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
@@ -2006,15 +2009,10 @@ export default async function marketsView(ctx, container, feature) {
           el('span', { style: { width: '14px', height: '14px', borderRadius: '3px', background: shown, border: '1px solid rgba(128,128,128,.6)' } }),
           el('span', { text: option.label }));
         }),
-        el('label', { class: `chip chip--button${activeBackground === 'custom' ? ' chip--active' : ''}`, title: 'Pick any colour' },
+        el('div', { class: `chip chip--button${activeBackground === 'custom' ? ' chip--active' : ''}`, title: 'Pick any colour' },
           el('span', { text: 'Custom' }),
-          el('input', {
-            type: 'color',
-            value: /^#[0-9a-f]{6}$/i.test(customBackground) ? customBackground : '#101010',
-            style: { width: '22px', height: '18px', padding: '0', border: '0', background: 'none', cursor: 'pointer' },
-            'aria-label': 'Custom chart background colour',
-            onChange: (event) => applyBackground({ color: event.target.value }),
-          })),
+          chartColorPicker('Custom chart background', /^#[0-9a-f]{6}$/i.test(customBackground) ? customBackground : '#101010',
+            color => applyBackground({ color }))),
       ]),
       sectionLabel('', 'Candles'),
       el('div', { class: 'candle-settings' },
@@ -2027,9 +2025,9 @@ export default async function marketsView(ctx, container, feature) {
             el('label', { class: 'candle-settings__toggle' },
               el('input', { type: 'checkbox', checked: candleAppearance[show] !== false,
                 onChange: event => updateCandles({ [show]: event.target.checked }) }), el('span', { text: label })),
-            ...[[up, 'up'], [down, 'down']].map(([key, direction]) => el('label', { class: 'candle-settings__swatch' },
-              el('input', { type: 'color', value: candleAppearance[key] || (direction === 'up' ? candleColors.bull : candleColors.bear) || '#000000',
-                'aria-label': `${label} ${direction} color`, onChange: event => updateCandles({ [key]: event.target.value }) }))))),
+            ...[[up, 'up'], [down, 'down']].map(([key, direction]) => el('div', { class: 'candle-settings__swatch' },
+              chartColorPicker(`${label} ${direction}`, candleAppearance[key] || (direction === 'up' ? candleColors.bull : candleColors.bear) || '#000000',
+                color => updateCandles({ [key]: color })))))),
       ),
       sectionLabel('', 'Candle presets'),
       el('div', { class: 'row row--wrap' }, themes.map((theme) => {
@@ -2216,7 +2214,7 @@ export default async function marketsView(ctx, container, feature) {
       if (kind === 'COLOR') {
         return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__colors' }, (spec.options || []).length
           ? spec.options.map((hex) => el('button', { class: `indicator-swatch${String(value).toLowerCase() === String(hex).toLowerCase() ? ' is-on' : ''}`, type: 'button', title: hex, 'aria-label': hex, style: { background: hex }, onClick: () => commit(hex) }))
-          : [el('input', { class: 'indicator-settings__color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff', 'aria-label': spec.title || spec.id, onInput: (e) => { draft.settings[spec.id] = e.target.value; } })]));
+          : [chartColorPicker(spec.title || spec.id, /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff', color => commit(color))]));
       }
       if (kind === 'TIMEFRAME') {
         return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__chips' }, ['1','5','15','60','240','1D','1W'].map((tf) => el('button', { class: `indicator-chip${String(value) === tf ? ' is-on' : ''}`, type: 'button', text: tf, 'aria-pressed': String(String(value)===tf), onClick: () => commit(tf) }))));

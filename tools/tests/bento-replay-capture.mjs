@@ -104,10 +104,20 @@ const openButton = await (async () => {
 })();
 // The Bento sheet picks a legal start date from the availability probe itself.
 await until(() => !openButton.disabled, 'Open replay to enable', 8000);
+assert(window.document.querySelector('[aria-label="Choose replay end date"]'), 'the archive offers an end date');
+assert(!window.document.body.textContent.includes('Months of context'), 'context is fixed, not an editable field');
 openButton.click();
 // Bento's own replay panel, mounted into the shared chart's replay host.
 await until(() => Boolean(window.document.querySelector('.b-replay-panel:not([hidden])')), 'the Bento replay panel');
 await wait(300);
+const openCall = historyCalls.map(call => { try { return JSON.parse(call.body); } catch { return null; } }).find(call => call?.action === 'open');
+assert.equal(openCall.lookbackMonths, 1, 'one month of prior context is sent to the phone');
+assert(Number.isFinite(openCall.endExclusive) && openCall.endExclusive > 0, 'the chosen inclusive end is sent as an exclusive UTC-5 boundary');
+const nextButton = [...window.document.querySelectorAll('.b-replay-panel button')].find((b) => /\+1 candle/i.test(text(b)));
+nextButton.click();
+await until(() => historyCalls.some(call => /"action"\s*:\s*"next"/.test(call.body)), 'bounded next request');
+const nextCall = historyCalls.map(call => { try { return JSON.parse(call.body); } catch { return null; } }).find(call => call?.action === 'next');
+assert.equal(nextCall.endExclusive, openCall.endExclusive, 'the server receives the same end boundary for every step');
 
 // ---- Journal, from the replay panel — the real Bento route.
 const journalButton = [...window.document.querySelectorAll('.b-replay-panel button')].find((b) => /journal/i.test(text(b)));

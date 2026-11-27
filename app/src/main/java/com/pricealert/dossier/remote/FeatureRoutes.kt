@@ -303,13 +303,19 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         val minutes = ReplayClock.normalize(body.optInt("timeframeMinutes", 1))
                         val months = body.optInt("lookbackMonths", ReplayClock.LOOKBACK_MONTHS)
                             .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
+                        // An optional exclusive limit bounds both returned bars and journal settlement.
+                        // Older clients omit it and retain the reserved-day behavior.
+                        val requestedEnd = if (body.has("endExclusive")) {
+                            body.optLong("endExclusive", 0L).also { require(it > 0L) { "Invalid replay end timestamp" } }
+                        } else Long.MAX_VALUE
                         when (action) {
                             "open" -> {
                                 val day = LocalDate.parse(body.text("date", 10))
                                 val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
                                 val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
                                 val end = store.last(symbol)?.time
-                                val ceiling = end?.let(ReplayClock::reservedDayStart)
+                                val ceiling = end?.let { minOf(ReplayClock.reservedDayStart(it), requestedEnd) }
+                                require(requestedEnd > start) { "Replay end must be after start" }
                                 val first = if (ceiling != null && start < ceiling) store.atOrAfter(symbol, start) else null
                                 // A weekend or data gap can skip a valid requested day straight
                                 // into the reserved day. Neither the start nor the seed may
@@ -338,7 +344,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 require(after > 0) { "Invalid replay timestamp" }
                                 val steps = body.optInt("steps", 1).coerceIn(1, MAX_REPLAY_BURST)
                                 if (steps <= 1) {
-                                    val ceiling = store.last(symbol)?.let { ReplayClock.reservedDayStart(it.time) }
+                                    val ceiling = store.last(symbol)?.let { minOf(ReplayClock.reservedDayStart(it.time), requestedEnd) }
                                     val next = store.next(symbol, after)
                                     if (next == null || (ceiling != null && next.time >= ceiling)) {
                                         JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
@@ -387,7 +393,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     // not limited by one HTTP round trip per candle. Same laws:
                                     // no invented bars, only the gap candle is withheld, the
                                     // reserved day is never served.
-                                    val ceiling = store.last(symbol)?.let { ReplayClock.reservedDayStart(it.time) }
+                                    val ceiling = store.last(symbol)?.let { minOf(ReplayClock.reservedDayStart(it.time), requestedEnd) }
                                     var cursor = after
                                     var revealedBars = 0
                                     var gapStop = false
@@ -2156,6 +2162,9 @@ private fun Route.aiRoutes(deps: ServerDeps) {
                                 .put("requiresBaseUrl", catalog.requiresBaseUrl)
                                 .put("models", JSONArray(catalog.models))
                                 .put("defaultModel", catalog.defaultModel)
+                                .put("freeModel", catalog.freeModel)
+                                .put("freeLabel", catalog.freeLabel)
+                                .put("freeNote", catalog.freeNote)
                                 .put("saved", saved != null)
                                 .put("hasKey", saved?.apiKey?.isNotBlank() == true)
                                 // Only ever the masked form — a stored key never

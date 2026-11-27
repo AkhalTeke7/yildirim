@@ -41,7 +41,7 @@ object LineIconPaths {
             "M10 20a2.2 2.2 0 0 0 4 0",
         ),
         "cursor" to listOf("M5 3l14 8-6 2-2 6z"),
-        "trend" to listOf("M6 17L18 7", "M4 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0", "M16 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0"),
+        "trend" to listOf("M6.8 17.2 17.2 6.8", "M3.8 18.7a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 0 0-4.2 0z", "M16 5.3a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 0 0-4.2 0z"),
         "ray" to listOf("M6 18L20 5", "M16 5h4v4", "M3 19a2 2 0 1 0 4 0 2 2 0 0 0-4 0"),
         "extended" to listOf("M3 20L21 4", "M3 16v4h4", "M17 4h4v4"),
         "hline" to listOf("M3 12h18", "M7 9v6", "M17 9v6"),

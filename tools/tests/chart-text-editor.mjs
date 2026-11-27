@@ -282,8 +282,11 @@ function pressOutside() {
   family.value = 'Inter';
   family.dispatchEvent(new window.Event('change', { bubbles: true }));
   const swatch = document.querySelector('.chart-text-editor__color');
-  swatch.value = '#ff3366';
-  swatch.dispatchEvent(new window.Event('input', { bubbles: true }));
+  swatch.click();
+  const hex = document.querySelector('.color-picker-hex input');
+  hex.value = '#ff3366';
+  hex.dispatchEvent(new window.Event('input', { bubbles: true }));
+  document.querySelector('.color-picker-apply').click();
   await wait();
   assert.equal(document.querySelector('.chart-text-editor__toggle--bold').getAttribute('aria-pressed'), 'true');
   assert.equal(document.querySelector('.chart-text-editor__size').textContent, '22', 'the size steps through the presets (16 → 18 → 22)');

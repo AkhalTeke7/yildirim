@@ -13,6 +13,7 @@ const PATHS = {
   menu: ['M4 7h16M4 12h16M4 17h16'],
   bolt: ['M13 3 6 13h5l-1 8 8-11h-5z'],
   bell: ['M6 17V11a6 6 0 0 1 12 0v6l2 2H4z', 'M10 21h4'],
+  alertBell: ['M6 17V11a6 6 0 0 1 12 0v6l2 2H4z', 'M10 21h4', 'M3.5 7.5C2.4 8.8 2 10.1 2 11.5', 'M20.5 7.5c1.1 1.3 1.5 2.6 1.5 4', 'M12 3v2'],
   trend: ['M6 18 18 6', 'M3.5 18.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z', 'M16.5 5.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z'],
   // The artifact's Long / Short mark: a two-segment trail that ends in a
   // corner arrow. `trend` above is the *drawing tool* — a bare diagonal with

@@ -1568,7 +1568,11 @@ p { margin: 0; }
 .b-ai-message .codeblock pre { margin: 0; border-radius: 0; }
 .b-ai-message .spoiler { border: 0; border-radius: 6px; padding: 2px 6px; background: var(--ghost); }
 .b-ai-message .spoiler:not(.spoiler--open) .spoiler__text { filter: blur(5px); }
-.b-result-card:not(:has(.b-tile__spark)) { min-height: 0 !important; }
+/* Compact empty heroes only on the phone; desktop positions the value
+   absolutely and requires a real card height even without a sparkline. */
+@media (max-width: 720px) {
+  .b-result-card:not(:has(.b-tile__spark)) { min-height: 0; }
+}
 @media (max-width: 720px) {
   /* Phone chat: the thread takes the whole remaining height — no max-height cap. */
   .b-chat-workspace .b-region--provider > .b-tile { padding: 16px; }
@@ -2361,10 +2365,10 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-check-group--rust { --cg: var(--rust); --cg-ink: var(--on-rust); --cg-accent: var(--ck-peach); }
 .b-check-group--slate { --cg: var(--slate); --cg-ink: var(--on-slate); --cg-accent: var(--ck-lilac); }
 .b-check-group--olive { --cg: var(--olive); --cg-ink: var(--on-olive); --cg-accent: var(--ck-lime); }
-.b-check-group > .b-tile__art { position: absolute; top: 0; right: 0; width: min(300px, 100%); height: 210px; z-index: 0; pointer-events: none; overflow: hidden; color: var(--cg-accent); }
+.b-check-group > .b-tile__art { position: absolute; top: 0; right: 0; width: min(300px, 100%); height: min(210px, 100%); z-index: 0; pointer-events: none; overflow: hidden; color: var(--cg-accent); }
 .b-check-group__art { position: absolute; inset: 0; width: 100%; height: 100%; }
 .b-check-group__head { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
-.b-check-group__badge { display: grid; place-items: center; flex: none; }
+.b-check-group__badge { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: color-mix(in srgb, #000 32%, transparent); color: var(--cg-ink); }
 /* The mark on a group card is a shadow under a glyph, not a second dark
    disc: the artifact prints the flower at 32% black and the pictogram in
    the card's own ink, which is what keeps MARKET / SETUP / RISK readable
@@ -3121,3 +3125,55 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
   .b-settings-index__card { min-height: 175px; padding: 16px; }
   .b-settings-index__value { font-size: 21px; }
 }
+
+/* Settings artwork stays fully inside each card at phone and desktop widths. */
+.b-settings-index__card > .b-settings-index__art {
+  position: absolute; inset: auto 9% auto auto; top: 50%;
+  width: min(40%, 164px); height: min(72%, 164px);
+  transform: translateY(-50%); opacity: .32; overflow: visible;
+  pointer-events: none;
+}
+[dir='rtl'] .b-settings-index__card > .b-settings-index__art { right: auto; left: 9%; }
+.b-settings-index__card > .b-settings-index__art svg {
+  display: block; width: 100%; height: 100%; transform: none;
+}
+
+/* AI providers: balanced cards with contained, app-native artwork. */
+.b-provider-card { min-height: 190px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+.b-provider-card > .b-settings-index__art { position: absolute; inset: auto 9% auto auto; top: 50%; width: min(36%, 155px); height: min(72%, 155px); transform: translateY(-50%); opacity: .3; overflow: visible; pointer-events: none; }
+[dir='rtl'] .b-provider-card > .b-settings-index__art { right: auto; left: 9%; }
+.b-provider-card > .b-settings-index__art svg { width: 100%; height: 100%; transform: none; }
+.b-provider-card__head, .b-provider-card__description, .b-provider-card__footer { position: relative; z-index: 1; }
+.b-provider-card__head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.b-provider-card__mark { width: 38px; height: 38px; display: grid; place-items: center; flex: none; border-radius: 13px; background: color-mix(in srgb, currentColor 14%, transparent); font: 700 19px 'Space Grotesk', sans-serif; }
+.b-provider-card__identity { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.b-provider-card__name { font: 700 20px/1.1 'Space Grotesk', sans-serif; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.b-provider-card__status, .b-provider-card__description { font: 500 12px/1.45 'Inter', sans-serif; opacity: .75; }
+.b-provider-card__description { margin: 0; max-width: 65%; }
+.b-provider-card__footer { margin-top: auto; display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.b-provider-card__model { max-width: 100%; overflow-wrap: anywhere; font: 600 10px/1.4 'JetBrains Mono', monospace; opacity: .72; }
+.b-provider-card .b-btn--ghost { background: color-mix(in srgb, var(--page) 70%, transparent); color: #fff; border-color: transparent; }
+.b-provider-sheet { width: min(600px, 100%); }
+.b-provider-sheet .b-title { font-size: clamp(25px, 4vw, 34px); }
+.b-provider-dialog { display: grid; gap: 14px; }
+.b-provider-dialog__intro { display: flex; align-items: center; gap: 12px; padding: 15px; border-radius: 20px; background: var(--violet-soft); color: var(--violet-soft-ink); }
+.b-provider-dialog__icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 12px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.b-provider-dialog__intro strong { font: 700 15px 'Space Grotesk', sans-serif; }
+.b-provider-dialog__intro p { margin: 4px 0 0; opacity: .8; font-size: 12px; line-height: 1.45; }
+.b-provider-dialog__field { display: grid; gap: 7px; min-width: 0; }
+.b-provider-dialog__label { color: var(--ink-soft); font: 700 10px 'JetBrains Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+.b-provider-dialog__input { width: 100%; min-width: 0; min-height: 46px; padding: 11px 14px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-2); color: var(--ink); font: 500 14px 'Inter', sans-serif; }
+.b-provider-dialog__input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.b-provider-dialog__hint, .b-provider-dialog__notice { color: var(--ink-dim); font: 400 12px/1.5 'Inter', sans-serif; margin: 0; }
+.b-provider-dialog__notice { padding: 10px 12px; border-radius: 12px; background: var(--ghost); }
+.b-provider-dialog__active { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
+.b-provider-dialog__actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+@media (max-width: 400px) { .b-provider-card__description { max-width: 100%; } .b-provider-dialog__actions { grid-template-columns: 1fr 1fr; } }
+
+/* Checklist: Persian text stays legible and joins correctly, without Latin tracking. */
+.b-check-group__label.b-check-text--fa { font: 600 15px/1.5 'Vazirmatn', sans-serif; letter-spacing: normal; text-transform: none; text-align: start; overflow-wrap: anywhere; }
+.b-check-row__label.b-check-text--fa { font: 500 16px/1.7 'Vazirmatn', sans-serif; letter-spacing: normal; text-align: start; overflow-wrap: anywhere; }
+.b-question-editor input, .b-question-editor textarea { font-family: 'Vazirmatn', 'Inter', sans-serif; }
+/* Keep the phone's bell-and-satellites composition centred in the empty card. */
+.b-alert-document .b-armed-alerts .b-empty { width: 100%; box-sizing: border-box; justify-items: center; text-align: center; }
+.b-alert-document .b-armed-alerts .b-empty__art { flex: none; }

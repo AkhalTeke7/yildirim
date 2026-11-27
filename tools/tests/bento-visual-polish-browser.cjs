@@ -142,7 +142,8 @@ async function main() {
       bg: getComputedStyle(node).color,
       ink: getComputedStyle(node.querySelector('g:last-child')).stroke,
     }));
-    assert(phone.paths.some((path) => path.startsWith('M9 3h6')), 'empty state draws a phone, not a warning glyph');
+    assert(phone.paths.some((path) => path.startsWith('M6 17V11')), 'empty state draws the ringing bell from the phone design');
+    assert(phone.paths.some((path) => path.startsWith('M3.5 7.5')), 'bell includes ringing marks');
     assert(contrast(phone.ink, phone.bg) >= 4, `${theme}: phone glyph must contrast with the flower`);
   }
   await page.evaluate(async () => (await import('/js/bento/theme.js')).setBentoTheme('day'));

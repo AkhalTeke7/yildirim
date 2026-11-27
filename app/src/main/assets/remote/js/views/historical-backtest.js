@@ -2,8 +2,8 @@ import {api} from '../api.js';
 import {button, el, field, modal} from '../ui.js';
 import {aggregateHistory, mergeAggregated, mergeReplayBars, advanceHistoryTrade} from '../historical-simulation.js';
 import {
-  REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS,
-  minutesForInterval, intervalForMinutes, labelForMinutes, clampLookbackMonths, nextSpeed, normalizeMinutes,
+  REPLAY_STEP_MS,
+  minutesForInterval, intervalForMinutes, labelForMinutes, nextSpeed, normalizeMinutes,
 } from '../replay-timeframes.js';
 
 /**
@@ -50,7 +50,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     d.setUTCDate(Math.min(day, last));
     return d.getTime() + 5 * 3600_000;
   };
-  let lookbackMonths = REPLAY_LOOKBACK_MONTHS;
+  const lookbackMonths = 1;
   /** Provider code from the phone (`XAUUSD`), used for the chart title. */
   let providerSymbol = '';
   /** True once the chart has been handed over; before that it is still live. */
@@ -91,7 +91,7 @@ export function openHistoricalBacktest(symbol, host = null) {
   const rangeNote = el('p', { class: 'history-note', hidden: true });
   const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', value: '2000-01-01', type: 'date' });
   const time = field({ label: 'Start time (HH:MM, UTC−5)', value: '00:00', type: 'time' });
-  const lookback = field({ label: 'Months of context before start', value: String(REPLAY_LOOKBACK_MONTHS), type: 'number' });
+  const endDate = field({ label: 'End date (inclusive, UTC−5)', type: 'date' });
 
   const request = (action, extra = {}) => api.post('/api/markets/history', { symbol, action, ...extra });
   function setMessage(text) { if (!disposed) message.textContent = text; }
@@ -186,14 +186,14 @@ export function openHistoricalBacktest(symbol, host = null) {
     oldestMs = Number(info.first) || 0;
     lastMs = Number(info.last) || 0;
     indexWarning.hidden = !info.differentFeed;
-    if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start date, time and lookback.' : 'No history on this phone yet.');
+    if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start and end date.' : 'No history on this phone yet.');
     // The backtest never reaches into the reserved day: it stays on the chart.
     // The earliest start carries the chosen months of context, so the picker is
     // clamped to what the archive can serve instead of failing on start.
     const applyWindow = () => {
       if (lastMs) date.input.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
       else date.input.removeAttribute('max');
-      const months = clampLookbackMonths(lookback.input.value);
+      const months = lookbackMonths;
       if (oldestMs) {
         let floorMs = calendarMonths(reservedDayStart(oldestMs), months);
         while (oldestMs > calendarMonths(floorMs, -months)) floorMs += DAY_MS;
@@ -203,7 +203,7 @@ export function openHistoricalBacktest(symbol, host = null) {
         if (date.input.max && date.input.value > date.input.max && date.input.max >= earliest) date.input.value = date.input.max;
         const latest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : 'the newest downloaded day';
         rangeNote.textContent = date.input.max && earliest > date.input.max
-          ? `Not enough history for ${months} months of context. Download more history or reduce the context.`
+          ? `Not enough history for one month of context. Download more history.`
           : `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
         rangeNote.hidden = false;
       } else {
@@ -215,11 +215,13 @@ export function openHistoricalBacktest(symbol, host = null) {
           rangeNote.hidden = true;
         }
       }
+      endDate.input.min = date.input.min;
+      endDate.input.max = date.input.max;
+      if (!endDate.input.value || (endDate.input.max && endDate.input.value > endDate.input.max)) endDate.input.value = endDate.input.max;
+      if (endDate.input.min && endDate.input.value < endDate.input.min) endDate.input.value = endDate.input.min;
       syncDownloadButton();
     };
     applyWindow();
-    // Raising the lookback pushes the earliest allowed start further out.
-    lookback.input.oninput = applyWindow;
     // Availability is what enables the start button; refresh it here or it stays
     // disabled until some later repaint happens to run.
     syncDownloadButton();
@@ -293,12 +295,16 @@ export function openHistoricalBacktest(symbol, host = null) {
         return;
       }
       // Whatever date the user picks, it must carry its months of prior data.
-      const months = clampLookbackMonths(lookback.input.value);
+      const months = lookbackMonths;
       if (oldestMs && oldestMs > calendarMonths(reservedDayStart(start), -months)) {
         setMessage(`That date needs ${months} months of earlier history. ${rangeNote.textContent}`);
         return;
       }
-      lookbackMonths = months;
+      const endExclusive = Date.parse(`${endDate.input.value}T00:00:00-05:00`) + DAY_MS;
+      if (!Number.isFinite(endExclusive) || endExclusive <= start || endDate.input.value < date.input.value ||
+          (endDate.input.min && endDate.input.value < endDate.input.min) || (endDate.input.max && endDate.input.value > endDate.input.max)) {
+        setMessage('Choose an end date on or after the start, within the available history.'); return;
+      }
       busy = true;
       syncDownloadButton();
       try {
@@ -307,13 +313,14 @@ export function openHistoricalBacktest(symbol, host = null) {
           time: time.input.value || '00:00',
           lookbackMonths,
           timeframeMinutes: timeframe,
+          endExclusive,
         });
         if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
         if (data.symbol) providerSymbol = data.symbol;
         // `candles` is the revealed tip at the chosen moment; `context` is months
         // of earlier history already aggregated to the selected timeframe.
         const newest = lastMs || Number(data.end) || 0;
-        const ceiling = newest ? reservedDayStart(newest) : Number.MAX_SAFE_INTEGER;
+        const ceiling = Math.min(endExclusive, newest ? reservedDayStart(newest) : Number.MAX_SAFE_INTEGER);
         const seed = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => Number(bar.t) < ceiling);
         bars = seed.slice(0, REPLAY_SEED_BARS);
         if (!bars.length) { setMessage('No replayable bars remain before the final reserved day.'); return; }
@@ -354,7 +361,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     // However long the session plays, the reserved day is never revealed.
     if (bars.at(-1).t >= sessionEnd) {
       running = false;
-      setMessage('End of the offered history — the newest downloaded day stays on the chart.');
+      setMessage('End of the selected replay period.');
       paint();
       return false;
     }
@@ -369,6 +376,7 @@ export function openHistoricalBacktest(symbol, host = null) {
         positionOpen: !!position,
         allowGap,
         steps,
+        endExclusive: sessionEnd,
       });
       if (disposed) return false;
       const hitGap = Boolean(data.gap);
@@ -376,7 +384,7 @@ export function openHistoricalBacktest(symbol, host = null) {
       const chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
       if (!chunk.length) {
         if (hitGap) pauseAtReplayGap();
-        else { running = false; setMessage('End of the offered history — the newest downloaded day stays on the chart.'); }
+        else { running = false; setMessage('End of the selected replay period.'); }
         return false;
       }
       // Aggregate real minutes only. A fabricated tail can conceal the next gap.
@@ -524,7 +532,8 @@ export function openHistoricalBacktest(symbol, host = null) {
     note, indexWarning, vpnNote, message,
     el('div', { class: 'history-row' }, download),
     el('p', { class: 'history-note', text: 'Keep this panel open while downloading. Stopping or closing the panel stops future periods; an in-flight period may finish on the phone. Completed periods are retained.' }),
-    el('div', { class: 'history-row' }, date, time, lookback),
+    el('div', { class: 'history-row' }, date, time, endDate),
+    el('p', { class: 'history-note', text: 'One calendar month of earlier history is included automatically; the end date is inclusive.' }),
     rangeNote,
     open,
     el('p', { class: 'history-note', text: 'The replay runs on the main chart behind this panel. Its own top timeframe selector drives the replay; Play, +1 candle, Speed and Exit live in the floating controls over the candles.' }));

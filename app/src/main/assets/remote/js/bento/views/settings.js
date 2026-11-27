@@ -21,7 +21,7 @@ import {
 } from '../theme.js';
 import {
   btn, chip, circleBtn, crumb, el, eyebrow, hint, icon, input, label, mono, openSheet,
-  render, scrollRow, select, textarea, tile, titleRow, toggle,
+  render, scrollRow, select, textarea, tile, titleRow, toggle, motif,
 } from '../kit.js';
 
 export default async function settingsView(ctx) {
@@ -46,6 +46,25 @@ function control(title, caption, ...children) {
 
 /* ------------------------------------------------------------- the index */
 
+/* Pick different drawings from the existing botanical/weather artwork on each
+   visit. Their original SVG viewBox is contained in the safe area of a card. */
+function settingsArtworks(count) {
+  const pool = Array.from({ length: 24 }, (_, i) => i + 1);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, count).map((number) => {
+    const artwork = motif(`leaf-${String(number).padStart(2, '0')}`);
+    artwork.classList.add('b-settings-index__art');
+    // The generic card motif intentionally crops and rotates. Settings uses a
+    // restrained, complete drawing instead, fitted by its own CSS.
+    artwork.removeAttribute('style');
+    artwork.querySelector('svg')?.removeAttribute('style');
+    return artwork;
+  });
+}
+
 async function overview(ctx) {
   const settings = await getSettings();
   const [providers, skills] = await Promise.all([
@@ -62,13 +81,15 @@ async function overview(ctx) {
     { id: 'ai', title: 'AI providers', value: keyed === null ? 'Unavailable' : `${keyed} with keys`, tone: 'lime', icon: 'key' },
     { id: 'skills', title: 'Custom skills', value: custom === null ? 'Unavailable' : `${custom} saved`, tone: 'plum', icon: 'sparkles', wide: true },
   ];
+  const artworks = settingsArtworks(index.length);
   return el('div', { class: 'b-stack b-settings-overview' },
     titleRow('Settings'),
     hint('Manage your workspace and phone-backed services.'),
     el('div', { class: 'b-settings-index' }, ...index.map((entry, index) => tile({
-      tone: entry.tone, wide: entry.wide, art: entry.wide ? 'ab' : 'bc', pad: 'lg',
+      tone: entry.tone, wide: entry.wide, pad: 'lg',
       class: 'b-settings-index__card', attrs: { 'data-settings-section': entry.id }, click: () => ctx.go(`settings/${entry.id}`),
     },
+      artworks[index],
       el('div', { class: 'b-settings-index__top' },
         icon(entry.icon, 40), mono(String(index + 1).padStart(2, '0'))),
       el('div', { class: 'b-settings-index__copy' },
@@ -179,7 +200,7 @@ async function bots(ctx) {
   function botTile(name, configured, stored, tokenKey, chatKey, tone) {
     return tile({ tone, wide: true, pad: 'lg', class: 'b-bot-card b-form-card' },
       el('div', { class: 'b-row b-row--between' },
-        label(name), chip(configured ? 'Configured' : 'Not configured', { sm: true, active: Boolean(configured) })),
+        label(name), chip(configured ? 'Configured' : 'no key · not configured', { sm: true, active: Boolean(configured) })),
       hint('Blank keeps the stored token. Type clear to remove it.'), label('Bot token'),
       input({ type: 'password', label: `${name} bot token`, placeholder: configured
         ? 'leave blank to keep the stored token · clear to remove' : 'paste the bot token',
@@ -220,28 +241,33 @@ async function providers(ctx, focusedProviderId = null) {
     const ready = (entry) => entry.keyless || entry.hasKey;
     const readyRows = allRows.filter(ready);
     const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
+    const artworks = settingsArtworks(rows.length);
     return [
       crumb('Settings / AI', () => ctx.go('settings')),
       titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'AI providers'),
       focusedProviderId ? btn('All AI providers', { sm: true, variant: 'ghost', icon: 'chevronLeft', onClick: () => ctx.go('settings/ai') })
         : hint(`${readyRows.length} of ${allRows.length} providers have a key or need none. Configure any provider here; keys stay on the phone.`),
       ...rows.map((provider, index) => tile({
-        tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, art: 'bc', pad: 'lg',
+        tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, pad: 'lg', class: 'b-provider-card',
       },
-        el('div', { class: 'b-row b-row--between' },
-          el('strong', { class: 'b-tile__value b-tile__value--md', text: provider.name }),
+        artworks[index],
+        el('div', { class: 'b-provider-card__head' },
+          el('span', { class: 'b-provider-card__mark', 'aria-hidden': 'true', text: provider.name.slice(0, 1).toUpperCase() }),
+          el('div', { class: 'b-provider-card__identity' },
+            el('strong', { class: 'b-provider-card__name', text: provider.name }),
+            el('span', { class: 'b-provider-card__status', text: provider.keyless ? 'No key needed' : provider.hasKey ? 'Key saved on phone' : 'no key · not configured' })),
           provider.active ? chip('active', { sm: true, active: true }) : null),
-        hint(provider.keyless ? 'no key needed' : provider.hasKey
-          ? `key ${provider.apiKey || 'stored'}` : 'no key'),
-        provider.saved ? mono(`model ${provider.model || provider.defaultModel || '—'}`) : null,
-        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
-          btn('Configure', { sm: true, variant: 'ghost', onClick: () => openProvider(ctx, provider, reload) }),
-          provider.active || !ready(provider) ? null : btn('Activate', { sm: true, onClick: () => report(ctx,
-            () => activateProvider(provider.id), `${provider.name} is the active provider`).then(reload) }),
-          provider.hasKey ? btn('Test', { sm: true, variant: 'quiet', onClick: () => report(ctx,
-            () => testProvider(provider.id), 'The provider answered') }) : null,
-          provider.saved ? btn('Remove', { sm: true, variant: 'quiet', onClick: () => report(ctx,
-            () => removeProvider(provider.id), `${provider.name} key removed`).then(reload) }) : null))),
+        el('p', { class: 'b-provider-card__description', text: provider.hint || 'Connect a provider to your workspace' }),
+        el('div', { class: 'b-provider-card__footer' },
+          el('span', { class: 'b-provider-card__model', text: provider.model || provider.defaultModel || 'Choose a model' }),
+          el('div', { class: 'b-row b-row--wrap' },
+            provider.keyless ? null : btn('Configure', { sm: true, variant: 'ghost', onClick: () => openProvider(ctx, provider, reload) }),
+            provider.active || !ready(provider) ? null : btn('Activate', { sm: true, onClick: () => report(ctx,
+              () => activateProvider(provider.id), `${provider.name} is the active provider`).then(reload) }),
+            provider.hasKey ? btn('Test', { sm: true, variant: 'ghost', onClick: () => report(ctx,
+              () => testProvider(provider.id), 'The provider answered') }) : null,
+            provider.saved ? btn('Remove', { sm: true, variant: 'ghost', onClick: () => report(ctx,
+              () => removeProvider(provider.id), `${provider.name} key removed`).then(reload) }) : null)))),
     ];
   }
 
@@ -265,41 +291,53 @@ export function openProvider(ctx, provider, reload) {
     apiKey: '', model: provider.model || provider.defaultModel || '',
     baseUrl: provider.customBaseUrl || provider.baseUrl || '', makeActive: Boolean(provider.active),
   };
-  const key = input({ type: 'password', label: 'API key', mono: true,
-    placeholder: provider.keyless ? 'not needed for this provider' : 'paste the key — or type clear to remove it',
-    onInput: (value) => { draft.apiKey = value; } });
-  const model = input({ value: draft.model, label: 'Model', onInput: (value) => { draft.model = value; } });
-  const baseUrl = input({ value: draft.baseUrl,
-    label: provider.requiresBaseUrl ? 'Custom API endpoint · Base URL' : 'Endpoint · HTTPS base URL',
-    onInput: (value) => { draft.baseUrl = value; } });
-  const activeRow = el('label', { class: 'b-row' }, toggle(draft.makeActive, (value) => { draft.makeActive = value; }),
-    label('Make this the active provider'));
+  const fieldControl = (title, value, placeholder, onInput, type = 'text') => {
+    const control = el('input', { class: 'b-provider-dialog__input', type, value,
+      placeholder, 'aria-label': title, autocomplete: type === 'password' ? 'off' : null });
+    control.value = value;
+    control.addEventListener('input', () => onInput(control.value));
+    return control;
+  };
+  const key = fieldControl('API key', '', 'Paste API key or type clear to remove', (value) => { draft.apiKey = value; }, 'password');
+  const model = fieldControl('Model', draft.model, 'Model identifier', (value) => { draft.model = value; });
+  const baseUrl = fieldControl(provider.requiresBaseUrl ? 'Custom API endpoint · Base URL' : 'Endpoint · HTTPS base URL',
+    draft.baseUrl, 'https://…/v1', (value) => { draft.baseUrl = value; });
+  const row = (title, control, copy) => el('label', { class: 'b-provider-dialog__field' },
+    el('span', { class: 'b-provider-dialog__label', text: title }), control,
+    copy ? el('span', { class: 'b-provider-dialog__hint', text: copy }) : null);
   const sheet = openSheet({
-    eyebrow: 'Provider key', title: provider.name,
-    body: el('div', { class: 'b-stack b-provider-form' },
-      tile({ tone: 'navy', wide: true, pad: 'lg', class: 'b-form-intro' }, label('01 · connection'),
-        hint(provider.hasKey ? 'A key is already saved. Blank keeps it; clear removes it.' : 'Connect this provider. Credentials stay on the phone.')),
-      tile({ wide: true, pad: 'lg', class: 'b-form-card' }, label('Secret credential'), key),
-      el('div', { class: 'b-grid b-form-grid' },
-        tile({ pad: 'lg', class: 'b-form-card' }, label('Model'), model),
-        tile({ pad: 'lg', class: 'b-form-card' }, label(provider.requiresBaseUrl ? 'Custom API endpoint' : 'Endpoint'), baseUrl)),
-      tile({ wide: true, pad: 'lg', class: 'b-form-card' }, activeRow),
-      btn('Test', { variant: 'ghost', wide: true, onClick: async () => {
-        // Classic saves a newly typed key before testing (masked echoes are ignored).
-        if (!draft.apiKey.includes('\u2022')) {
-          const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id, makeActive: false }), 'Key stored');
+    eyebrow: 'AI provider · secure connection', title: provider.name,
+    body: el('div', { class: 'b-provider-dialog' },
+      el('div', { class: 'b-provider-dialog__intro' },
+        el('span', { class: 'b-provider-dialog__icon' }, icon('key', 20, { bare: true })),
+        el('div', {}, el('strong', { text: provider.hasKey ? 'Key saved on your phone' : 'Connect your account' }),
+          el('p', { text: provider.hasKey ? 'Leave the key blank to keep it, or type clear to remove it.' : 'Your credential stays on your phone and is sent to the selected endpoint.' }))),
+      row('API key', key, provider.hasKey ? `Stored key ${provider.apiKey || '••••••'}` : 'Your key is never shown again.'),
+      row('Model', model, 'Enter the exact model ID supported by this provider.'),
+      provider.freeModel ? btn(provider.freeLabel || 'Use free model router', { variant: 'quiet', icon: 'sparkles', bareIcon: true, onClick: () => {
+        draft.model = provider.freeModel; model.value = draft.model;
+        draft.baseUrl = provider.baseUrl; baseUrl.value = draft.baseUrl;
+      } }) : null,
+      el('p', { class: 'b-provider-dialog__notice', text: provider.freeNote || 'Free access depends on your account and provider pricing; check before use.' }),
+      row('Endpoint', baseUrl, 'Use an HTTPS endpoint you trust.'),
+      el('label', { class: 'b-provider-dialog__active' }, toggle(draft.makeActive, (value) => { draft.makeActive = value; }),
+        el('span', { text: 'Use this provider in chat' })),
+      el('div', { class: 'b-provider-dialog__actions' },
+        btn('Test', { variant: 'ghost', onClick: async () => {
+          if (draft.apiKey && !draft.apiKey.includes('\u2022')) {
+            const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id, makeActive: false }), 'Key stored');
+            if (!saved.ok) return;
+          }
+          await report(ctx, () => testProvider(provider.id), 'The provider answered');
+        } }),
+        btn('Save key', { icon: 'check', bareIcon: true, onClick: async () => {
+          const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id }), `${provider.name} stored on the phone`);
           if (!saved.ok) return;
-        }
-        await report(ctx, () => testProvider(provider.id), 'The provider answered');
-      } }),
-      btn('Save key', { icon: 'check', wide: true, onClick: async () => {
-        const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id }),
-          `${provider.name} stored on the phone`);
-        if (!saved.ok) return;
-        ctx.closeSheet();
-        await reload();
-      } })),
+          ctx.closeSheet();
+          await reload();
+        } }))),
   });
+  sheet.panel.classList.add('b-provider-sheet');
   return sheet;
 }
 

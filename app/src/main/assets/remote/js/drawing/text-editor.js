@@ -71,6 +71,7 @@ export function createTextEditor(host, {
   limit = TEXT_NOTE_LIMIT,
   focusTarget = null,
   iconFactory = null,
+  colorPickerFactory = null,
   isRtl = (text) => /[\u0590-\u08ff]/.test(String(text || '')),
   onInput = null,
   onCommit = null,
@@ -125,7 +126,12 @@ export function createTextEditor(host, {
       class: 'chart-text-editor__toggle chart-text-editor__toggle--italic', type: 'button',
       'aria-pressed': 'false', 'aria-label': 'Italic', 'data-tip': 'Italic', text: 'I',
     });
-    const color = tag('input', { class: 'chart-text-editor__color', type: 'color', 'aria-label': 'Text color', 'data-tip': 'Text color' });
+    const colorPicker = colorPickerFactory({ value: value.color, label: 'Text',
+      variant: document.documentElement.dataset.bentoUi === 'bento' ? 'bento' : 'classic',
+      onApply: (color) => { change({ color: color.toLowerCase() }); focus(); } });
+    const color = colorPicker.trigger;
+    color.classList.add('chart-text-editor__color');
+    color.setAttribute('data-tip', 'Text color');
 
     const count = tag('span', { class: 'chart-text-editor__count' });
     const hint = tag('span', { class: 'chart-text-editor__hint', 'aria-hidden': 'true' });
@@ -141,15 +147,13 @@ export function createTextEditor(host, {
           tag('div', { class: 'chart-text-editor__toggles' }, bold, italic),
           color),
         tag('div', { class: 'chart-text-editor__foot' }, count, hint, submit)));
-    parts = { input, title, head, family, smaller, size, larger, bold, italic, color, count, hint, submit };
+    parts = { input, title, head, family, smaller, size, larger, bold, italic, color, colorPicker, count, hint, submit };
 
     input.addEventListener('input', () => {
       if (input.value.length > limit) input.value = input.value.slice(0, limit);
       change({ text: input.value });
     });
     family.addEventListener('change', () => { change({ fontFamily: family.value }); returnCaret(); });
-    color.addEventListener('input', () => change({ color: color.value }));
-    color.addEventListener('change', () => { change({ color: color.value }); returnCaret(); });
     smaller.addEventListener('click', () => step(-1));
     larger.addEventListener('click', () => step(1));
     bold.addEventListener('click', () => change({ fontWeight: value.fontWeight >= 600 ? weights.regular : weights.bold }));
@@ -209,7 +213,7 @@ export function createTextEditor(host, {
 
   // A press anywhere else means the user has moved on: keep what was typed.
   const onOutsidePress = (event) => {
-    if (!opened || card.contains(event.target)) return;
+    if (!opened || card.contains(event.target) || event.target.closest?.('.color-picker-layer')) return;
     finish();
   };
 
@@ -245,6 +249,7 @@ export function createTextEditor(host, {
     bold.setAttribute('aria-pressed', String(value.fontWeight >= 600));
     italic.setAttribute('aria-pressed', String(value.fontStyle === 'italic'));
     color.value = value.color;
+    parts.colorPicker.setValue(value.color);
     // The field wears the note's typeface, weight and slant; its size and
     // colour stay the interface's own so it is readable on every theme. The
     // true size and colour are on the chart, a few pixels away.

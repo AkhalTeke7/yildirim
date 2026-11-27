@@ -673,7 +673,7 @@ fun BentoChartWorkspace(
             )
         } else {
             Box(
-                Modifier.fillMaxWidth().height(420.dp).clip(Dossier.corner(28.dp))
+                Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp.dp * .55f).coerceIn(240.dp, 520.dp)).clip(Dossier.corner(28.dp))
                     .background(Dossier.bento.surface).border(1.dp, Dossier.bento.hairline, Dossier.corner(28.dp)),
                 contentAlignment = Alignment.Center,
             ) {

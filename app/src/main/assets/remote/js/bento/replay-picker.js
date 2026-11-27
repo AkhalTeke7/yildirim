@@ -14,11 +14,15 @@ const parts = (value) => {
 };
 
 export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') {
-  let selectedDate = initialDate, selectedTime = initialTime, min = '', max = '';
+  let selectedDate = initialDate, selectedEndDate = initialDate, selectedTime = initialTime, min = '', max = '', endMin = '', endMax = '';
   let { year, month } = parts(selectedDate) || { year: 2000, month: 0 };
   let opened = '';
   const dateValue = el('strong');
   const timeValue = el('strong');
+  const endValue = el('strong');
+  const endButton = el('button', { type: 'button', class: 'b-replay-picker__field',
+    'aria-expanded': 'false', 'aria-label': 'Choose replay end date', onClick: () => toggle('end') },
+    icon('calendar', 24, { bare: true }), el('span', {}, label('End date · UTC−5'), endValue), icon('chevronDown', 16, { bare: true }));
   const dateButton = el('button', { type: 'button', class: 'b-replay-picker__field',
     'aria-expanded': 'false', 'aria-label': 'Choose replay start date', onClick: () => toggle('date') },
     icon('calendar', 24, { bare: true }), el('span', {}, label('Start date · UTC−5'), dateValue), icon('chevronDown', 16, { bare: true }));
@@ -27,19 +31,23 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
     icon('clock', 24, { bare: true }), el('span', {}, label('Start time · UTC−5'), timeValue), icon('chevronDown', 16, { bare: true }));
   const panel = el('div', { class: 'b-replay-picker__panel', hidden: true });
   const node = el('div', { class: 'b-replay-picker' },
-    el('div', { class: 'b-replay-picker__fields' }, dateButton, timeButton), panel);
+    el('div', { class: 'b-replay-picker__fields' }, dateButton, timeButton, endButton), panel);
 
   function updateButtons() {
     const chosen = parts(selectedDate);
     dateValue.textContent = chosen ? new Intl.DateTimeFormat('en', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
       .format(new Date(Date.UTC(chosen.year, chosen.month, chosen.day))) : 'Choose a date';
+    const end = parts(selectedEndDate);
+    endValue.textContent = end ? new Intl.DateTimeFormat('en', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+      .format(new Date(Date.UTC(end.year, end.month, end.day))) : 'Choose a date';
+    endButton.setAttribute('aria-expanded', String(opened === 'end'));
     timeValue.textContent = `${selectedTime || '00:00'} · UTC−5`;
     dateButton.setAttribute('aria-expanded', String(opened === 'date'));
     timeButton.setAttribute('aria-expanded', String(opened === 'time'));
   }
   function toggle(next) {
     opened = opened === next ? '' : next;
-    if (opened === 'date') ({ year, month } = parts(selectedDate) || { year, month });
+    if (opened === 'date' || opened === 'end') ({ year, month } = parts(opened === 'end' ? selectedEndDate : selectedDate) || { year, month });
     paint();
   }
   function monthShift(amount) {
@@ -49,7 +57,8 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
   function canVisit(y, m) {
     const first = iso(y, m, 1);
     const last = iso(y, m, new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
-    return (!min || last >= min) && (!max || first <= max);
+    const lower = opened === 'end' ? endMin : min, upper = opened === 'end' ? endMax : max;
+    return (!lower || last >= lower) && (!upper || first <= upper);
   }
   function calendar() {
     const previous = new Date(Date.UTC(year, month - 1, 1));
@@ -60,7 +69,9 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
     const monthSelect = select(Array.from({ length: 12 }, (_, i) => ({ id: String(i),
       label: new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, i, 1))) })),
     String(month), (value) => { month = Number(value); paint(); }, { label: 'Month', icon: 'calendar', badgeSize: 22 });
-    const lower = Math.min(year, parts(min)?.year ?? 1900), upper = Math.max(year, parts(max)?.year ?? new Date().getUTCFullYear() + 1);
+    const lowerLimit = opened === 'end' ? endMin : min, upperLimit = opened === 'end' ? endMax : max;
+    const activeDate = opened === 'end' ? selectedEndDate : selectedDate;
+    const lower = Math.min(year, parts(lowerLimit)?.year ?? 1900), upper = Math.max(year, parts(upperLimit)?.year ?? new Date().getUTCFullYear() + 1);
     const yearSelect = select(Array.from({ length: Math.min(501, upper - lower + 1) }, (_, i) => ({ id: String(lower + i), label: String(lower + i) })),
       String(year), (value) => { year = Number(value); paint(); }, { label: 'Year', icon: 'calendar', badgeSize: 22 });
     const grid = el('div', { class: 'b-replay-calendar__grid', role: 'group', 'aria-label': 'Days of the selected month' },
@@ -70,10 +81,10 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
     const total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     for (let day = 1; day <= total; day += 1) {
       const value = iso(year, month, day);
-      const enabled = (!min || value >= min) && (!max || value <= max);
-      grid.append(el('button', { type: 'button', class: `b-replay-calendar__day${value === selectedDate ? ' is-selected' : ''}`,
-        disabled: !enabled, 'aria-label': value, 'aria-pressed': String(value === selectedDate), text: day,
-        onClick: () => { selectedDate = value; opened = ''; paint(); dateButton.focus(); } }));
+      const enabled = (!lowerLimit || value >= lowerLimit) && (!upperLimit || value <= upperLimit);
+      grid.append(el('button', { type: 'button', class: `b-replay-calendar__day${value === activeDate ? ' is-selected' : ''}`,
+        disabled: !enabled, 'aria-label': value, 'aria-pressed': String(value === activeDate), text: day,
+        onClick: () => { const isEnd = opened === 'end'; if (isEnd) selectedEndDate = value; else selectedDate = value; opened = ''; paint(); (isEnd ? endButton : dateButton).focus(); } }));
     }
     return [el('div', { class: 'b-replay-calendar__head' },
       arrow(-1, canVisit(previous.getUTCFullYear(), previous.getUTCMonth())), monthSelect, yearSelect,
@@ -103,7 +114,7 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
   }
   function paint() {
     updateButtons(); panel.hidden = !opened;
-    render(panel, ...(opened === 'date' ? calendar() : opened === 'time' ? clock() : []));
+    render(panel, ...(opened === 'date' || opened === 'end' ? calendar() : opened === 'time' ? clock() : []));
   }
   const date = {
     get value() { return selectedDate; },
@@ -112,7 +123,13 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
     get max() { return max; }, set max(value) { max = String(value || ''); paint(); },
     removeAttribute(name) { if (name === 'min') min = ''; if (name === 'max') max = ''; paint(); },
   };
+  const endDate = {
+    get value() { return selectedEndDate; }, set value(value) { selectedEndDate = String(value || ''); paint(); },
+    get min() { return endMin; }, set min(value) { endMin = String(value || ''); paint(); },
+    get max() { return endMax; }, set max(value) { endMax = String(value || ''); paint(); },
+    removeAttribute(name) { if (name === 'min') endMin = ''; if (name === 'max') endMax = ''; paint(); },
+  };
   const time = { get value() { return selectedTime; }, set value(value) { selectedTime = String(value || '00:00'); paint(); } };
   paint();
-  return { node, date, time };
+  return { node, date, time, endDate };
 }

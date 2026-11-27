@@ -1279,10 +1279,10 @@ export function emptyState(opts = {}) {
   // fixed box the art can never leave.
   return el('div', { class: 'b-empty' },
     el('div', { class: 'b-empty__art' },
-      flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 116,
+      flower({ glyphIcon: opts.icon || 'bell', shape: opts.shape, color: 'var(--violet)', size: 116,
         glyphScale: 1.9, glyphColor: opts.glyphColor || 'var(--accent)', class: 'b-empty__main' }),
-      flower({ color: 'var(--accent)', size: 40, class: 'b-empty__sat b-empty__sat--a' }),
-      flower({ color: 'var(--rose)', size: 26, class: 'b-empty__sat b-empty__sat--b' })),
+      flower({ shape: opts.shape, color: 'var(--accent)', size: 40, class: 'b-empty__sat b-empty__sat--a' }),
+      flower({ shape: opts.shape, color: 'var(--rose)', size: 26, class: 'b-empty__sat b-empty__sat--b' })),
     el('div', { class: 'b-empty__title', text: opts.title || 'Nothing here yet' }),
     hint(opts.text || ''),
     opts.action || null);

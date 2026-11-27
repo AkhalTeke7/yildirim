@@ -43,11 +43,12 @@ assert "it.group == group && it.menu && gateAllows(it.id, gate)" in design
 for route, screen in (("chart-style", "BentoChartStyleScreen("), ("indicators", "BentoIndicatorsScreen(")):
     assert f'"{route}" -> {screen}' in router, f"the {route} route no longer dispatches"
     assert f'composable("{route}")' in scaffold, f"the {route} destination is gone from the nav graph"
+assert 'composable("indicators/pane/{pane}")' in scaffold, "pane-scoped indicators destination is missing from the nav graph"
 
 # The chart is the only way in: the indicators chip and the sliders appearance
 # button. The appearance button opens the chart style page, replacing the old
 # colour dialog in Bento.
-assert 'onIndicators = { onNavigate("indicators") }' in trade
+assert 'onIndicators = { pane -> onNavigate("indicators/pane/$pane") }' in trade
 assert 'onOpenChartStyle = { onNavigate("chart-style") }' in trade
 assert "onOpenChartStyle: () -> Unit = {}," in markets  # BentoChartWorkspace + MarketCard
 assert "onOpenChartStyle = onOpenChartStyle," in markets  # BentoChartWorkspace -> MarketCard

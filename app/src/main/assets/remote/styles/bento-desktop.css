@@ -1068,7 +1068,7 @@ body { background: var(--page); }
   padding: 10px 72px 10px 14px;
   gap: 5px;
 }
-.b-chat-workspace .b-ai-composer .b-ai-composer__field .b-textarea { min-height: 32px !important; max-height: 105px; }
+.b-chat-workspace .b-ai-composer .b-ai-composer__field { max-height: 105px; }
 .b-chat-workspace .b-ai-composer__add { width: 38px; height: 38px; flex-basis: 38px; }
 .b-chat-workspace .b-ai-composer__send {
   position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
@@ -1077,3 +1077,8 @@ body { background: var(--page); }
 .b-chat-workspace .b-ai-composer__send:hover:not(:disabled) { transform: translateY(calc(-50% - 1px)); }
 [dir='rtl'] .b-chat-workspace .b-ai-composer { padding-left: 72px; padding-right: 14px; }
 [dir='rtl'] .b-chat-workspace .b-ai-composer__send { right: auto; left: 16px; }
+
+/* The settings directory is the navigation; no second sidebar. */
+.b-route-view--settings.b-settings-overview { display: grid; grid-template-columns: 1fr; }
+.b-route-view--settings.b-settings-overview > .b-settings-index { grid-column: 1 / -1; }
+.b-settings-index__card { min-height: 220px; }

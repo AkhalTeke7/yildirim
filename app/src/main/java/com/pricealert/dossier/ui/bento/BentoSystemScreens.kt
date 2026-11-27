@@ -92,61 +92,40 @@ private data class BentoSettingsPane(
 )
 
 private val BENTO_SETTINGS_PANES = listOf(
-    BentoSettingsPane("appearance", "Appearance", "Preferences", BentoTone.VIOLET, "sun", true),
-    BentoSettingsPane("engine", "Live alert engine", "Alerts", BentoTone.TEAL, "activity", false),
-    BentoSettingsPane("bots", "Telegram & Bale bots", "Messaging", BentoTone.NAVY, "send", false),
-    BentoSettingsPane("ai", "AI provider keys", "AI", BentoTone.LIME, "key", false),
-    BentoSettingsPane("skills", "Custom skills", "AI", BentoTone.PLUM, "sparkles", false),
+    BentoSettingsPane("appearance", "Appearance", "Appearance", BentoTone.VIOLET, "sliders", false),
+    BentoSettingsPane("engine", "Live alert engine", "Alert engine", BentoTone.TEAL, "activity", false),
+    BentoSettingsPane("bots", "Telegram & Bale bots", "Bots", BentoTone.NAVY, "send", false),
+    BentoSettingsPane("ai", "AI provider keys", "AI providers", BentoTone.LIME, "key", false),
+    BentoSettingsPane("skills", "Custom skills", "Custom skills", BentoTone.PLUM, "sparkles", true),
     BentoSettingsPane("remote", "Desktop mode", "Connection", BentoTone.INK, "desktop", true),
 )
 
-/** Compact settings navigation uses the dossier's actual organic icon badges,
- * not a second flower behind a glyph that is already decorated. */
+/** One numbered Bento card per settings destination. */
 @Composable
 private fun BentoSettingsIndexTile(
     entry: BentoSettingsPane,
-    remoteUrl: String?,
+    number: Int,
+    summary: String,
     modifier: Modifier = Modifier,
     onOpen: (String) -> Unit,
 ) {
+    val ink = bentoToneInk(entry.tone)
     BentoTileCard(
         modifier = modifier,
         tone = entry.tone,
         art = if (entry.wide) "ab" else "bc",
+        tall = true,
         pad = BentoPad.NORMAL,
         onClick = { onOpen(entry.id) },
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            BentoLabel(entry.group)
-            BentoGlyph("chevronRight", size = 26.dp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+            BentoFlowerMark(size = 40.dp, color = ink, glyphIcon = entry.icon, glyphColor = bentoToneSurface(entry.tone))
+            BentoMono(number.toString().padStart(2, '0'), color = ink.copy(alpha = 0.5f))
         }
-        if (entry.wide) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BentoSettingsMark(entry.icon)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    BentoValue(entry.title, fontSize = 20.sp)
-                    BentoHint(if (entry.id == "remote") remoteUrl ?: "Tap to start local server" else "Themes, custom palette & UI style")
-                }
-            }
-        } else {
-            BentoSettingsMark(entry.icon)
-            BentoValue(entry.title, fontSize = 17.sp)
-        }
-    }
-}
-
-/** One centred mark with one backing, rather than overlapping badge shadows. */
-@Composable
-private fun BentoSettingsMark(icon: String) {
-    val b = Dossier.bento
-    Box(
-        Modifier.size(42.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(b.surface2)
-            .border(1.dp, b.hairline, RoundedCornerShape(14.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        BentoGlyph(icon, size = 23.dp, tint = b.ink, decorated = false)
+        Spacer(Modifier.height(20.dp))
+        BentoLabel(entry.group)
+        BentoValue(summary, fontSize = 24.sp)
+        BentoMono("View details  →", color = ink.copy(alpha = 0.75f))
     }
 }
 
@@ -196,7 +175,7 @@ fun BentoSettingsScreen(
     var skillRune by remember { mutableStateOf("𐰀") }
     var skillPrompt by remember { mutableStateOf("") }
 
-    LaunchedEffect(part) { if (part.isNotBlank()) pane = part }
+    LaunchedEffect(part) { pane = part.ifBlank { "index" } }
     LaunchedEffect(flash) {
         if (flash != null) {
             delay(3_500L)
@@ -230,12 +209,25 @@ fun BentoSettingsScreen(
             "index" -> {
                 // Wide panes occupy a whole row; the compact pairs grow to the
                 // taller title rather than reserving a fixed empty tile height.
+                val botCount = listOf(
+                    settings.telegramBotToken.isNotBlank() && settings.telegramChatId.isNotBlank(),
+                    settings.baleBotToken.isNotBlank() && settings.baleChatId.isNotBlank(),
+                ).count { it }
+                val keyCount = PROVIDER_CATALOG.count { settings.providers[it.id]?.apiKey?.isNotBlank() == true }
+                fun summary(entry: BentoSettingsPane): String = when {
+                    entry.id == "appearance" -> settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
+                    entry.id == "engine" -> "Every tick"
+                    entry.id == "bots" -> "$botCount linked"
+                    entry.id == "ai" -> "$keyCount with keys"
+                    entry.id == "skills" -> "${customSkills.size} saved"
+                    else -> if (remoteStatus.running) "Serving" else "Stopped"
+                }
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     var index = 0
                     while (index < BENTO_SETTINGS_PANES.size) {
                         val entry = BENTO_SETTINGS_PANES[index]
                         if (entry.wide) {
-                            BentoSettingsIndexTile(entry, remoteStatus.url, Modifier.fillMaxWidth()) { pane = it }
+                            BentoSettingsIndexTile(entry, index + 1, summary(entry), Modifier.fillMaxWidth()) { pane = it }
                             index += 1
                         } else {
                             val next = BENTO_SETTINGS_PANES.getOrNull(index + 1)?.takeUnless { it.wide }
@@ -243,9 +235,9 @@ fun BentoSettingsScreen(
                                 Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                BentoSettingsIndexTile(entry, remoteStatus.url, Modifier.weight(1f).fillMaxHeight()) { pane = it }
+                                BentoSettingsIndexTile(entry, index + 1, summary(entry), Modifier.weight(1f).fillMaxHeight()) { pane = it }
                                 if (next != null) {
-                                    BentoSettingsIndexTile(next, remoteStatus.url, Modifier.weight(1f).fillMaxHeight()) { pane = it }
+                                    BentoSettingsIndexTile(next, index + 2, summary(next), Modifier.weight(1f).fillMaxHeight()) { pane = it }
                                 } else Spacer(Modifier.weight(1f))
                             }
                             index += if (next == null) 1 else 2
@@ -342,10 +334,10 @@ fun BentoSettingsScreen(
                 if (focusedCustomProvider) {
                     BentoPillButton("All AI providers", { onNavigate("settings/ai") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "chevronLeft")
                 } else {
-                    BentoHint("Active AIs only — " + PROVIDER_CATALOG.count { it.keyless || settings.providers[it.id]?.apiKey?.isNotBlank() == true } + " of " + PROVIDER_CATALOG.size + " providers are ready to use. Save a new key from Classic, Settings, AI to add another one.")
+                    BentoHint("All providers · " + PROVIDER_CATALOG.count { it.keyless || settings.providers[it.id]?.apiKey?.isNotBlank() == true } + " of " + PROVIDER_CATALOG.size + " ready. Add a key here to configure another provider.")
                 }
                 val providerCatalog = if (focusedCustomProvider) PROVIDER_CATALOG.filter { it.id == "custom" }
-                    else PROVIDER_CATALOG.filter { it.keyless || settings.providers[it.id]?.apiKey?.isNotBlank() == true }
+                    else PROVIDER_CATALOG
                 providerCatalog.forEach { catalog ->
                     val savedConfig = settings.providers[catalog.id]
                     val saved = savedConfig?.apiKey?.isNotBlank() == true
@@ -369,22 +361,26 @@ fun BentoSettingsScreen(
                                 BentoValue(catalog.name, fontSize = 19.sp)
                                 BentoHint(catalog.hint)
                             }
-                            BentoChip(if (saved) "Saved" else "No key", active = saved, outline = saved, sm = true)
+                            BentoChip(if (isActive) "Active" else if (catalog.keyless) "No key needed" else if (saved) "Saved" else "No key", active = isActive || saved, outline = saved, sm = true)
                         }
-                        BentoInput(providerKeys[catalog.id].orEmpty(), { providerKeys = providerKeys + (catalog.id to it) }, "API key", password = true)
-                        BentoInput(modelValue, { providerModels = providerModels + (catalog.id to it) }, "Model")
-                        if (catalog.requiresBaseUrl) {
-                            BentoInput(baseUrlValue, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
+                        if (!catalog.keyless) {
+                            BentoInput(providerKeys[catalog.id].orEmpty(), { providerKeys = providerKeys + (catalog.id to it) }, "API key", password = true)
+                            BentoInput(modelValue, { providerModels = providerModels + (catalog.id to it) }, "Model")
+                            if (catalog.requiresBaseUrl) {
+                                BentoInput(baseUrlValue, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
+                            }
+                            BentoPillButton("Save provider", {
+                                settingsViewModel.saveProvider(
+                                    catalog,
+                                    providerKeys[catalog.id].orEmpty(),
+                                    modelValue.ifBlank { savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel },
+                                    baseUrlValue,
+                                    isActive,
+                                )
+                            }, Modifier.fillMaxWidth(), if (isActive) BentoButtonVariant.QUIET else BentoButtonVariant.ACTION, "key")
+                        } else {
+                            BentoHint("This provider works without an API key.")
                         }
-                        BentoPillButton("Save provider", {
-                            settingsViewModel.saveProvider(
-                                catalog,
-                                providerKeys[catalog.id].orEmpty(),
-                                modelValue.ifBlank { savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel },
-                                baseUrlValue,
-                                true,
-                            )
-                        }, Modifier.fillMaxWidth(), if (isActive) BentoButtonVariant.QUIET else BentoButtonVariant.ACTION, "key")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BentoPillButton("Test", {
                                 settingsViewModel.testProvider(
@@ -394,7 +390,7 @@ fun BentoSettingsScreen(
                                     baseUrlValue,
                                 )
                             }, Modifier.weight(1f), BentoButtonVariant.GHOST, "send")
-                            BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(if (savedConfig != null) 1f else 1f), BentoButtonVariant.QUIET, "check")
+                            BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "check", enabled = !isActive && (saved || catalog.keyless))
                             if (savedConfig != null) {
                                 BentoPillButton("Remove", { settingsViewModel.removeProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
                             }

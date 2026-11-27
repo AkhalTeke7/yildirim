@@ -70,7 +70,7 @@ for token in (
     "b-ai-composer__add", "b-ai-composer__model", "b-ai-composer__send",
 ):
     assert token in ai_view, f"AI composer lost its reference part: {token}"
-assert ".b-chat-workspace .b-ai-composer .b-ai-composer__field .b-textarea" in bento_css
+assert ".b-chat-workspace .b-ai-composer .b-ai-composer__field {" in bento_css
 assert ".b-ai-composer__actions { display: flex;" in bento_css
 assert ".b-ai-composer__send {" in bento_css
 assert "grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px;" in desktop_css

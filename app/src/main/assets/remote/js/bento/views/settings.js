@@ -49,37 +49,32 @@ function control(title, caption, ...children) {
 async function overview(ctx) {
   const settings = await getSettings();
   const [providers, skills] = await Promise.all([
-    getProviders().catch(() => ({ providers: [] })),
-    getSkills().catch(() => ({ skills: [] })),
+    getProviders().catch(() => null),
+    getSkills().catch(() => null),
   ]);
-  const keyed = (providers.providers || []).filter((entry) => entry.hasKey).length;
-  const custom = (skills.skills || []).filter((entry) => !entry.builtin).length;
+  const keyed = providers ? (providers.providers || []).filter((entry) => entry.hasKey).length : null;
+  const custom = skills ? (skills.skills || []).filter((entry) => !entry.builtin).length : null;
+  const bots = [settings.telegramConfigured, settings.baleConfigured].filter(Boolean).length;
   const index = [
-    { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'sun', wide: true,
-      detail: `Browser theme · ${getBentoTheme()}` },
-    { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'activity',
-      detail: 'Every tick · no polling interval' },
-    { id: 'bots', title: 'Telegram & Bale bots', group: 'Messaging', tone: 'navy', icon: 'send',
-      detail: [settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected' },
-    { id: 'ai', title: 'AI provider keys', group: 'AI', tone: 'lime', icon: 'key',
-      detail: `${keyed} with keys` },
-    { id: 'skills', title: 'Custom skills', group: 'AI', tone: 'plum', icon: 'sparkles',
-      detail: custom ? `${custom} custom` : 'None yet' },
-
+    { id: 'appearance', title: 'Appearance', value: BENTO_THEMES.find((theme) => theme.id === getBentoTheme())?.label || 'Custom', tone: 'violet', icon: 'sliders' },
+    { id: 'engine', title: 'Alert engine', value: 'Every tick', tone: 'teal', icon: 'activity' },
+    { id: 'bots', title: 'Bots', value: `${bots} linked`, tone: 'navy', icon: 'send' },
+    { id: 'ai', title: 'AI providers', value: keyed === null ? 'Unavailable' : `${keyed} with keys`, tone: 'lime', icon: 'key' },
+    { id: 'skills', title: 'Custom skills', value: custom === null ? 'Unavailable' : `${custom} saved`, tone: 'plum', icon: 'sparkles', wide: true },
   ];
-  return el('div', { class: 'b-stack' },
+  return el('div', { class: 'b-stack b-settings-overview' },
     titleRow('Settings'),
-    hint('Browser appearance and phone-backed services.'),
-    ...index.map((entry) => tile({
+    hint('Manage your workspace and phone-backed services.'),
+    el('div', { class: 'b-settings-index' }, ...index.map((entry, index) => tile({
       tone: entry.tone, wide: entry.wide, art: entry.wide ? 'ab' : 'bc', pad: 'lg',
-      click: () => ctx.go(`settings/${entry.id}`),
+      class: 'b-settings-index__card', attrs: { 'data-settings-section': entry.id }, click: () => ctx.go(`settings/${entry.id}`),
     },
-      el('div', { class: 'b-row b-row--between' }, label(entry.group),
-        el('span', { class: 'b-settings-index__arrow', 'aria-hidden': 'true' }, icon('chevronRight', 18, { bare: true }))),
-      el('div', { class: 'b-settings-index__body' },
-        el('span', { class: 'b-settings-index__mark' }, icon(entry.icon, 24, { bare: true })),
-        el('div', {}, el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.title }), hint(entry.detail))))),
-  );
+      el('div', { class: 'b-settings-index__top' },
+        icon(entry.icon, 40), mono(String(index + 1).padStart(2, '0'))),
+      el('div', { class: 'b-settings-index__copy' },
+        label(entry.title), el('strong', { class: 'b-settings-index__value', text: entry.value }),
+        el('span', { class: 'b-settings-index__link' }, 'View details ', icon('chevronRight', 15, { bare: true })))))));
+
 }
 
 /* ------------------------------------------------------------ appearance */
@@ -222,15 +217,14 @@ async function providers(ctx, focusedProviderId = null) {
 
   function body() {
     const allRows = payload.providers || [];
-    // Only what is ready to use: the keyless demo and every provider with a saved key.
-    const ready = (entry) => entry.keyless || entry.saved || entry.hasKey;
-    const activeRows = allRows.filter(ready);
-    const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : activeRows;
+    const ready = (entry) => entry.keyless || entry.hasKey;
+    const readyRows = allRows.filter(ready);
+    const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
     return [
       crumb('Settings / AI', () => ctx.go('settings')),
-      titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'Active AI providers'),
+      titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'AI providers'),
       focusedProviderId ? btn('All AI providers', { sm: true, variant: 'ghost', icon: 'chevronLeft', onClick: () => ctx.go('settings/ai') })
-        : hint(`Only the AIs that are ready to use are listed — ${activeRows.length} of ${allRows.length} providers. Save a new key from the phone (Classic → Settings → AI) to add another one here.`),
+        : hint(`${readyRows.length} of ${allRows.length} providers have a key or need none. Configure any provider here; keys stay on the phone.`),
       ...rows.map((provider, index) => tile({
         tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, art: 'bc', pad: 'lg',
       },
@@ -241,8 +235,8 @@ async function providers(ctx, focusedProviderId = null) {
           ? `key ${provider.apiKey || 'stored'}` : 'no key'),
         provider.saved ? mono(`model ${provider.model || provider.defaultModel || '—'}`) : null,
         el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
-          btn('Key', { sm: true, variant: 'ghost', onClick: () => openProvider(ctx, provider, reload) }),
-          provider.active ? null : btn('Activate', { sm: true, onClick: () => report(ctx,
+          btn('Configure', { sm: true, variant: 'ghost', onClick: () => openProvider(ctx, provider, reload) }),
+          provider.active || !ready(provider) ? null : btn('Activate', { sm: true, onClick: () => report(ctx,
             () => activateProvider(provider.id), `${provider.name} is the active provider`).then(reload) }),
           provider.hasKey ? btn('Test', { sm: true, variant: 'quiet', onClick: () => report(ctx,
             () => testProvider(provider.id), 'The provider answered') }) : null,

@@ -3,6 +3,16 @@ package com.pricealert.dossier.ui.markets
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,7 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,6 +43,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +63,6 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
@@ -157,6 +171,7 @@ internal fun PriceChart(
     // Explicit price scale. null = auto-fit to the visible bars.
     var userSpan by remember(viewportKey) { mutableStateOf<Double?>(null) }
     var userMid by remember(viewportKey) { mutableStateOf<Double?>(null) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     // In-progress drawing while the finger is down.
     var draft by remember(resetKey) { mutableStateOf<ChartDrawing?>(null) }
     var pendingDrawingStart by remember(resetKey, tool) { mutableStateOf<Pair<Long, Double>?>(null) }
@@ -381,12 +396,12 @@ internal fun PriceChart(
     fun zoomTime(ratio: Float, pivotX: Float, box: ChartBox) {
         if (!pivotX.isFinite() || ratio <= 0f) return
         val (anchorBar, fraction) = pivotOf(box, pivotX)
-        applyTimeScale(timeScaleValue() / ratio, anchorBar, fraction)
+        applyTimeScale(timeScaleValue() / chartPinchZoomFactor(ratio), anchorBar, fraction)
     }
 
     fun zoomTimeFromDrag(dx: Float, pivotX: Float, box: ChartBox) {
         if (dx == 0f) return
-        val factor = exp(dx * 0.006f)
+        val factor = chartAxisZoomFactor(dx, density.density)
         val (anchorBar, fraction) = pivotOf(box, pivotX)
         applyTimeScale(timeScaleValue() * factor, anchorBar, fraction)
     }
@@ -399,7 +414,7 @@ internal fun PriceChart(
         if (dyPixels == 0f) return
         val (low, span) = activeRange()
         val fittedSpan = abs(currentFitted().second - currentFitted().first).coerceAtLeast(1e-9)
-        val factor = exp(dyPixels * 0.006f)
+        val factor = chartAxisZoomFactor(dyPixels, density.density)
         val newSpan = (span * factor).coerceIn(fittedSpan * 0.02, fittedSpan * 10000.0)
         val band = priceBand(box, hasPanes)
         val pivotFraction = (band.bottom - pivotY.coerceIn(box.top, pricePlotBottom(box, hasPanes))) / (band.bottom - band.top)
@@ -827,8 +842,33 @@ internal fun PriceChart(
     val rewardDefault = if (Dossier.bentoMode) Dossier.bento.action else Color(0xFF22A86D)
     val riskDefault = if (Dossier.bentoMode) Dossier.bento.rose else Color(0xFFE34F57)
 
+    // Evaluate the actual displayed candle window, including empty time slots and
+    // the extended plot margins. Merely being away from the latest bar is not an
+    // error: historical candles should not trigger the recovery control.
+    val visibility = if (!loading && total >= 2 && viewportSize.width > 0 && viewportSize.height > 0) {
+        val box = boxOf(viewportSize.width.toFloat(), viewportSize.height.toFloat())
+        val count = visibleCount(total, barsVisible)
+        val (start, end) = currentWindow()
+        val window = candles.subList(start, end)
+        val fitted = fittedRange(window)
+        if (fitted == null || box.plotRight <= box.left || pricePlotBottom(box, hasPanes) <= box.top) CandleVisibility.NO_DATA
+        else {
+            val (low, span) = effectiveRange(fitted, userSpan, userMid)
+            val band = priceBand(box, hasPanes)
+            val extent = (band.bottom - band.top).coerceAtLeast(1f)
+            val visibleLow = low + ((band.bottom - pricePlotBottom(box, hasPanes)) / extent) * span
+            val visibleHigh = low + ((band.bottom - box.top) / extent) * span
+            candleVisibility(window, panShift(count, start), slotOf(box, count), box.plotWidth,
+                visibleLow, visibleHigh, Candle::low, Candle::high)
+        }
+    } else CandleVisibility.NO_DATA
+    val colors = Dossier.colors
+    val controlBackground = bentoPalette?.surface2 ?: colors.panel
+    val controlInk = bentoPalette?.accent ?: colors.bone
+    val controlBorder = bentoPalette?.hairlineStrong ?: colors.lineStrong
+    Box(modifier.onSizeChanged { viewportSize = it }.clipToBounds()) {
     Canvas(
-        modifier
+        Modifier.matchParentSize()
             // Nothing may escape the card: drawings, labels and indicator tables are
             // all clipped to this canvas.
             .clipToBounds()
@@ -1567,6 +1607,28 @@ internal fun PriceChart(
             }
             drawLine(skin.grid, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
         }
+    }
+    if (!suppressPositionPriceLabels && (visibility == CandleVisibility.OFF_TIME || visibility == CandleVisibility.OFF_PRICE)) {
+        val shape = RoundedCornerShape(if (bentoMode) 16.dp else 12.dp)
+        val smallPane = with(density) { viewportSize.width.toDp() } < 140.dp
+        val shortPane = with(density) { viewportSize.height.toDp() } < 100.dp
+        IconButton(
+            onClick = {
+                // Keep a historical position if only the price scale went out of
+                // view; otherwise return to the latest available candle.
+                if (visibility == CandleVisibility.OFF_TIME) offsetBars = 0f
+                pendingOffset = null
+                userSpan = null
+                userMid = null
+                crosshair = null
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = if (smallPane) 4.dp else 62.dp, bottom = if (shortPane) 4.dp else 30.dp)
+                .size(48.dp).shadow(6.dp, shape).clip(shape)
+                .background(controlBackground).border(1.dp, controlBorder, shape),
+        ) {
+            Icon(Icons.Filled.CenterFocusStrong, contentDescription = "Return to candles", tint = controlInk, modifier = Modifier.size(22.dp))
+        }
+    }
     }
 }
 

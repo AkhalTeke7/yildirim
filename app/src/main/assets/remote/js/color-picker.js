@@ -49,19 +49,24 @@ export function createColorPicker({ value, label, variant = 'classic', onChange,
     let hue = hsv.h, sat = hsv.s, bright = hsv.v;
     const overlay = document.createElement('div');
     overlay.className = `color-picker-layer color-picker-layer--${variant}`;
+    const closeGlyph = variant === 'bento'
+      ? '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+      : '×';
     overlay.innerHTML = `
       <div class="color-picker-dialog" role="dialog" aria-modal="true" aria-label="${label} colour picker">
-        <header class="color-picker-head"><div><span class="color-picker-eyebrow">COLOUR PICKER</span><h2>${label}</h2></div><button class="color-picker-close" type="button" aria-label="Close">×</button></header>
-        <div class="color-picker-preview"><span class="color-picker-preview__swatch"></span><span class="color-picker-preview__value"></span></div>
-        <div class="color-picker-fields"><label class="color-picker-hex"><span>HEX</span><input maxlength="7" spellcheck="false" aria-label="Hex colour"></label>
-          <div class="color-picker-rgb"><label><span>R</span><input inputmode="numeric" aria-label="Red" maxlength="3"></label><label><span>G</span><input inputmode="numeric" aria-label="Green" maxlength="3"></label><label><span>B</span><input inputmode="numeric" aria-label="Blue" maxlength="3"></label></div>
+        <header class="color-picker-head"><div><span class="color-picker-eyebrow">COLOUR PICKER</span><h2>${label}</h2></div><button class="color-picker-close" type="button" aria-label="Close">${closeGlyph}</button></header>
+        <div class="color-picker-body">
+          <div class="color-picker-preview"><span class="color-picker-preview__swatch"></span><span class="color-picker-preview__value"></span></div>
+          <div class="color-picker-fields"><label class="color-picker-hex"><span>HEX</span><input maxlength="7" spellcheck="false" aria-label="Hex colour"></label>
+            <div class="color-picker-rgb"><label><span>R</span><input inputmode="numeric" aria-label="Red" maxlength="3"></label><label><span>G</span><input inputmode="numeric" aria-label="Green" maxlength="3"></label><label><span>B</span><input inputmode="numeric" aria-label="Blue" maxlength="3"></label></div>
+          </div>
+          <div class="color-picker-controls">
+            <label class="color-picker-control"><span>HUE</span><input class="color-picker-range color-picker-range--hue" type="range" min="0" max="360" step="1"><output></output></label>
+            <label class="color-picker-control"><span>SATURATION</span><input class="color-picker-range color-picker-range--sat" type="range" min="0" max="100" step="1"><output></output></label>
+            <label class="color-picker-control"><span>BRIGHTNESS</span><input class="color-picker-range color-picker-range--bright" type="range" min="0" max="100" step="1"><output></output></label>
+          </div>
+          <footer class="color-picker-actions"><button class="color-picker-cancel" type="button">Cancel</button><button class="color-picker-apply" type="button">Use colour</button></footer>
         </div>
-        <div class="color-picker-controls">
-          <label class="color-picker-control"><span>HUE</span><input class="color-picker-range color-picker-range--hue" type="range" min="0" max="360" step="1"><output></output></label>
-          <label class="color-picker-control"><span>SATURATION</span><input class="color-picker-range color-picker-range--sat" type="range" min="0" max="100" step="1"><output></output></label>
-          <label class="color-picker-control"><span>BRIGHTNESS</span><input class="color-picker-range color-picker-range--bright" type="range" min="0" max="100" step="1"><output></output></label>
-        </div>
-        <footer class="color-picker-actions"><button class="color-picker-cancel" type="button">Cancel</button><button class="color-picker-apply" type="button">Use colour</button></footer>
       </div>`;
     const dialog = overlay.firstElementChild;
     const preview = dialog.querySelector('.color-picker-preview__swatch');

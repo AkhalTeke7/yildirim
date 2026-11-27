@@ -63,12 +63,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.focus.FocusRequester
@@ -95,7 +98,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -968,25 +973,105 @@ fun BentoPillButton(
     }
 }
 
-/** Close affordance: a rose button recessed into the panel's dark cut corner. */
-@Composable
-fun BentoCornerClose(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "Close") {
-    Box(
-        modifier.size(56.dp)
-            .clip(RoundedCornerShape(bottomStart = 20.dp))
-            .background(Color(0xFF2B2E33)),
-        contentAlignment = Alignment.TopEnd,
-    ) {
-        Box(
-            Modifier.size(48.dp)
-                .clip(RoundedCornerShape(17.dp))
-                .background(Color(0xFFFF9DB8))
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            BentoGlyph("close", size = 24.dp, tint = Color(0xFF111216), decorated = false)
+/**
+ * True transparent concave top-end cutout matching the web Bento sheet/drawer
+ * geometry: convex outer ears (`earRadius`) curve smoothly into a concentric
+ * inner fillet (`buttonRadius + gap`) around [BentoCornerClose].
+ */
+class BentoCornerCutoutShape(
+    private val topStart: Dp = 32.dp,
+    private val bottomCorners: Dp = 0.dp,
+    private val buttonSize: Dp = 46.dp,
+    private val gap: Dp = 8.dp,
+    private val buttonRadius: Dp = 15.dp,
+    private val earRadius: Dp = 18.dp,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = size.width
+        val h = size.height
+        val b = with(density) { buttonSize.toPx() }
+        val g = with(density) { gap.toPx() }
+        val rBtn = with(density) { buttonRadius.toPx() }
+        val ear = with(density) { earRadius.toPx() }
+        val n = b + g
+        val rIn = rBtn + g
+        if (w <= n + ear + 1f || h <= n + ear + 1f) {
+            return RoundedCornerShape(
+                topStart = topStart,
+                topEnd = 0.dp,
+                bottomEnd = bottomCorners,
+                bottomStart = bottomCorners,
+            ).createOutline(size, layoutDirection, density)
         }
+        val rBot = with(density) { bottomCorners.toPx() }
+            .coerceAtMost(w / 2f)
+            .coerceAtMost((h - n - ear).coerceAtLeast(0f))
+        val rStart = with(density) { topStart.toPx() }
+            .coerceAtMost((w - n - ear).coerceAtLeast(0f))
+            .coerceAtMost((h - rBot).coerceAtLeast(0f))
+
+        val path = Path().apply {
+            if (layoutDirection == LayoutDirection.Ltr) {
+                moveTo(rStart, 0f)
+                lineTo(w - n - ear, 0f)
+                arcTo(Rect(w - n - 2f * ear, 0f, w - n, 2f * ear), -90f, 90f, false)
+                lineTo(w - n, n - rIn)
+                arcTo(Rect(w - n, n - 2f * rIn, w - n + 2f * rIn, n), 180f, -90f, false)
+                lineTo(w - ear, n)
+                arcTo(Rect(w - 2f * ear, n, w, n + 2f * ear), -90f, 90f, false)
+                lineTo(w, h - rBot)
+                if (rBot > 0f) arcTo(Rect(w - 2f * rBot, h - 2f * rBot, w, h), 0f, 90f, false)
+                lineTo(rBot, h)
+                if (rBot > 0f) arcTo(Rect(0f, h - 2f * rBot, 2f * rBot, h), 90f, 90f, false)
+                lineTo(0f, rStart)
+                if (rStart > 0f) arcTo(Rect(0f, 0f, 2f * rStart, 2f * rStart), 180f, 90f, false)
+                close()
+            } else {
+                moveTo(n + ear, 0f)
+                lineTo(w - rStart, 0f)
+                if (rStart > 0f) arcTo(Rect(w - 2f * rStart, 0f, w, 2f * rStart), -90f, 90f, false)
+                lineTo(w, h - rBot)
+                if (rBot > 0f) arcTo(Rect(w - 2f * rBot, h - 2f * rBot, w, h), 0f, 90f, false)
+                lineTo(rBot, h)
+                if (rBot > 0f) arcTo(Rect(0f, h - 2f * rBot, 2f * rBot, h), 90f, 90f, false)
+                lineTo(0f, n + ear)
+                arcTo(Rect(0f, n, 2f * ear, n + 2f * ear), 180f, 90f, false)
+                lineTo(n - rIn, n)
+                arcTo(Rect(n - 2f * rIn, n - 2f * rIn, n, n), 90f, -90f, false)
+                lineTo(n, ear)
+                arcTo(Rect(n, 0f, n + 2f * ear, 2f * ear), 180f, 90f, false)
+                close()
+            }
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/** Close affordance: crisp pink rounded-square button with a pure stroke X. */
+@Composable
+fun BentoCornerClose(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "Close",
+    size: Dp = 46.dp,
+    cornerRadius: Dp = 15.dp,
+) {
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(Color(0xFFFF9DB8))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        BentoGlyph(
+            "close",
+            size = size * 0.56f,
+            tint = Color(0xFF111216),
+            decorated = false,
+            plain = true,
+        )
     }
 }
 
@@ -1430,7 +1515,7 @@ fun BentoChatComposer(
                                 .clickable(role = Role.Button) { onRemoveAttachment(index) }
                                 .semantics { contentDescription = "Remove ${attachment.name}" },
                             contentAlignment = Alignment.Center,
-                        ) { BentoGlyph("close", size = 12.dp, tint = b.inkDim, decorated = false) }
+                        ) { BentoGlyph("close", size = 12.dp, tint = b.inkDim, decorated = false, plain = true) }
                     }
                 }
             }
@@ -1675,7 +1760,7 @@ fun BentoSearchField(
                     .clickable { onValueChange("") },
                 contentAlignment = Alignment.Center,
             ) {
-                BentoGlyph("close", size = 12.dp, tint = b.inkSoft)
+                BentoGlyph("close", size = 12.dp, tint = b.inkSoft, decorated = false, plain = true)
             }
         }
     }
@@ -2237,68 +2322,91 @@ fun BentoDrawer(
             exit = slideOutHorizontally { -it },
             modifier = Modifier.align(Alignment.CenterStart),
         ) {
-            Column(
+            val drawerCutout = remember { BentoCornerCutoutShape(topStart = 0.dp, bottomCorners = 0.dp) }
+            Box(
                 Modifier
                     .fillMaxWidth(0.86f)
                     .fillMaxHeight()
                     .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .background(b.page2)
-                    .border(1.dp, b.hairline)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .navigationBarsPadding(),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoAppIcon(size = 44.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        BentoTitle("Yildirim", fontSize = 23.sp)
-                        BentoMono("Bento UI", color = b.inkDim)
-                    }
-                    BentoCircleButton("close", onDismiss, size = 42.dp, variant = BentoCircleVariant.DEFAULT)
-                }
-                BENTO_GROUPS.forEach { group ->
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        BentoEyebrow(group)
-                        BENTO_ROUTES.filter { it.group == group && it.menu && gateAllows(it.id, gate) }.forEach { route ->
-                            val isActive = bentoRouteFor(currentRoute) == route.id
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (isActive) b.accent else Color.Transparent)
-                                    .clickable { onNavigate(route.id); onDismiss() }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                BentoGlyph(
-                                    route.icon,
-                                    size = 26.dp,
-                                    tint = if (isActive) b.onAccent else b.inkSoft,
-                                    flower = if (isActive) b.onAccent else null,
-                                    flowerInk = if (isActive) b.accent else null,
-                                )
-                                Text(
-                                    route.title,
-                                    Modifier.weight(1f),
-                                    fontFamily = Dossier.fonts.inter,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = if (isActive) b.onAccent else b.inkSoft,
-                                )
-                                if (route.id == "capabilities") BentoMono("API", color = if (isActive) b.onAccent else b.inkDim)
-                                else if (route.id == "inbox" && unread > 0) BentoMono("$unread NEW", color = if (isActive) b.onAccent else b.accent)
-                                else BentoGlyph("chevronRight", size = 17.dp, tint = if (isActive) b.onAccent else b.inkDim, quiet = true)
-                            }
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(drawerCutout)
+                        .background(b.page2)
+                        .border(1.dp, b.hairline, drawerCutout),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 76.dp)
+                            .padding(start = 18.dp, top = 18.dp, end = 80.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BentoAppIcon(size = 44.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            BentoTitle("Yildirim", fontSize = 23.sp)
+                            BentoMono("Bento UI", color = b.inkDim)
                         }
                     }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 18.dp, end = 18.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        BENTO_GROUPS.forEach { group ->
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                BentoEyebrow(group)
+                                BENTO_ROUTES.filter { it.group == group && it.menu && gateAllows(it.id, gate) }.forEach { route ->
+                                    val isActive = bentoRouteFor(currentRoute) == route.id
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (isActive) b.accent else Color.Transparent)
+                                            .clickable { onNavigate(route.id); onDismiss() }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        BentoGlyph(
+                                            route.icon,
+                                            size = 26.dp,
+                                            tint = if (isActive) b.onAccent else b.inkSoft,
+                                            flower = if (isActive) b.onAccent else null,
+                                            flowerInk = if (isActive) b.accent else null,
+                                        )
+                                        Text(
+                                            route.title,
+                                            Modifier.weight(1f),
+                                            fontFamily = Dossier.fonts.inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            color = if (isActive) b.onAccent else b.inkSoft,
+                                        )
+                                        if (route.id == "capabilities") BentoMono("API", color = if (isActive) b.onAccent else b.inkDim)
+                                        else if (route.id == "inbox" && unread > 0) BentoMono("$unread NEW", color = if (isActive) b.onAccent else b.accent)
+                                        else BentoGlyph("chevronRight", size = 17.dp, tint = if (isActive) b.onAccent else b.inkDim, quiet = true)
+                                    }
+                                }
+                            }
+                        }
+                        // No UI style or theme switcher here. Settings → Appearance is the
+                        // one place both live; the drawer is a map of the app, not a second
+                        // settings page.
+                        BentoHint("Served by the phone. Nothing leaves this device except what the API already sends.")
+                    }
                 }
-                // No UI style or theme switcher here. Settings → Appearance is the
-                // one place both live; the drawer is a map of the app, not a second
-                // settings page.
-                BentoHint("Served by the phone. Nothing leaves this device except what the API already sends.")
+                BentoCornerClose(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    label = "Close the menu",
+                )
             }
         }
     }
@@ -2313,41 +2421,59 @@ fun BentoSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val b = Dossier.bento
+    val sheetCutout = remember { BentoCornerCutoutShape(topStart = 32.dp, bottomCorners = 0.dp) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = b.page,
+        containerColor = Color.Transparent,
         contentColor = b.ink,
         scrimColor = Color(0xB8040308),
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
-        dragHandle = {
-            Box(
-                Modifier
-                    .width(46.dp)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(b.hairlineStrong),
-            )
-        },
+        shape = RoundedCornerShape(0.dp),
+        dragHandle = null,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
+        Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(sheetCutout)
+                    .background(b.page)
+                    .border(1.dp, b.hairline, sheetCutout)
+                    .navigationBarsPadding(),
+            ) {
+                Box(
+                    Modifier
+                        .padding(top = 12.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .width(46.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(b.hairlineStrong),
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 60.dp)
+                        .padding(start = 22.dp, top = 6.dp, end = 82.dp, bottom = 14.dp),
+                ) {
                     if (eyebrow != null) BentoEyebrow(eyebrow)
                     BentoTitle(title, fontSize = 32.sp)
                 }
-                BentoCircleButton("close", onDismiss, size = 42.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = content,
+                )
             }
-            content()
+            BentoCornerClose(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
         }
     }
 }
@@ -2367,46 +2493,64 @@ fun BentoWorkspaceSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val b = Dossier.bento
+    val sheetCutout = remember { BentoCornerCutoutShape(topStart = 32.dp, bottomCorners = 0.dp) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = b.page,
+        containerColor = Color.Transparent,
         contentColor = b.ink,
         scrimColor = Color(0xB8040308),
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
-        dragHandle = {
-            Box(
-                Modifier
-                    .width(46.dp)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(b.hairlineStrong),
-            )
-        },
+        shape = RoundedCornerShape(0.dp),
+        dragHandle = null,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                // A ModalBottomSheet measures its content with an unbounded
-                // height. Shared screens are LazyColumns/vertical scrollers and
-                // throw when measured inside infinity; give the shared panel a
-                // finite sheet-height box instead of a second scroll container.
-                .heightIn(max = 640.dp)
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val columnScope = this
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    // A ModalBottomSheet measures its content with an unbounded
+                    // height. Shared screens are LazyColumns/vertical scrollers and
+                    // throw when measured inside infinity; give the shared panel a
+                    // finite sheet-height box instead of a second scroll container.
+                    .heightIn(max = 640.dp)
+                    .clip(sheetCutout)
+                    .background(b.page)
+                    .border(1.dp, b.hairline, sheetCutout)
+                    .navigationBarsPadding(),
+            ) {
+                Box(
+                    Modifier
+                        .padding(top = 12.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .width(46.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(b.hairlineStrong),
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 60.dp)
+                        .padding(start = 18.dp, top = 6.dp, end = 80.dp, bottom = 12.dp),
+                ) {
                     if (eyebrow != null) BentoEyebrow(eyebrow)
                     BentoTitle(title, fontSize = 26.sp)
                 }
-                BentoCircleButton("close", onDismiss, size = 42.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = 18.dp),
+                ) {
+                    val columnScope = this
+                    Box(Modifier.weight(1f)) { columnScope.content() }
+                }
             }
-            Box(Modifier.weight(1f)) { columnScope.content() }
+            BentoCornerClose(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
         }
     }
 }

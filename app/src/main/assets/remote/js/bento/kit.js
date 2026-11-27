@@ -468,7 +468,9 @@ export function circleBtn(name, opts = {}) {
   }, typeof name === 'string'
     // A circle is a button's mark, not its frame: the badge takes most of the
     // circle, so an arrow reads as an arrow instead of a dot in a ring.
-    ? icon(name, opts.iconSize || (opts.size === 'sm' ? 22 : 26), name === 'close' ? { bare: true } : {}) : name);
+    // Corner close buttons carry a crisp plain stroke X (no backing circle).
+    ? icon(name, opts.iconSize || (name === 'close' ? (opts.size === 'sm' ? 24 : 28) : (opts.size === 'sm' ? 22 : 26)),
+      name === 'close' ? { bare: true, plain: true } : {}) : name);
 }
 
 export function toggle(on, onChange) {

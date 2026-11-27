@@ -196,7 +196,7 @@ const ALIASES = {
  * badge or a filled tile; `state` forces the on / danger / off pair when the
  * caller knows better than the name does.
  */
-export function icon(name, size = 18, { bare = false, state = null, shape = null, tone = null, quiet = false } = {}) {
+export function icon(name, size = 18, { bare = false, plain = false, state = null, shape = null, tone = null, quiet = false } = {}) {
   // One lookup, one drawing. The sheet's drawing wins, then the kit's own line,
   // then the alias table's drawing — and only a name none of them knows becomes
   // the generic mark. Nothing silently collapses into the same icon any more.
@@ -204,12 +204,12 @@ export function icon(name, size = 18, { bare = false, state = null, shape = null
   const art = SHEET[name] || (alias ? SHEET[alias] : null) || null;
   const paths = PATHS[name] || (alias ? PATHS[alias] : null) || PATHS.info;
   const tint = quiet ? 'quiet' : tone;
-  if (bare && art) {
+  if (bare && art && !plain) {
     const bareGlyph = sheetGlyph(art, size, 2);
     bareGlyph.classList.add('b-icon-badge__glyph');
     return bareGlyph;
   }
-  if (!bare) {
+  if (!bare && !plain) {
     return iconBadge(name, art ? [] : paths, size,
       art ? false : FILLED.has(name), 2.3, state, shape, art, tint);
   }

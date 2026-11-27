@@ -209,7 +209,7 @@ export default async function aiView(ctx) {
         : icon('paperclip', 14, { bare: true }),
       el('span', { class: 'b-ai-attach__name', text: entry.name, title: entry.name }),
       el('button', { class: 'b-ai-attach__remove', type: 'button', 'aria-label': `Remove ${entry.name}`,
-        onClick: () => { attachments.splice(index, 1); renderAttachRow(); } }, icon('close', 12, { bare: true })))));
+        onClick: () => { attachments.splice(index, 1); renderAttachRow(); } }, icon('close', 12, { bare: true, plain: true })))));
     attachRow.hidden = attachments.length === 0;
   }
 

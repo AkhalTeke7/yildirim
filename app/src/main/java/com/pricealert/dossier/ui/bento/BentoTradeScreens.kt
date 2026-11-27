@@ -320,7 +320,7 @@ fun BentoAlertsScreen(
             BentoTileCard(wide = true, tone = BentoTone.LIME, pad = BentoPad.SMALL, onClick = { viewModel.clearMessage() }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(message.orEmpty(), Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = b.onAccent)
-                    BentoGlyph("close", size = 14.dp, tint = b.onAccent)
+                    BentoGlyph("close", size = 16.dp, tint = b.onAccent, decorated = false, plain = true)
                 }
             }
         }

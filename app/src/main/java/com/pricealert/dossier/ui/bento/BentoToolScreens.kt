@@ -1776,14 +1776,14 @@ fun BentoAiScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BentoHint(notice.orEmpty())
                     Spacer(Modifier.weight(1f))
-                    BentoGlyph("close", size = 14.dp, tint = b.onAccent)
+                    BentoGlyph("close", size = 16.dp, tint = b.onAccent, decorated = false, plain = true)
                 }
             }
         }
         if (attachmentError != null) {
             BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.SMALL, onClick = { attachmentError = null }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BentoGlyph("close", size = 16.dp, tint = b.rose)
+                    BentoGlyph("close", size = 16.dp, tint = b.rose, decorated = false, plain = true)
                     Spacer(Modifier.width(8.dp))
                     BentoHint(attachmentError.orEmpty())
                 }

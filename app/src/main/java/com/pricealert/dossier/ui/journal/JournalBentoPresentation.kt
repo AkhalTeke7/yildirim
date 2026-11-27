@@ -1158,7 +1158,7 @@ internal fun JournalBentoDossier(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    BentoCornerClose(onDismiss, label = "Close dossier")
+                    BentoCornerClose(onDismiss, label = "Close dossier", size = 44.dp, cornerRadius = 14.dp)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (short || long) {

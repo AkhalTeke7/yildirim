@@ -636,7 +636,7 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
     }
     Box(modifier.aspectRatio(1f).pointerInput(sessions) {
         detectTapGestures { position ->
-            val scale = size.minDimension / 210f
+            val scale = minOf(size.width, size.height) / 210f
             val dx = position.x - size.width / 2f
             val dy = position.y - size.height / 2f
             val radius = hypot(dx, dy) / scale

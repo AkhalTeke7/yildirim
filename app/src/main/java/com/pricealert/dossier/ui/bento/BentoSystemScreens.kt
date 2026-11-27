@@ -793,7 +793,7 @@ fun BentoServerScreen(
         BentoTitleRow("Desktop mode", fontSize = 34.sp, right = {
             BentoCircleButton("more", { workspaceSheet = true }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
         })
-        BentoHint("The phone is the server. Open the direct IP address on a computer connected to the same Wi-Fi.")
+        BentoHint("On the same Wi-Fi, open the IP address or your chosen .local name.")
         status.error?.let { BentoTileCard(wide = true, tone = BentoTone.ROSE) { BentoHint(it) } }
         serverFlash?.let { BentoHint(it) }
         if (status.vpnActive) {
@@ -809,14 +809,14 @@ fun BentoServerScreen(
             }
             BentoLabel("Local address")
             BentoValue(status.ipUrl ?: if (status.running) "No local IPv4 address" else "Not serving", fontSize = 20.sp)
-            BentoHint("Use this address on your computer. Guest Wi-Fi may isolate devices.")
+            BentoHint("Use the IP or local name on your computer. Guest Wi-Fi may isolate devices.")
             status.ipUrl?.let { address ->
                 BentoPillButton("Copy address", {
                     clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Desktop Mode", address))
                     Toast.makeText(context, "Address copied", Toast.LENGTH_SHORT).show()
                 }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "copy")
             }
-            status.hostnameUrl?.let { BentoHint("Optional local name: $it") }
+            status.hostnameUrl?.let { BentoHint("Local name: $it") }
             status.loopbackUrl?.let { BentoHint("On this phone only: $it") }
         }
         BentoGrid {
@@ -944,11 +944,11 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit) {
                     }
                     BentoTag("${ops.size}", tone = BentoTone.LIME)
                 }
-                ops.take(6).forEach { op ->
+                ops.forEach { op ->
                     BentoListRow {
                         BentoChip(op.method, sm = true, outline = op.method == "POST" || op.method == "PUT")
                         Text(op.title, Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = b.ink, maxLines = 1)
-                        BentoMono(op.path, color = b.inkDim)
+                        Text(op.path, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, color = b.inkDim)
                     }
                 }
             }

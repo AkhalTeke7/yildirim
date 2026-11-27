@@ -1096,3 +1096,7 @@ body { background: var(--page); }
 .b-workspace--journal.has-workspace-columns > .b-region--filterbar { grid-column: 1 / -1; grid-row: 2; }
 .b-workspace--journal.has-workspace-columns > .b-workspace-column--navigation,
 .b-workspace--journal.has-workspace-columns > .b-workspace-column--content { grid-row: 3; }
+
+/* A corner close stays large enough to tap, including in the desktop rail. */
+.b-desktop-sidebar__head > .b-corner-close { width: 54px; height: 54px; min-width: 54px; flex-basis: 54px; margin: -18px -10px 0 0; }
+.b-region--heading .b-corner-close { width: 54px; height: 54px; min-width: 54px; flex-basis: 54px; }

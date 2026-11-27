@@ -39,6 +39,9 @@ for name in sorted(shared):
     assert name in native, f'{name} is missing from the Classic phone set'
     assert native[name] == web[name], f'{name} must have the same Classic paths on phone and web'
 
+# Eraser reads as a tilted, two-piece rubber with a distinct baseline at small sizes.
+assert len(web['eraser']) == 3 and web['eraser'][1] == 'M9 9l6 6' and web['eraser'][2] == 'M12 18h8'
+
 web_tools = set(re.findall(r"icon: '([A-Za-z][\w]*)'", chart))
 assert len(web_tools) >= 16 and web_tools <= web.keys(), 'Each web tool needs a real Classic path'
 assert 'classicIcon as icon' in markets

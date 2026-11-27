@@ -313,13 +313,16 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   const noteButton = document.createElement('button');
   noteButton.type = 'button'; noteButton.className = 'chart-note-add';
   noteButton.setAttribute('aria-label', 'Add or edit drawing note');
-  noteButton.title = 'Add or edit note'; noteButton.hidden = true;
+  noteButton.hidden = true;
   root.append(noteButton);
   let noteTarget = null, noteTimer = null, attachedEditor = null, attachedTarget = null;
   function hideNote() { window.clearTimeout(noteTimer); noteButton.hidden = true; noteTarget = null; }
   function delayHideNote() { window.clearTimeout(noteTimer); noteTimer = window.setTimeout(hideNote, 300); }
-  function noteAnchor(d) {
-    if (!geometry) return null;
+  // One layout for both painted text and its interaction area. Bounds are in
+  // chart CSS pixels, including the whole label (and all lines), not a point
+  // offset from the shape. Empty labels reserve a small caret-sized area.
+  function noteLayout(d) {
+    if (!geometry || !d || !noteTools.has(d.tool)) return null;
     const { plot, xOfTime, yAt } = geometry;
     const x1 = xOfTime(d.t1), x2 = xOfTime(d.t2), y1 = yAt(d.p1), y2 = yAt(d.p2);
     if (![x1, x2, y1, y2].every(Number.isFinite)) return null;
@@ -328,29 +331,42 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     const right = d.tool === 'h' ? x1 : Math.max(x1, x2);
     const top = d.tool === 'v' ? y1 : Math.min(y1, y2);
     const bottom = d.tool === 'v' ? y1 : Math.max(y1, y2);
-    let x = horizontal === 'center' ? (left + right) / 2 : horizontal === 'right' ? right : left;
-    if (d.tool === 'v') x = x1 + (horizontal === 'left' ? -8 : horizontal === 'right' ? 8 : 0);
+    const lines = String(d.note || '').split(/\r?\n/);
+    const lineHeight = 17, height = lines.length * lineHeight;
+    ctx.save();
+    ctx.font = '13px "Vazirmatn", "Inter", sans-serif';
+    const widths = lines.map(line => ctx.measureText(line).width);
+    ctx.restore();
+    const width = d.note ? Math.max(1, ...widths) : 28;
     const box = d.tool === 'rect' || d.tool === 'ellipse';
-    const y = box
-      ? (vertical === 'top' ? top + 10 : vertical === 'bottom' ? bottom - 6 : (top + bottom) / 2)
-      : (vertical === 'top' ? top - 6 : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4);
-    // Do not pin an offscreen drawing's action to an unrelated viewport edge.
-    if (x < plot.left || x > plot.right || y < plot.top || y > plot.bottom) return null;
-    return { x, y };
-
+    let noteX = horizontal === 'center' ? (left + right - width) / 2
+      : horizontal === 'right' ? right - width - 4 : left + 4;
+    if (d.tool === 'v' || d.tool === 'h') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
+    const noteY = box
+      ? (vertical === 'top' ? top + 15 : vertical === 'bottom' ? bottom - height + 12 : (top + bottom - height) / 2 + 12)
+      : (vertical === 'top' ? top - 6 - (height - lineHeight) : vertical === 'bottom' ? bottom + 14 : (top + bottom - height) / 2 + 12);
+    const hit = { left: Math.max(plot.left, noteX - 2), right: Math.min(plot.right, noteX + width + 2),
+      top: Math.max(plot.top, noteY - 13), bottom: Math.min(plot.bottom, noteY + height - lineHeight + 4) };
+    if (hit.right <= hit.left || hit.bottom <= hit.top) return null;
+    return { noteX, noteY, width, lines, widths, lineHeight, horizontal, hit,
+      x: (hit.left + hit.right) / 2, y: (hit.top + hit.bottom) / 2 };
   }
+  function noteAnchor(d) { return noteLayout(d); }
   function positionNoteButton(d) {
-    const anchor = d && noteAnchor(d);
-    if (!anchor) return false;
-    noteButton.style.left = `${anchor.x}px`;
-    noteButton.style.top = `${anchor.y}px`;
+    const layout = noteLayout(d);
+    if (!layout) return false;
+    const { hit } = layout;
+    noteButton.style.left = `${hit.left}px`;
+    noteButton.style.top = `${hit.top}px`;
+    noteButton.style.width = `${hit.right - hit.left}px`;
+    noteButton.style.height = `${hit.bottom - hit.top}px`;
     return true;
   }
   function noteTargetAt(point) {
     for (const drawing of drawings.slice().reverse()) {
-      if (!noteTools.has(drawing.tool)) continue;
-      const at = noteAnchor(drawing);
-      if (at && Math.abs(point.x - at.x) <= 16 && Math.abs(point.y - at.y) <= 14) return drawing;
+      const layout = noteLayout(drawing);
+      if (layout && point.x >= layout.hit.left && point.x <= layout.hit.right &&
+          point.y >= layout.hit.top && point.y <= layout.hit.bottom) return drawing;
     }
     return null;
   }
@@ -467,6 +483,7 @@ function saveDrawingStyles() {
   // price anchors too, so a journal picture never crops the tools the trader
   // asked to keep. The visible chart never sets it.
   let fitDrawings = false;
+  let capturePositionCenter = null;
   let alertMode = false;
   let draftPrice = null;
   let alerts = [];
@@ -568,7 +585,7 @@ function saveDrawingStyles() {
     let low = Infinity;
     let high = -Infinity;
     for (const d of drawings) {
-      if (!d || d.tool === 'v') continue;
+      if (!d || d.tool === 'v' || (capturePositionCenter != null && !isPosition(d.tool))) continue;
       for (const price of [d.p1, d.p2, d.stopPrice]) {
         if (Number.isFinite(price)) { low = Math.min(low, price); high = Math.max(high, price); }
       }
@@ -592,6 +609,11 @@ function saveDrawingStyles() {
         }
         fitted.low = low; fitted.high = high;
       }
+    }
+    if (capturePositionCenter != null) {
+      const half = Math.max(Math.abs(fitted.high - capturePositionCenter), Math.abs(capturePositionCenter - fitted.low), 1e-9);
+      fitted.low = capturePositionCenter - half;
+      fitted.high = capturePositionCenter + half;
     }
     const span = userSpan ?? Math.max(1e-9, fitted.high - fitted.low);
     const mid = userMid ?? (fitted.low + fitted.high) / 2;
@@ -1184,6 +1206,10 @@ function buildDrawing(kind, a, b) {
     ctx.restore();
   }
 
+  function drawingEndPrice(d, anchor, shiftKey) {
+    return shiftKey && ['trend', 'ray', 'line'].includes(d.tool) ? d.p1 : anchor.p;
+  }
+
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     canvas.focus({ preventScroll: true });
@@ -1248,7 +1274,7 @@ function buildDrawing(kind, a, b) {
       if (!anchor) return;
       const secondClick = awaitingSecondPoint && draft?.tool === tool;
       if (secondClick) {
-        draft.t2 = anchor.t; draft.p2 = anchor.p;
+        draft.t2 = anchor.t; draft.p2 = drawingEndPrice(draft, anchor, event.shiftKey);
         if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
       } else {
         draft = buildDrawing(tool, anchor, anchor);
@@ -1369,17 +1395,18 @@ function buildDrawing(kind, a, b) {
     }
     if (!geometry) { schedule(); return; }
     if (!gesture) {
-      if (tool === 'none' && event.pointerType !== 'touch') showNote(noteTargetAt(p));
-      else hideNote();
+      const noteHover = tool === 'none' && event.pointerType !== 'touch' ? noteTargetAt(p) : null;
+      if (noteHover) showNote(noteHover);
+      else delayHideNote();
       if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
         const anchor = pointOf(p.x, p.y);
-        draft.t2 = anchor.t; draft.p2 = anchor.p;
+        draft.t2 = anchor.t; draft.p2 = drawingEndPrice(draft, anchor, event.shiftKey);
         if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
         schedule();
       }
       const region = regionOf(p.x, p.y);
       const handleCursor = handleCursorAt(p, event.shiftKey);
-      canvas.style.cursor = tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab');
+      canvas.style.cursor = noteHover ? 'text' : tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab');
       schedule();
       return;
     }
@@ -1416,7 +1443,7 @@ function buildDrawing(kind, a, b) {
       if (anchor) {
         if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
         else {
-          draft.t2 = anchor.t; draft.p2 = anchor.p;
+          draft.t2 = anchor.t; draft.p2 = drawingEndPrice(draft, anchor, event.shiftKey);
           if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
           if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
           if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
@@ -1524,6 +1551,8 @@ function buildDrawing(kind, a, b) {
       return;
     }
     if (gesture?.mode === 'draw' && draft) {
+      const end = pointOf(localPoint(event).x, localPoint(event).y);
+      if (end && ['trend', 'ray', 'line'].includes(draft.tool)) { draft.t2 = end.t; draft.p2 = drawingEndPrice(draft, end, event.shiftKey); }
       const singlePoint = draft.tool === 'v' || draft.tool === 'h' || isPosition(draft.tool);
       const moved = draft.tool === 'brush' ? (draft.points?.length || 0) > 2
         : Math.abs(draft.t2 - draft.t1) > 0 || Math.abs(draft.p2 - draft.p1) > 1e-12;
@@ -1587,7 +1616,7 @@ function buildDrawing(kind, a, b) {
   }
   function onChartKey(event) {
     if (event.defaultPrevented) return;
-    const key = event.key.toLowerCase();
+    const key = /^Key[A-Z]$/.test(event.code || '') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
       event.preventDefault();
       if (key === 'y' || event.shiftKey) redoDrawings(); else undoDrawings();
@@ -1616,13 +1645,6 @@ function buildDrawing(kind, a, b) {
     }
   }
   canvas.addEventListener('keydown', onChartKey);
-  const onWorkspaceKey = event => {
-    if (event.defaultPrevented || event.target === canvas) return;
-    const target = event.target;
-    if (!root.closest('.chart-card')?.contains(target) || target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-    onChartKey(event);
-  };
-  document.addEventListener('keydown', onWorkspaceKey);
   canvas.addEventListener('pointerup', endPointer);
   // Some browsers move focus to the canvas only when the click completes.
   canvas.addEventListener('click', () => {
@@ -2500,28 +2522,14 @@ function buildDrawing(kind, a, b) {
         ctx.fillStyle = d.color || style.axisText;
         ctx.globalAlpha = 1;
         ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-        const [vertical = 'top', horizontal = 'left'] = String(d.notePosition || 'top-left').split('-');
-        // Infinite lines use their own time/price anchor, not the viewport edge.
-        // Resizing or rotating the screen must not move a label relative to its drawing.
-        const left = d.tool === 'h' ? x1 : Math.min(x1, x2);
-        const right = d.tool === 'h' ? x1 : Math.max(x1, x2);
-        const top = d.tool === 'v' ? y1 : Math.min(y1, y2);
-        const bottom = d.tool === 'v' ? y1 : Math.max(y1, y2);
-        const lines = String(d.note).split(/\r?\n/);
-        const lineHeight = 17, height = lines.length * lineHeight;
-        const width = Math.max(...lines.map(line => ctx.measureText(line).width));
-        const box = d.tool === 'rect' || d.tool === 'ellipse';
-        let noteX = horizontal === 'center' ? (left + right - width) / 2
-          : horizontal === 'right' ? right - width - 4 : left + 4;
-        if (d.tool === 'v' || d.tool === 'h') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
-        const noteY = box
-          ? (vertical === 'top' ? top + 15 : vertical === 'bottom' ? bottom - height + 12 : (top + bottom - height) / 2 + 12)
-          : (vertical === 'top' ? top - 6 - (height - lineHeight) : vertical === 'bottom' ? bottom + 14 : (top + bottom - height) / 2 + 12);
+        const layout = noteLayout(d);
+        if (!layout) { ctx.restore(); return; }
+        const { noteX, noteY, width, lines, widths, lineHeight, horizontal } = layout;
         for (let i = 0; i < lines.length; i++) {
           // Canvas direction shapes Persian text while x remains a physical left edge.
           ctx.direction = /[\u0590-\u08ff]/.test(lines[i]) ? 'rtl' : 'ltr';
-          const lineX = horizontal === 'center' ? noteX + (width - ctx.measureText(lines[i]).width) / 2
-            : horizontal === 'right' ? noteX + width - ctx.measureText(lines[i]).width : noteX;
+          const lineX = horizontal === 'center' ? noteX + (width - widths[i]) / 2
+            : horizontal === 'right' ? noteX + width - widths[i] : noteX;
           ctx.fillText(lines[i], lineX, noteY + i * lineHeight);
         }
         ctx.restore();
@@ -2800,6 +2808,29 @@ function buildDrawing(kind, a, b) {
     getStyle() { return { ...style }; },
     /** Offscreen captures: fit the price window to the drawings as well. */
     setFitDrawings(next) { fitDrawings = next === true; schedule(); },
+    // Journal-only offscreen chart: center the mean of all position boxes and
+    // leave sufficient context around their combined time and price extents.
+    focusPositionsForCapture() {
+      const boxes = drawings.filter((d) => isPosition(d.tool) && Number.isFinite(d.t1) && Number.isFinite(d.t2) && Number.isFinite(d.p1) && Number.isFinite(d.p2));
+      if (!boxes.length || total() < 2) return;
+      const g = makeGeometry(1280, 720);
+      const centers = boxes.map((d) => (g.indexForTime(d.t1) + g.indexForTime(d.t2)) / 2);
+      const center = centers.reduce((a, b) => a + b, 0) / centers.length;
+      const edges = boxes.flatMap((d) => [g.indexForTime(d.t1), g.indexForTime(d.t2)]);
+      barsVisible = Math.max(70, Math.ceil(Math.max(...edges.map((v) => Math.abs(v - center))) * 2.8));
+      manualTimeScale = true;
+      const base = total() - Math.ceil(barsVisible) / 2 - 0.5 - center;
+      if (base + 0.5 * RIGHT_GAP_BARS <= 0) offsetBars = base + 0.5 * RIGHT_GAP_BARS;
+      else if (base >= RIGHT_GAP_BARS) offsetBars = base;
+      else offsetBars = (base + 0.5 * RIGHT_GAP_BARS) / 1.5;
+      const mids = boxes.map((d) => {
+        const prices = [d.p1, d.p2, d.stopPrice].filter(Number.isFinite);
+        return (Math.min(...prices) + Math.max(...prices)) / 2;
+      });
+      capturePositionCenter = mids.reduce((a, b) => a + b, 0) / mids.length;
+      userSpan = null; userMid = null;
+      schedule();
+    },
     setAlertMode(enabled) {
       cancelGesture();
       alertMode = enabled;
@@ -3103,7 +3134,6 @@ function buildDrawing(kind, a, b) {
       window.clearTimeout(noteTimer); attachedEditor?.remove(); noteButton.remove();
       root.removeEventListener('pointerleave', delayHideNote);
       observer.disconnect();
-      document.removeEventListener('keydown', onWorkspaceKey);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       if (countdownTimer != null) window.clearTimeout(countdownTimer);
       resolutionQuery?.removeEventListener?.('change', onResolutionChange);

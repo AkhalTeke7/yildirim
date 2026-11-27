@@ -120,6 +120,8 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
         var rounds = 0
         var lastAnswer = ""
+        var indicatorInstalled = false
+        val allowIndicatorWrite = AiIndicatorValidation.userRequestedIndicator(text)
 
         while (rounds < maxRounds) {
             onEvent(AiTurnEvent.Round)
@@ -220,7 +222,10 @@ class AiChatRunner(private val app: PriceAlertApp) {
             }
 
             onEvent(AiTurnEvent.Tool(call.name))
-            val result = withContext(Dispatchers.IO) { app.aiTools.execute(call) }
+            val result = if (call.name == LocalTools.INDICATOR_TOOL && indicatorInstalled) {
+                org.json.JSONObject().put("error", "An indicator was already installed in this turn; do not create duplicates.")
+            } else withContext(Dispatchers.IO) { app.aiTools.execute(call, allowIndicatorWrite) }
+            if (call.name == LocalTools.INDICATOR_TOOL && result.optBoolean("installed")) indicatorInstalled = true
             dao.insert(
                 AiMessageEntity(
                     skillId = skillId,

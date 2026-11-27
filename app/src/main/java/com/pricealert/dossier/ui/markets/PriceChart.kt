@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.markets
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
@@ -141,6 +153,7 @@ internal fun PriceChart(
     /** Journal-only capture mode omits position price chips without changing the visible chart. */
     suppressPositionPriceLabels: Boolean = false,
 ) {
+    val chartFocus = remember { FocusRequester() }
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
     // tabular figures so prices keep their column while they tick.
@@ -869,7 +882,29 @@ internal fun PriceChart(
     val controlBackground = bentoPalette?.surface2 ?: colors.panel
     val controlInk = bentoPalette?.accent ?: colors.bone
     val controlBorder = bentoPalette?.hairlineStrong ?: colors.lineStrong
-    Box(modifier.onSizeChanged { viewportSize = it }.clipToBounds()) {
+    Box(modifier.onSizeChanged { viewportSize = it }.clipToBounds()
+        .focusRequester(chartFocus)
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || !event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) false
+            else {
+                val selected = when (event.key) {
+                    Key.T -> DrawingTool.TREND
+                    Key.R -> DrawingTool.RAY
+                    Key.L -> DrawingTool.LINE
+                    Key.H -> DrawingTool.HLINE
+                    Key.V -> DrawingTool.VLINE
+                    Key.B -> DrawingTool.RECT
+                    Key.E -> DrawingTool.ELLIPSE
+                    Key.F -> DrawingTool.FIB
+                    Key.P -> DrawingTool.CHANNEL
+                    Key.M -> DrawingTool.MEASURE
+                    Key.G -> DrawingTool.LONG
+                    Key.S -> DrawingTool.SHORT
+                    else -> null
+                }
+                if (selected == null) false else { toolChangeState(selected); true }
+            }
+        }.focusable()) {
     Canvas(
         Modifier.matchParentSize()
             // Nothing may escape the card: drawings, labels and indicator tables are
@@ -880,6 +915,7 @@ internal fun PriceChart(
             .pointerInput(resetKey, tool, onPlaceAlert != null, total, hasPanes) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    chartFocus.requestFocus()
                     val box = boxOf(size.width.toFloat(), size.height.toFloat())
 
                     // Leave eraser taps unconsumed for detectTapGestures below.
@@ -901,7 +937,9 @@ internal fun PriceChart(
                                 if (!change.pressed && change.previousPressed) completed = true
                                 if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
                                 pointOf(change.position, box)?.let { point ->
-                                    current = buildDrawing(tool, anchor, point)
+                                    val end = if (event.keyboardModifiers.isShiftPressed &&
+                                        tool in setOf(DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE)) point.first to anchor.second else point
+                                    current = buildDrawing(tool, anchor, end)
                                     draft = current
                                 }
                                 event.changes.forEach { it.consume() }

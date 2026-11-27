@@ -968,6 +968,28 @@ fun BentoPillButton(
     }
 }
 
+/** Close affordance: a rose button recessed into the panel's dark cut corner. */
+@Composable
+fun BentoCornerClose(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "Close") {
+    Box(
+        modifier.size(56.dp)
+            .clip(RoundedCornerShape(bottomStart = 20.dp))
+            .background(Color(0xFF2B2E33)),
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        Box(
+            Modifier.size(48.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFFFF9DB8))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            BentoGlyph("close", size = 24.dp, tint = Color(0xFF111216), decorated = false)
+        }
+    }
+}
+
 @Composable
 fun BentoCircleButton(
     icon: String,
@@ -976,6 +998,10 @@ fun BentoCircleButton(
     size: Dp = 54.dp,
     variant: BentoCircleVariant = BentoCircleVariant.DEFAULT,
 ) {
+    if (icon == "close") {
+        BentoCornerClose(onClick, modifier)
+        return
+    }
     val b = Dossier.bento
     val tileInk = LocalBentoTileInk.current
     val bg = when (variant) {
@@ -2069,7 +2095,9 @@ fun BentoCheckRow(
         }
         Text(
             text,
-            fontFamily = Dossier.fonts.inter,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.Left,
+            fontFamily = if (plaque != null && text.any { it in '\u0600'..'\u06ff' }) Dossier.fonts.vazirmatn else Dossier.fonts.inter,
             // The checklist is read while a trade is being decided, one step up
             // from the toggles that share this row.
             fontSize = if (plaque != null) 15.sp else 14.sp,

@@ -458,7 +458,7 @@ export function btn(text, opts = {}) {
 }
 
 export function circleBtn(name, opts = {}) {
-  const classes = ['b-circle', opts.size === 'sm' ? 'b-circle--sm' : '',
+  const classes = ['b-circle', name === 'close' ? 'b-corner-close' : '', opts.size === 'sm' ? 'b-circle--sm' : '',
     opts.variant === 'accent' ? 'b-circle--accent' : opts.variant === 'violet' ? 'b-circle--violet'
       : opts.variant === 'plain' ? 'b-circle--plain' : '',
     opts.class || ''].filter(Boolean).join(' ');
@@ -468,7 +468,7 @@ export function circleBtn(name, opts = {}) {
   }, typeof name === 'string'
     // A circle is a button's mark, not its frame: the badge takes most of the
     // circle, so an arrow reads as an arrow instead of a dot in a ring.
-    ? icon(name, opts.iconSize || (opts.size === 'sm' ? 22 : 26)) : name);
+    ? icon(name, opts.iconSize || (opts.size === 'sm' ? 22 : 26), name === 'close' ? { bare: true } : {}) : name);
 }
 
 export function toggle(on, onChange) {
@@ -1111,23 +1111,25 @@ export function radialClock(sessions = [], clock = clockNow()) {
         'stroke-width': 7, 'stroke-linecap': 'round',
         'stroke-dasharray': `${(to - from) / 1440 * circumference} ${circumference}`,
         transform: `rotate(${from / 1440 * 360 - 90} 100 100)`, opacity: .95,
+        class: 'b-session-arc', 'data-session-index': index, tabindex: '0', role: 'button',
+        'aria-label': `${session.city || session.name || 'Session'} ${session.opensAt || ''} – ${session.closesAt || ''}`,
       });
     });
   });
   return el('div', { class: 'b-clock' },
-    svgEl('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 200 200', role: 'group', 'aria-label': 'Market sessions clock' },
       svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
       ...[76, 66, 56, 46].map((radius) => svgEl('circle', { cx: 100, cy: 100, r: radius, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 7 })),
       ...arcs,
       // Keep the hand well inside the numeral ring; the tip cannot touch any
       // of the four labels even when the current time is exactly on an hour.
-      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 52, y2: 100 + Math.sin(angle) * 52,
-        stroke: 'var(--ink)', 'stroke-width': 1.4 }),
-      svgEl('circle', { cx: 100 + Math.cos(angle) * 52, cy: 100 + Math.sin(angle) * 52, r: 3, fill: 'var(--ink)' }),
-      svgEl('text', { x: 100, y: 16, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
-      svgEl('text', { x: 188, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
-      svgEl('text', { x: 100, y: 194, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),
-      svgEl('text', { x: 12, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '18')),
+      svgEl('line', { x1: 100 + Math.cos(angle) * 38, y1: 100 + Math.sin(angle) * 38, x2: 100 + Math.cos(angle) * 52, y2: 100 + Math.sin(angle) * 52,
+        stroke: 'var(--on-violet)', 'stroke-width': 1.4, 'pointer-events': 'none' }),
+      svgEl('circle', { cx: 100 + Math.cos(angle) * 52, cy: 100 + Math.sin(angle) * 52, r: 3, fill: 'var(--on-violet)', 'pointer-events': 'none' }),
+      svgEl('text', { x: 100, y: 16, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
+      svgEl('text', { x: 188, y: 104, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
+      svgEl('text', { x: 100, y: 194, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),
+      svgEl('text', { x: 12, y: 104, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '18')),
     el('div', { class: 'b-clock__center' },
       el('div', {}, label('24H'), el('div', { class: 'b-clock__time', text: clock }))));
 }

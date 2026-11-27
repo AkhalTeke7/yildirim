@@ -9,7 +9,7 @@
 import { el } from './ui.js';
 
 const STRIP_COMMENTS = /<!--[\s\S]*?-->/g;
-const INLINE = /(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|==[^=\n]{1,240}==|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s<>()[\]{}"']+)/g;
+const INLINE = /(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\+\+[^+\n]+\+\+|<u>[^<\n]+<\/u>|~~[^~\n]+~~|==[^=\n]{1,240}==|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s<>()[\]{}"']+)/g;
 const LINK_TOKEN = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 const BARE_URL = /^https?:\/\//i;
 const TRAILING_PUNCT = /[.,:;!?)]+$/;
@@ -38,6 +38,12 @@ function inline(text) {
       result.append(spoiler);
     } else if (token.startsWith('**')) {
       result.append(el('strong', {}, inline(token.slice(2, -2))));
+    } else if (token.startsWith('__')) {
+      result.append(el('strong', {}, inline(token.slice(2, -2))));
+    } else if (token.startsWith('_')) {
+      result.append(el('em', {}, inline(token.slice(1, -1))));
+    } else if (token.startsWith('++') || token.startsWith('<u>')) {
+      result.append(el('u', {}, inline(token.startsWith('<u>') ? token.slice(3, -4) : token.slice(2, -2))));
     } else if (token.startsWith('*')) {
       result.append(el('em', {}, inline(token.slice(1, -1))));
     } else if (token.startsWith('~~')) {
@@ -109,6 +115,33 @@ function codeBlock(language, code) {
     el('pre', {}, el('code', { text: code })));
 }
 
+/** A bounded, data-only chart format; no HTML or scripts from the model are executed. */
+export function markdownChart(code) {
+  if (code.length > 12000) return null;
+  let data;
+  try { data = JSON.parse(code); } catch { return null; }
+  if (!data || !['bar', 'line'].includes(data.type) || !Array.isArray(data.labels) || !Array.isArray(data.values) ||
+      data.labels.length < 1 || data.labels.length > 20 || data.labels.length !== data.values.length ||
+      data.labels.some((s) => typeof s !== 'string' || s.length > 60) ||
+      data.values.some((v) => typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e12)) return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 400 180'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', String(data.title || 'Data chart').slice(0, 120));
+  const values = data.values; const low = Math.min(0, ...values); const high = Math.max(0, ...values);
+  const span = Math.max(high - low, 1e-9); const y = v => 150 - (v - low) / span * 120;
+  function shape(tag, attrs) { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); svg.append(n); }
+  shape('line', { x1: 15, y1: y(0), x2: 385, y2: y(0), class: 'md-chart__axis' });
+  const step = 360 / values.length;
+  if (data.type === 'line') {
+    const points = values.map((v, i) => `${20 + step * (i + .5)},${y(v)}`).join(' ');
+    shape('polyline', { points, fill: 'none', class: 'md-chart__line' });
+    values.forEach((v, i) => shape('circle', { cx: 20 + step * (i + .5), cy: y(v), r: 3, class: 'md-chart__point' }));
+  } else values.forEach((v, i) => shape('rect', { x: 20 + step * i + step * .18, y: Math.min(y(v), y(0)), width: step * .64, height: Math.max(1, Math.abs(y(v) - y(0))), class: 'md-chart__bar' }));
+  return el('figure', { class: 'md-chart' }, data.title ? el('figcaption', { text: String(data.title).slice(0, 120) }) : null, svg,
+    el('div', { class: 'md-chart__legend' }, data.labels.map((label, i) => el('span', { text: `${label}: ${values[i]}` }))));
+}
+
 export function markdown(text) {
   const root = el('div', { class: 'markdown', dir: 'auto' });
   const lines = String(text || '').replace(STRIP_COMMENTS, '').replace(/\r\n?/g, '\n').split('\n');
@@ -121,7 +154,8 @@ export function markdown(text) {
       const code = []; i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
       if (i < lines.length) i++;
-      root.append(codeBlock(language, code.join('\n'))); continue;
+      const source = code.join('\n');
+      root.append((language.toLowerCase() === 'chart' && markdownChart(source)) || codeBlock(language, source)); continue;
     }
     if (i + 1 < lines.length && divider(lines[i + 1])) {
       const headers = cells(line); const align = cells(lines[i + 1]).map(columnAlign);

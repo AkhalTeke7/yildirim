@@ -102,7 +102,17 @@ internal object JournalChartRenderer {
         timeframeLabel: String,
         style: JournalChartStyle = JournalChartStyle(),
     ): String? = runCatching {
-        val bars = candles.filter { it.close.isFinite() && it.close > 0.0 }.takeLast(MAX_BARS)
+        val allBars = candles.filter { it.close.isFinite() && it.close > 0.0 }
+        if (allBars.size < 2) return@runCatching null
+        val focusPositions = drawings.filter { isPosition(it.tool) }
+        // Do not pair historical drawings with unrelated recent candles.
+        if (focusPositions.any { maxOf(it.t1, it.t2) < allBars.first().time || minOf(it.t1, it.t2) > allBars.last().time }) return@runCatching null
+        val step = allBars.zipWithNext().mapNotNull { (a, b) -> (b.time - a.time).takeIf { it > 0 } }.minOrNull() ?: 60_000L
+        val centerTime = if (focusPositions.isEmpty()) null else focusPositions.map { it.t1 / 2.0 + it.t2 / 2.0 }.average()
+        val maxDistance = centerTime?.let { center -> focusPositions.flatMap { listOf(kotlin.math.abs(it.t1 - center), kotlin.math.abs(it.t2 - center)) }.maxOrNull() } ?: 0.0
+        val halfWindow = maxOf(35.0 * step, maxDistance * 1.4)
+        val focusedBars = if (centerTime == null) allBars.takeLast(MAX_BARS) else allBars.filter { kotlin.math.abs(it.time - centerTime) <= halfWindow }
+        val bars = focusedBars
         if (bars.size < 2) return@runCatching null
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
         // The bar length, derived from the data: session breaks are larger than
@@ -136,7 +146,8 @@ internal object JournalChartRenderer {
         // carry — a target above the visible range is cropped off and the
         // picture stops telling the story, and a trader who asked for every
         // tool on the chart means every tool, visible.
-        val priceAnchors = drawings.flatMap { drawing ->
+        val positions = drawings.filter { isPosition(it.tool) && it.p1.isFinite() && it.p2.isFinite() }
+        val priceAnchors = (if (positions.isNotEmpty()) positions else drawings).flatMap { drawing ->
             val anchors = ArrayList<Double>(2)
             if (drawing.tool != DrawingTool.VLINE) {
                 if (drawing.p1.isFinite()) anchors += drawing.p1
@@ -145,7 +156,6 @@ internal object JournalChartRenderer {
             drawing.stopPrice?.takeIf { it.isFinite() }?.let { anchors += it }
             anchors
         }
-        val positions = drawings.filter { isPosition(it.tool) }
         var low = min(bars.minOf { it.low }, priceAnchors.minOrNull() ?: bars.minOf { it.low })
         var high = max(bars.maxOf { it.high }, priceAnchors.maxOrNull() ?: bars.maxOf { it.high })
         val minimumSpan = max(high * 0.0005, 1e-9)
@@ -157,6 +167,15 @@ internal object JournalChartRenderer {
         val margin = (high - low) * 0.08
         low -= margin
         high += margin
+        if (positions.isNotEmpty()) {
+            val center = positions.map { position ->
+                val prices = listOfNotNull(position.p1, position.p2, position.stopPrice).filter { it.isFinite() }
+                (prices.minOrNull()!! + prices.maxOrNull()!!) / 2.0
+            }.average()
+            val half = max(high - center, center - low).coerceAtLeast(1e-9)
+            low = center - half
+            high = center + half
+        }
 
         val bitmap = Bitmap.createBitmap((WIDTH * SCALE).toInt(), (HEIGHT * SCALE).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -170,8 +189,14 @@ internal object JournalChartRenderer {
         val plot = RectF(18f, 88f, WIDTH - 88f, HEIGHT - 42f)
         val span = high - low
 
-        fun xOf(index: Int): Float =
-            if (bars.size <= 1) plot.left else plot.left + plot.width() * index / (bars.size - 1f)
+        val focusIndex = centerTime?.let { indexOfTime(it.toLong()) }
+        val halfSlots = if (focusIndex == null) 0f else maxOf(35f, focusPositions.flatMap {
+            listOf(kotlin.math.abs(indexOfTime(it.t1) - focusIndex), kotlin.math.abs(indexOfTime(it.t2) - focusIndex))
+        }.maxOrNull()!! * 1.4f)
+        fun xAtIndex(index: Float): Float = if (focusIndex == null)
+            plot.left + plot.width() * index / bars.lastIndex.coerceAtLeast(1)
+        else plot.left + plot.width() * (0.5f + (index - focusIndex) / (2f * halfSlots))
+        fun xOf(index: Int): Float = xAtIndex(index.toFloat())
 
         fun yOf(price: Double): Float = (plot.bottom - ((price - low) / span).toFloat() * plot.height())
             .coerceIn(plot.top - 40f, plot.bottom + 40f)
@@ -180,7 +205,7 @@ internal object JournalChartRenderer {
         // on-screen chart uses, so an anchor drawn between two bars lands
         // between them instead of on the nearest one.
         fun xAtTime(time: Long): Float =
-            plot.left + plot.width() * (indexOfTime(time) / bars.lastIndex.coerceAtLeast(1))
+            xAtIndex(indexOfTime(time))
 
         // ---- legend, exactly where the web puts it: symbol, then bars
         paint.style = Paint.Style.FILL
@@ -212,8 +237,10 @@ internal object JournalChartRenderer {
         paint.pathEffect = null
 
         // ---- candles: green against ink, like the reference skin
-        val slot = plot.width() / bars.size
+        val slot = if (focusIndex == null) plot.width() / bars.size else plot.width() / (2f * halfSlots)
         val body = (slot * 0.64f).coerceAtLeast(1f)
+        canvas.save()
+        canvas.clipRect(plot)
         bars.forEachIndexed { index, bar ->
             val up = bar.close >= bar.open
             val bodyColor = if (up) (style.bull ?: BULL) else (style.bear ?: BEAR)
@@ -249,6 +276,7 @@ internal object JournalChartRenderer {
             }
         }
 
+        canvas.restore()
         // ---- right price scale, aligned to the grid rows
         for (row in 0..gridRows) {
             val y = plot.top + plot.height() * row / gridRows

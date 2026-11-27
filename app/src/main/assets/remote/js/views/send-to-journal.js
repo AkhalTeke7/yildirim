@@ -1,3 +1,4 @@
+import { journalPositionVerdict } from '../drawing/journal-position-result.js';
 import { api } from '../api.js';
 import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
@@ -49,7 +50,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   const target = plan && Number.isFinite(plan.target) ? plan.target : null;
   const ratio = plan && Number.isFinite(plan.riskReward) ? plan.riskReward : null;
   const number = (value) => formatJournalPrice(value, snapshot?.precision);
-  let verdict = (position && chartVerdicts[position.id]) || null;
+  let verdict = journalPositionVerdict(drawings, chartVerdicts);
   if (!verdict && snapshot?.replay === true && entry != null && entry > 0 && target != null && target > 0 && stop != null) {
     const labelledTimes = drawings
       .filter((d) => String(d?.note || '').trim() && Number.isFinite(d?.t1))
@@ -241,7 +242,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   // box whose clock ran out as a WIN/LOSS at the closing mark it printed.
   const verdictRow = verdict ? el('div', { class: 'send-journal__levels' },
     el('span', { class: 'send-journal__chip' },
-      decided ? `${verdict.outcome === 'stop' ? 'STOPPED' : verdict.outcome === 'target' ? 'TARGET HIT' : 'CLOSED'} @ ${number(verdict.price)}`
+      decided ? `${verdict.outcome === 'stop' ? 'STOPPED' : verdict.outcome === 'target' ? 'TARGET HIT' : 'CLOSED'}${Number.isFinite(verdict.price) ? ` @ ${number(verdict.price)}` : ''}`
         : 'Still open — the box has not ended'),
     Number.isFinite(verdict.rMultiple)
       ? el('span', { class: 'send-journal__chip' }, `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`) : null,
@@ -320,7 +321,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
             // The plan's target goes to `target`, never to `exit`. `exit` is the
             // fill, and writing the target there claimed the take-profit had been
             // hit — which is what let an open entry look closed.
-            exit: decided ? number(verdict.price) : '',
+            exit: decided && Number.isFinite(verdict.price) ? number(verdict.price) : '',
             target: target != null ? number(target) : '',
             // Only what the trader typed. This used to write the plan's R:R here
             // as a positive percentage ("2.37%"), on the idea that risk is one

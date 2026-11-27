@@ -1,5 +1,8 @@
 package com.pricealert.dossier.ui.bento
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +54,8 @@ import com.pricealert.dossier.ui.theme.Dossier
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -610,7 +615,8 @@ fun BentoCandleChart(
 }
 
 @Composable
-fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11", modifier: Modifier = Modifier) {
+fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11", modifier: Modifier = Modifier,
+    selectedSession: Int? = null, onSelectSession: (Int) -> Unit = {}) {
     val b = Dossier.bento
     val parts = clock.split(':')
     val hours = parts.getOrNull(0)?.toIntOrNull() ?: 15
@@ -625,7 +631,22 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
         "nyc" -> b.rose
         else -> colors[index % colors.size]
     }
-    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+    val highlights = sessions.take(4).mapIndexed { index, _ ->
+        animateFloatAsState(if (index == selectedSession) 1f else 0f, label = "session highlight").value
+    }
+    Box(modifier.aspectRatio(1f).pointerInput(sessions) {
+        detectTapGestures { position ->
+            val scale = size.minDimension / 210f
+            val dx = position.x - size.width / 2f
+            val dy = position.y - size.height / 2f
+            val radius = hypot(dx, dy) / scale
+            val minute = (((atan2(dy, dx) * 180f / PI.toFloat() + 90f + 360f) % 360f) / 360f * 1440f)
+            val index = sessions.take(4).indices.firstOrNull { i ->
+                abs(radius - (74f - i * 10f)) <= 5f && sessions[i].segments.any { minute >= it.startMinute && minute <= it.endMinute }
+            }
+            if (index != null) onSelectSession(index)
+        }
+    }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val scale = size.minDimension / 210f
             fun px(value: Float) = value * scale
@@ -646,26 +667,27 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
                 val radius = 74f - index * 10f
                 session.segments.forEach { segment ->
                     drawArc(
-                        sessionColor(session.id, index),
+                        androidx.compose.ui.graphics.lerp(sessionColor(session.id, index), Color.White, (highlights.getOrNull(index) ?: 0f) * .32f),
                         startAngle = segment.startMinute / 1440f * 360f - 90f,
                         sweepAngle = (segment.endMinute - segment.startMinute) / 1440f * 360f,
                         useCenter = false,
                         topLeft = Offset(center.x - px(radius), center.y - px(radius)),
                         size = Size(px(radius * 2), px(radius * 2)),
-                        style = Stroke(width = px(7f), cap = StrokeCap.Round),
+                        style = Stroke(width = px(7f + (highlights.getOrNull(index) ?: 0f) * 3f), cap = StrokeCap.Round),
                     )
                 }
             }
             // Keep the hand well inside the outer numeral ring; a shorter tip
             // never touches the 00 / 06 / 12 / 18 labels at cardinal angles.
             val handTip = Offset(center.x + cos(angle) * px(52f), center.y + sin(angle) * px(52f))
-            drawLine(b.ink, Offset(center.x, center.y), handTip, px(1.5f))
-            drawCircle(b.ink, radius = px(3f), center = handTip)
+            val handStart = Offset(center.x + cos(angle) * px(38f), center.y + sin(angle) * px(38f))
+            drawLine(b.onViolet, handStart, handTip, px(1.5f))
+            drawCircle(b.onViolet, radius = px(3f), center = handTip)
         }
-        Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
-        Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
-        Text("12", Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
-        Text("18", Modifier.align(Alignment.CenterStart).padding(start = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
+        Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)
+        Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)
+        Text("12", Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)
+        Text("18", Modifier.align(Alignment.CenterStart).padding(start = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BentoLabel("24H")
             BentoValue(clock, fontSize = 26.sp)

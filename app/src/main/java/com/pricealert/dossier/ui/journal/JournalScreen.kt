@@ -3,6 +3,7 @@ import com.pricealert.dossier.ui.theme.corner
 import com.pricealert.dossier.data.TRACKED_PAIRS
 
 import com.pricealert.dossier.ui.components.BentoIcon
+import com.pricealert.dossier.ui.bento.BentoCornerClose
 import com.pricealert.dossier.ui.bento.BentoChip
 import com.pricealert.dossier.ui.bento.BentoInput
 import com.pricealert.dossier.ui.bento.BentoLabel
@@ -1719,16 +1720,20 @@ private fun CalendarDayTradesDialog(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .clip(Dossier.corner(999.dp))
-                                .background(palette.panel2)
-                                .border(1.dp, palette.line, Dossier.corner(999.dp))
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BentoIcon(Icons.Filled.Close, contentDescription = "Close day dossiers", tint = palette.bone, modifier = Modifier.size(18.dp))
+                        if (Dossier.bentoMode) {
+                            BentoCornerClose(onDismiss, label = "Close day dossiers")
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(Dossier.corner(999.dp))
+                                    .background(palette.panel2)
+                                    .border(1.dp, palette.line, Dossier.corner(999.dp))
+                                    .clickable(onClick = onDismiss),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BentoIcon(Icons.Filled.Close, contentDescription = "Close day dossiers", tint = palette.bone, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -1868,16 +1873,20 @@ private fun TradeDossierDialog(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(Dossier.corner(999.dp))
-                            .background(palette.panel2)
-                            .border(1.dp, palette.line, Dossier.corner(999.dp))
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BentoIcon(Icons.Filled.Close, contentDescription = "Close dossier", tint = palette.bone, modifier = Modifier.size(18.dp))
+                    if (Dossier.bentoMode) {
+                        BentoCornerClose(onDismiss, label = "Close dossier")
+                    } else {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(Dossier.corner(999.dp))
+                                .background(palette.panel2)
+                                .border(1.dp, palette.line, Dossier.corner(999.dp))
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BentoIcon(Icons.Filled.Close, contentDescription = "Close dossier", tint = palette.bone, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
@@ -3017,16 +3026,20 @@ internal fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MonoLabel("JOURNAL IMAGE", palette.muted, Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(Dossier.corner(999.dp))
-                            .background(palette.panel2)
-                            .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
-                            .clickable { onDismiss() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BentoIcon(Icons.Filled.Close, contentDescription = "Close image", tint = palette.bone)
+                    if (Dossier.bentoMode) {
+                        BentoCornerClose(onDismiss, label = "Close image")
+                    } else {
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(Dossier.corner(999.dp))
+                                .background(palette.panel2)
+                                .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
+                                .clickable { onDismiss() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BentoIcon(Icons.Filled.Close, contentDescription = "Close image", tint = palette.bone)
+                        }
                     }
                 }
                 Spacer(Modifier.height(6.dp))

@@ -66,6 +66,28 @@ async function rectangleFrame() {
   assert(paints.some(p => p[0] === 'text' && p[1] === 'Test'), 'multiline labels are drawn as separate lines');
 }
 chart.setDrawings([rect]); await rectangleFrame();
+// The interactive area must cover the actual painted glyphs for all nine
+// positions, including a long label, not just the shape's corner or centre.
+for (const vertical of ['top', 'middle', 'bottom']) {
+  for (const horizontal of ['left', 'center', 'right']) {
+    const label = 'Long text label';
+    chart.setDrawings([{...rect, note: label, notePosition: `${vertical}-${horizontal}`}]);
+    paints = [];
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const text = paints.filter(p => p[0] === 'text' && p[1] === label).at(-1);
+    assert(text, `painted ${vertical}-${horizontal}`);
+    const width = label.length * 6;
+    move({x:text[2] + width - 3, y:text[3] - 6});
+    assert(!add.hidden, `hover on text at ${vertical}-${horizontal} exposes target`);
+    assert.equal(canvas.style.cursor, 'text', 'the first hover uses the text insertion cursor');
+    const left = parseFloat(add.style.left), top = parseFloat(add.style.top);
+    assert(left <= text[2] && left + parseFloat(add.style.width) >= text[2] + width,
+      `target covers full rendered text at ${vertical}-${horizontal}`);
+    assert(top <= text[3] - 6 && top + parseFloat(add.style.height) >= text[3] - 6);
+    assert(!add.hasAttribute('title'), 'no native tooltip obscures text');
+  }
+}
+chart.setDrawings([rect]);
 w = 400; h = 800; await rectangleFrame();
 w = 800; h = 400; window.dispatchEvent(new window.Event('resize'));
 await new Promise(resolve => setTimeout(resolve,30));

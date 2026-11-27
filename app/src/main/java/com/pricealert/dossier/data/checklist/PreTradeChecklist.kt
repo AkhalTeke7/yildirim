@@ -219,7 +219,7 @@ data class ChecklistView(
 
 object PreTradeChecklist {
 
-    val TIMEFRAMES: List<String> = listOf("5M", "15M", "1H", "4H", "1D")
+    val TIMEFRAMES: List<String> = listOf("5M", "1M", "3M", "15M", "30M", "45M", "1H", "2H", "3H", "4H", "6H", "8H", "12H", "1D", "1W", "1MO")
 
     const val MAX_ITEMS = 40
     const val MAX_GROUPS = 20

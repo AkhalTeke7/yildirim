@@ -3979,9 +3979,9 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .markdown :is(td, th, code) { unicode-bidi: plaintext; }
 
 /* Attached drawing notes: an unobtrusive anchor opens an in-chart editor. */
-.chart-note-add { position: absolute; z-index: 8; transform: translate(-50%, -50%); width: 32px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: text; touch-action: manipulation; }
+.chart-note-add { position: absolute; z-index: 8; padding: 0; border: 0; background: transparent; cursor: text; touch-action: manipulation; }
 .chart-note-add[hidden] { display: none; }
-.chart-note-add:hover, .chart-note-add:focus-visible { border-color: var(--line-strong); background: color-mix(in srgb, var(--panel) 35%, transparent); outline: 1px solid var(--line-strong); }
+.chart-note-add:focus-visible { outline: 1px dashed var(--line-strong); outline-offset: 2px; }
 .chart-attached-note { position: absolute; z-index: 9; width: min(260px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; box-sizing: border-box; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: var(--bone); box-shadow: 0 6px 22px #0008; }
 .chart-attached-note textarea { width: 100%; min-height: 64px; resize: vertical; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); color: var(--bone); font: 14px/1.5 'Vazirmatn', Inter, sans-serif; }
 .chart-attached-note__position { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -3997,3 +3997,16 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 
 /* Resolve toolbar colors at the editor, including scoped Bento chart palettes. */
 .chart-text-editor { --toolbar-bg: var(--panel); --toolbar-border: var(--line-strong); }
+/* Readable Markdown tables and emphasis in the Classic AI console. */
+.markdown .markdown-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--line-strong); border-radius: 8px; margin-block: 12px; }
+.markdown table { width: 100%; min-width: max-content; border-collapse: collapse; }
+.markdown :is(th, td) { padding: 9px 12px; border: 1px solid var(--line-strong); color: var(--bone); font-size: 13px; line-height: 1.5; }
+.markdown th { background: var(--panel-2); font-weight: 700; }
+.markdown tbody tr:nth-child(even) { background: var(--panel-2); }
+.markdown u { text-underline-offset: .18em; text-decoration-thickness: .09em; }
+.md-chart { margin: 12px 0; padding: 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); }
+.md-chart figcaption { font-weight: 700; margin-bottom: 8px; }
+.md-chart svg { display: block; width: 100%; max-height: 220px; }
+.md-chart__axis { stroke: var(--muted); stroke-width: 1; } .md-chart__line { stroke: var(--accent); stroke-width: 3; }
+.md-chart__point, .md-chart__bar { fill: var(--accent); }
+.md-chart__legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }

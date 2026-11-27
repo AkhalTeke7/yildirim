@@ -35,6 +35,7 @@ object BentoGlyphPaths {
         "bell" to listOf("M6 17V11a6 6 0 0 1 12 0v6l2 2H4z", "M10 21h4"),
         "trend" to listOf("M6 18 18 6", "M3.5 18.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", "M16.5 5.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z"),
         "circle" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"),
+        "journalAnalyze" to listOf("M5 19V11M12 19V4M19 19V9"),
         "chart" to listOf("M4 20V9", "M10 20V4", "M16 20v-7", "M22 20H2"),
         "candles" to listOf("M7 6v12", "M7 8h3v6H7z", "M14 4v12", "M14 7h3v6h-3z"),
         "calendar" to listOf("M4 6h16v15H4z", "M4 10h16", "M8 3v4", "M16 3v4"),

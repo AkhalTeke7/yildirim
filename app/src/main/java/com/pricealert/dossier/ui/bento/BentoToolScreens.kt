@@ -165,12 +165,13 @@ fun BentoAnalysisScreen(
     val filters by viewModel.filters.collectAsState()
     val strategyEntities by viewModel.strategies.collectAsState()
     var scope by remember { mutableStateOf("live") }
+    var rangeDays by remember { mutableIntStateOf(0) }
     var filterSheet by remember { mutableStateOf(false) }
     var workspaceSheet by remember { mutableStateOf(false) }
     var pickedCalendarDay by remember { mutableStateOf<Int?>(null) }
     var month by remember { mutableStateOf(YearMonth.now()) }
 
-    val trades = remember(allTrades, scope, filters) {
+    val trades = remember(allTrades, scope, filters, rangeDays) {
         allTrades.asSequence()
             .filter { trade ->
                 when (scope) {
@@ -179,6 +180,7 @@ fun BentoAnalysisScreen(
                     else -> true
                 }
             }
+            .filter { rangeDays == 0 || journalTradeDate(it) >= LocalDate.now().minusDays((rangeDays - 1).toLong()).toString() }
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
             .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
@@ -206,66 +208,24 @@ fun BentoAnalysisScreen(
     val today = month.atDay(1)
 
     BentoPage {
-        // 03_J1 header row: [<] Analyze  [Live | Backtest | All]
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BentoCircleButton("chevronLeft", { onNavigate("journal") }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
             Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f)) {
-                BentoTitle("Analyze", fontSize = 32.sp)
-            }
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(b.surface)
-                    .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                listOf("Live", "Backtest", "All").forEach { name ->
-                    val id = name.lowercase()
-                    val active = scope == id
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (active) b.accent else Color.Transparent)
-                            .clickable { scope = id }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            name,
-                            fontFamily = Dossier.fonts.inter,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            color = if (active) b.onAccent else b.inkDim,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            BentoTitle("Analyze", fontSize = 32.sp)
         }
-        // 3-tab primary capsule matching 03_J1, 05_J3, 06_J4
-        BentoSegment(
-            ANALYSIS_PRIMARY_TABS,
-            tab,
-            { picked ->
-                tab = picked
-                val sub = when (picked) {
-                    "calendar" -> "analysis/calendar"
-                    "breakdown" -> "analysis/breakdown"
-                    else -> "analysis/overview"
-                }
-                if (sub != route) {
-                    // Track deep sub-routes cleanly in state without jarring nav pops
-                }
-            },
-        )
-        // Search & filter pills matching 03_J1
+        BentoAnalysisFilterGroup(ANALYSIS_PRIMARY_TABS.map { it.id to it.label }, tab, { tab = it }, true)
         BentoScrollRow {
-            BentoCircleButton("search", { filterSheet = true }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
-            BentoChip(if (filters.pair.isBlank()) "All pairs ⌄" else filters.pair, sm = true, onClick = { filterSheet = true })
-            BentoChip(if (filters.outcome.isBlank()) "All outcomes ⌄" else filters.outcome, sm = true, onClick = { filterSheet = true })
-            BentoChip(if (filters.strategy.isBlank()) "All strategies ⌄" else filters.strategy, sm = true, onClick = { filterSheet = true })
+            Text("Range", fontSize = 12.sp, color = b.inkSoft, modifier = Modifier.align(Alignment.CenterVertically))
+            BentoAnalysisFilterGroup(listOf("7" to "7D", "30" to "30D", "90" to "90D", "0" to "ALL"), rangeDays.toString(), { rangeDays = it.toInt() })
+            Text("Journal", fontSize = 12.sp, color = b.inkSoft, modifier = Modifier.align(Alignment.CenterVertically))
+            BentoAnalysisFilterGroup(listOf("all" to "All", "live" to "Live", "backtest" to "Backtest"), scope, { scope = it })
+        }
+        BentoJournalFilterBar(filters,
+            (TRACKED_PAIRS.map { it.pair } + allTrades.map { it.pair }).filter(String::isNotBlank).distinct(),
+            (strategyEntities.map { it.name } + allTrades.flatMap(::journalStrategies)).filter(String::isNotBlank).distinct(),
+            viewModel::setFilters)
+        if (filters.search.isNotBlank() || filters.pair.isNotBlank() || filters.outcome.isNotBlank() || filters.strategy.isNotBlank()) {
+            BentoChip("Clear filters", sm = true, onClick = { viewModel.setFilters(filters.copy(search = "", pair = "", outcome = "", strategy = "")) })
         }
 
         when (tab) {
@@ -273,7 +233,7 @@ fun BentoAnalysisScreen(
                 // 03_J1 Violet Hero Card
                 BentoTileCard(wide = true, tone = BentoTone.VIOLET, hero = true, art = "ab", pad = BentoPad.LARGE) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BentoLabel("Net result · all time")
+                        BentoLabel(if (rangeDays == 0) "Net result · all time" else "Net result · ${rangeDays}D")
                         Spacer(Modifier.weight(1f))
                         Box(
                             Modifier
@@ -701,6 +661,24 @@ fun BentoAnalysisScreen(
     if (workspaceSheet) {
         BentoSheet("Analysis controls", "Trading journal", { workspaceSheet = false }) {
             BentoCapabilityWorkspace("analysis")
+        }
+    }
+}
+
+@Composable
+private fun BentoAnalysisFilterGroup(options: List<Pair<String, String>>, selectedId: String, onSelect: (String) -> Unit, wide: Boolean = false) {
+    val b = Dossier.bento
+    Row((if (wide) Modifier.fillMaxWidth() else Modifier).clip(RoundedCornerShape(15.dp))
+        .background(if (wide) b.surface else b.surface2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        options.forEach { (id, title) ->
+            val active = id == selectedId
+            Box((if (wide) Modifier.weight(1f) else Modifier).clip(RoundedCornerShape(11.dp))
+                .background(if (active) Color(0xFF14121C) else Color.Transparent)
+                .semantics { this.selected = active }.clickable(role = Role.Tab) { onSelect(id) }
+                .padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Text(title, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp, color = if (active) b.accent else b.inkSoft, maxLines = 1)
+            }
         }
     }
 }

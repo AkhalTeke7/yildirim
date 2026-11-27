@@ -1,6 +1,7 @@
 import { journalImageUrl } from '../dossier.js';
 import { finiteNumber, formatRealisedPnl, isDecidedTrade, realisedPnl, tradeOutcome } from '../../journal-values.js';
 import { region, renderWorkspace } from '../desktop.js';
+import { journalFilterBar } from '../journal-filter-bar.js';
 /**
  * Journal — Bento tiles, Classic's dossier behaviour.
  *
@@ -209,6 +210,7 @@ export default async function journalView(ctx) {
     const directionText = String(trade.direction || '—');
     const directionGlyph = directionText.toLowerCase() === 'short' ? 'trendDown'
       : directionText.toLowerCase() === 'long' ? 'trendUp' : null;
+    const pairedResult = (result === 'WIN' || result === 'LOSS') && Boolean(directionGlyph);
     const directionIcon = el('span', { class: 'b-journal-card__direction b-chip b-chip--active b-chip--sm' },
       directionGlyph ? icon(directionGlyph, 13, { shape: 'diamond' }) : null, el('span', { text: directionText }));
     const strategies = strategyNames(trade);
@@ -229,10 +231,14 @@ export default async function journalView(ctx) {
           : el('span', { class: 'b-journal-card__preview b-journal-card__preview--empty', 'aria-hidden': 'true' }, icon('image', 25)),
         el('div', { class: 'b-journal-card__main' },
           el('div', { class: 'b-journal-card__meta' },
-            el('span', { class: 'b-journal-card__badge', text: badge }),
+            pairedResult ? el('span', { class: 'b-journal-card__result-direction' },
+              el('span', { class: 'b-journal-card__result-half', text: badge }),
+              el('span', { class: `b-journal-card__direction-half is-${directionText.toLowerCase()}` },
+                icon(directionGlyph, 14, { bare: true }), el('span', { text: directionText.toUpperCase() })))
+              : el('span', { class: 'b-journal-card__badge', text: badge }),
             mono(trade.journalDate || '')),
           el('div', { class: 'b-journal-card__identity' },
-            el('strong', { text: trade.pair || '—' }), directionIcon)),
+            el('strong', { text: trade.pair || '—' }), pairedResult ? null : directionIcon)),
         el('strong', { class: `b-journal-card__pnl${amount < 0 ? ' is-negative' : ''}`, text: pnlText })),
       el('div', { class: 'b-journal-card__chips' },
         ...strategies.map((name) => chip(name, { sm: true })),
@@ -270,11 +276,11 @@ export default async function journalView(ctx) {
 
   function paint() {
     const active = document.activeElement;
-    const focusedSearch = page.querySelector('.b-region--search input');
+    const focusedSearch = page.querySelector('.b-filter-bar__search-input');
     const restoreSearch = focusedSearch === active ? [focusedSearch.selectionStart, focusedSearch.selectionEnd] : null;
-    const restoreSelect = active?.closest?.('.b-region--filters') && active.tagName === 'SELECT'
+    const restoreSelect = active?.closest?.('.b-region--filterbar') && active.tagName === 'SELECT'
       ? active.getAttribute('aria-label') : null;
-    const restoreFolder = active?.closest?.('.b-region--folders') && active.tagName === 'BUTTON'
+    const restoreFolder = active?.classList?.contains('b-journal-menu__tab')
       ? active.textContent : null;
     const restoreMore = active?.classList?.contains('b-journal-more') ? page.querySelectorAll('.b-journal-card').length : null;
     const rows = visible();
@@ -288,63 +294,50 @@ export default async function journalView(ctx) {
       icon('plus', 18), label(`SHOW ${hidden} MORE DOSSIERS`)) : null;
     renderWorkspace(page, 'journal',
       region('heading', titleRow('Trade dossiers')),
-      region('folders', scrollRow(
-        chip('+ New', { onClick: openNew }),
-        chip('All', { active: journal === 'all', onClick: () => { journal = 'all'; resetCards(); reload(); } }),
-        ...data.folders.map((entry) => chip(entry.name, {
-          active: journal === entry.id, onClick: () => { journal = entry.id; resetCards(); reload(); },
-        })))),
+      region('menu', tile({ wide: true, class: 'b-journal-menu' },
+        el('div', { class: 'b-journal-menu__folder-row' },
+          el('div', { class: 'b-journal-menu__tabs', role: 'group', 'aria-label': 'Journal folder' },
+            ...[{ id: 'all', name: 'All' }, ...data.folders].map((entry) => el('button', {
+              type: 'button', class: `b-journal-menu__tab${journal === entry.id ? ' is-active' : ''}`,
+              'aria-pressed': String(journal === entry.id), text: entry.name,
+              onClick: () => { journal = entry.id; resetCards(); reload(); },
+            }))),
+          el('button', { type: 'button', class: 'b-journal-menu__add-folder', 'aria-label': 'Add folder', onClick: manageSheet }, icon('plus', 23, { bare: true }))),
+        btn('New trade', { icon: 'plus', bareIcon: true, wide: true, class: 'b-journal-menu__new', onClick: openNew }),
+        btn('Analyze', { icon: 'journalAnalyze', bareIcon: true, variant: 'violet', wide: true, class: 'b-journal-menu__analyze', onClick: () => ctx.go('analysis') }),
+        el('button', { type: 'button', class: 'b-journal-menu__manage', onClick: manageSheet },
+          icon('sliders', 21, { bare: true }), el('span', { text: 'Manage' }), icon('chevronRight', 20, { bare: true })),
+        el('div', { class: 'b-journal-menu__transfer' },
+          btn('Export JSON', { icon: 'upload', bareIcon: true, variant: 'quiet', onClick: async () => {
+            const answer = await report(ctx, () => getJournalExport(journal === 'all' ? '' : journal), 'Journal exported');
+            if (answer.ok) download(`yildirim-journal-${new Date().toISOString().slice(0, 10)}.json`, answer.result);
+          } }),
+          btn('Import JSON', { icon: 'download', bareIcon: true, variant: 'quiet', onClick: () => importSheet() })))),
       region('hero', heroResult({
         value: info.net, label: `Net result · ${info.trades} trades`,
         badge: folderBadge, values: info.equity, tone: 'violet',
       })),
       region('metrics', metricTiles(info)),
-      region('search', tile({ wide: true, pad: 'lg', class: 'b-journal-search-tile' },
-        label('FIND A DOSSIER'),
-        // One field, one mark. The field's own large search badge *is* the
-        // pictogram — a second glyph beside it read as a duplicate at half size.
-        input({ value: search, placeholder: 'Search a pair, strategy, tag, note…', label: 'Search',
-          icon: 'search', variant: 'search',
-          onInput: (value) => { search = value; refine(); } }),
-        hint(`${shownRows.length} of ${data.trades.length} shown · field:value, "phrase", -exclude`))),
-      region('filters', el('div', { class: 'b-journal-filters' },
-        tile({ pad: 'lg' }, label('PAIR'), journalSelect('Pair', [{ id: '', label: 'All pairs' },
-          ...[...new Set(data.trades.map((t) => t.pair))].map((p) => ({ id: p, label: p }))], pair,
-          (v) => { pair = v; refine(); })),
-        tile({ pad: 'lg' }, label('OUTCOME'), journalSelect('Outcome', [{ id: '', label: 'All' },
-          ...['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'].map((o) => ({ id: o, label: o }))], outcome,
-          (v) => { outcome = v; refine(); })),
-        tile({ pad: 'lg' }, label('DIRECTION'), journalSelect('Direction', [{ id: '', label: 'All' },
-          ...['Long', 'Short', 'Analysis'].map((d) => ({ id: d, label: d }))], direction,
-          (v) => { direction = v; refine(); })),
-        tile({ pad: 'lg' }, label('STRATEGY'), journalSelect('Strategy', [{ id: '', label: 'All' },
-          ...[...new Set([...data.strategies.map((s) => s.name), ...data.trades.flatMap(strategyNames)])]
-            .filter(Boolean).map((name) => ({ id: name, label: name }))], strategy,
-          (v) => { strategy = v; refine(); })),
-        tile({ pad: 'lg' }, label('SORT'), journalSelect('Sort', [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' },
-          { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort,
-          (v) => { sort = v; refine(); })))),
-      region('actions', el('div', { class: 'b-journal-action-grid' },
-        btn('New trade', { icon: 'plus', wide: true, onClick: openNew }),
-        btn('Manage', { icon: 'sliders', variant: 'ghost', wide: true, onClick: manageSheet }))),
-      region('transfer', el('div', { class: 'b-journal-transfer' },
-        btn('Export JSON', { sm: true, variant: 'ghost', wide: true, onClick: async () => {
-          const answer = await report(ctx, () => getJournalExport(journal === 'all' ? '' : journal), 'Journal exported');
-          if (answer.ok) download(`yildirim-journal-${new Date().toISOString().slice(0, 10)}.json`, answer.result);
-        } }),
-        btn('Import JSON', { sm: true, variant: 'ghost', wide: true, onClick: () => importSheet() }),
-        btn('Analyze', { sm: true, variant: 'violet', wide: true, onClick: () => ctx.go('analysis') }))),
+      region('filterbar', el('div', { class: 'b-journal-filter-area' },
+        journalFilterBar({ search, onSearch: value => { search = value; refine(); }, filters: [
+          { label: 'Pair', options: [{ id: '', label: 'All pairs' }, ...[...new Set(data.trades.map(t => t.pair).filter(Boolean))].map(p => ({ id: p, label: p }))], value: pair, onChange: v => { pair = v; refine(); } },
+          { label: 'Outcome', options: [{ id: '', label: 'All outcomes' }, ...['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'].map(o => ({ id: o, label: o }))], value: outcome, onChange: v => { outcome = v; refine(); } },
+          { label: 'Strategy', options: [{ id: '', label: 'All strategies' }, ...[...new Set([...data.strategies.map(s => s.name), ...data.trades.flatMap(strategyNames)])].filter(Boolean).map(name => ({ id: name, label: name }))], value: strategy, onChange: v => { strategy = v; refine(); } },
+        ] }),
+        el('div', { class: 'b-journal-filter-area__extra' },
+          journalSelect('Direction', [{ id: '', label: 'All directions' }, ...['Long', 'Short', 'Analysis'].map(d => ({ id: d, label: d }))], direction, v => { direction = v; refine(); }),
+          journalSelect('Sort', [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort, v => { sort = v; refine(); })))),
       region('dossiers', rows.length ? el('div', { class: 'b-list b-journal-list' },
         ...shownRows.map(dossierCard), moreTile)
         : tile({ wide: true, pad: 'lg' }, label('No dossiers match'), hint('Clear a filter or file the first one.'))));
     if (restoreSearch) {
-      const field = page.querySelector('.b-region--search input');
+      const field = page.querySelector('.b-filter-bar__search-input');
       field?.focus(); field?.setSelectionRange(...restoreSearch);
     } else if (restoreSelect) {
-      [...page.querySelectorAll('.b-region--filters select')]
+      [...page.querySelectorAll('.b-region--filterbar select')]
         .find((field) => field.getAttribute('aria-label') === restoreSelect)?.focus();
     } else if (restoreFolder) {
-      [...page.querySelectorAll('.b-region--folders button')]
+      [...page.querySelectorAll('.b-region--menu button')]
         .find((button) => button.textContent === restoreFolder)?.focus();
     } else if (restoreMore != null) {
       page.querySelectorAll('.b-journal-card')[restoreMore]?.focus();

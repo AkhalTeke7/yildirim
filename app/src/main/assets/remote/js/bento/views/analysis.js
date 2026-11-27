@@ -1,12 +1,13 @@
 /** Analyze uses the phone's statistics, presented in the phone's Bento cards.
  * The browser never invents a curve, strategy, result or calendar entry. */
 import { region, renderWorkspace } from '../desktop.js';
+import { journalFilterBar } from '../journal-filter-bar.js';
 import { getStats, getTrades, getFolders, getStrategies, getJournalPairs } from '../actions.js';
 import { openCalendarDaySheet } from '../flows.js';
 import { finiteNumber, tradeOutcome } from '../../journal-values.js';
 import {
   bar, btn, calendarGrid, chip, circleBtn, donut, el, histogram, hint, input, label,
-  mono, scrollRow, select, svgEl, streak, tile, titleRow,
+  mono, scrollRow, select, svgEl, streak, tile, titleRow, icon,
 } from '../kit.js';
 
 const RANGES = [{ id: 7, label: '7D' }, { id: 30, label: '30D' }, { id: 90, label: '90D' }, { id: 0, label: 'ALL' }];
@@ -164,13 +165,6 @@ export default async function analysisView(ctx) {
       return true;
     });
   }
-  function filterSelect(text, options, value, onChange) {
-    const icons = { Pair: 'markets', Outcome: 'tick', Strategy: 'tag' };
-    const control = select(options, value, (next) => { onChange(next); requestReload(); },
-      { ariaLabel: text, icon: icons[text] });
-    control.inputEl.dataset.focusKey = `filter-${text}`;
-    return el('div', { class: 'b-analysis-filter' }, label(text), control);
-  }
   function scopeChip(text, key, active, onClick) {
     const control = chip(text, { active, onClick });
     control.dataset.focusKey = key;
@@ -185,15 +179,13 @@ export default async function analysisView(ctx) {
       })));
   }
   function filters() {
-    searchInput = input({ value: search, label: 'Search trades', placeholder: 'Pair, strategy, notes…', onInput: (value) => {
-      search = value; requestReload(300);
-    } });
-    searchInput.inputEl.dataset.focusKey = 'analysis-search';
-    return tile({ wide: true, pad: 'lg', class: 'b-analysis-filters' },
-      el('div', { class: 'b-analysis-filter' }, label('Search'), searchInput),
-      filterSelect('Pair', [{ id: '', label: 'All pairs' }, ...pairs.map((p) => ({ id: p, label: p }))], pair, (value) => { pair = value; }),
-      filterSelect('Outcome', [{ id: '', label: 'All outcomes' }, ...OUTCOMES.map((o) => ({ id: o, label: o }))], outcome, (value) => { outcome = value; }),
-      filterSelect('Strategy', [{ id: '', label: 'All strategies' }, ...strategies.map((s) => ({ id: s, label: s }))], strategy, (value) => { strategy = value; }));
+    const bar = journalFilterBar({ search, onSearch: value => { search = value; requestReload(300); }, filters: [
+      { label: 'Pair', options: [{ id: '', label: 'All pairs' }, ...pairs.map(p => ({ id: p, label: p }))], value: pair, onChange: value => { pair = value; requestReload(); } },
+      { label: 'Outcome', options: [{ id: '', label: 'All outcomes' }, ...OUTCOMES.map(o => ({ id: o, label: o }))], value: outcome, onChange: value => { outcome = value; requestReload(); } },
+      { label: 'Strategy', options: [{ id: '', label: 'All strategies' }, ...strategies.map(name => ({ id: name, label: name }))], value: strategy, onChange: value => { strategy = value; requestReload(); } },
+    ] });
+    searchInput = bar.inputEl;
+    return bar;
   }
   function overview() {
     const wins = count(stats.wins), losses = count(stats.losses), even = count(stats.breakeven);
@@ -317,24 +309,25 @@ export default async function analysisView(ctx) {
   function paint() {
     const focused = page.contains(document.activeElement) ? document.activeElement : null;
     const focusKey = focused?.dataset?.focusKey;
-    const selection = focused && focused === searchInput?.inputEl ? [searchInput.selectionStart, searchInput.selectionEnd] : null;
+    const selection = focused && focused === searchInput ? [searchInput.selectionStart, searchInput.selectionEnd] : null;
     const scope = el('div', { class: 'b-analysis-scope' },
+      navigation(),
       el('div', { class: 'b-analysis-scope__row' }, label('Range'), scrollRow(...RANGES.map((entry) =>
         scopeChip(entry.label, `range-${entry.id}`, days === entry.id, () => { days = entry.id; requestReload(); })))),
       el('div', { class: 'b-analysis-scope__row' }, label('Journal'), scrollRow(
         scopeChip('All', 'journal-all', journal === 'all', () => { journal = 'all'; requestReload(); }),
         ...folders.map((folder) => scopeChip(folder.name, `journal-${folder.id}`, journal === folder.id,
           () => { journal = folder.id; requestReload(); })))),
-      circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload analysis', onClick: () => requestReload() }));
+      el('button', { type: 'button', class: 'b-analysis-scope__refresh', 'aria-label': 'Reload analysis', onClick: () => requestReload() }, icon('refresh', 20, { bare: true })));
     renderWorkspace(page, 'analysis',
       region('heading', titleRow('Analyze', { back: () => ctx.go('journal') })),
-      region('scope', scope), region('tabs', navigation()), region('filters', filters()),
+      region('scope', scope), region('filters', filters()),
       region('content', tab === 'calendar' ? calendar() : tab === 'breakdown' ? breakdown() : overview()),
       region('footer', btn('Open the dossiers', { icon: 'book', wide: true, variant: 'ghost', onClick: () => ctx.go('journal') })));
     if (focusKey) {
       const next = [...page.querySelectorAll('[data-focus-key]')].find((node) => node.dataset.focusKey === focusKey);
       next?.focus({ preventScroll: true });
-      if (selection && next === searchInput?.inputEl) searchInput.setSelectionRange(...selection);
+      if (selection && next === searchInput) searchInput.setSelectionRange(...selection);
     }
   }
 

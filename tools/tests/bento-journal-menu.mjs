@@ -1,0 +1,42 @@
+/** npm install --no-save --package-lock=false jsdom@24
+ * node tools/tests/bento-journal-menu.mjs */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://phone.test' });
+for (const key of ['window', 'document', 'Node', 'location', 'localStorage']) globalThis[key] = dom.window[key];
+window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+globalThis.requestAnimationFrame = cb => setTimeout(cb, 0);
+const { api } = await import('../../app/src/main/assets/remote/js/api.js');
+const requests = [];
+api.get = async path => {
+  requests.push(path);
+  if (path.startsWith('/api/journal/trades')) return { trades: [] };
+  if (path.startsWith('/api/journal/stats')) return {};
+  if (path.startsWith('/api/journal/folders')) return { folders: [{id:'live', name:'Live'}, {id:'backtest', name:'Backtest'}, {id:'custom', name:'Custom'}] };
+  if (path.startsWith('/api/journal/strategies')) return { strategies: [] };
+  if (path.startsWith('/api/journal/pairs')) return { pairs: [] };
+  throw Error(path);
+};
+let destination;
+const { default: journalView } = await import('../../app/src/main/assets/remote/js/bento/views/journal.js');
+const view = await journalView({ on: () => () => {}, go: value => { destination = value; }, parts: [], toast() {} });
+document.body.append(view.node);
+const menu = () => view.node.querySelector('.b-journal-menu');
+assert.deepEqual([...menu().querySelectorAll('.b-journal-menu__tab')].map(x => x.textContent), ['All', 'Live', 'Backtest', 'Custom']);
+assert.equal(menu().querySelector('[aria-pressed="true"]').textContent, 'All');
+menu().querySelectorAll('.b-journal-menu__tab')[2].click();
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(menu().querySelector('[aria-pressed="true"]').textContent, 'Backtest');
+assert(requests.some(path => path.includes('/api/journal/stats?journal=backtest')));
+const controls = [...menu().querySelectorAll('button')];
+for (const text of ['New trade', 'Analyze', 'Manage', 'Export JSON', 'Import JSON']) assert(controls.some(x => x.textContent === text), text);
+controls.find(x => x.textContent === 'Analyze').click();
+assert.equal(destination, 'analysis');
+menu().querySelector('[aria-label="Add folder"]').click();
+assert(document.body.textContent.includes('Folders & strategies'), 'add folder opens folder management');
+assert(document.body.querySelector('input[placeholder="Scalp live"]'), 'new folder field remains available');
+view.dispose();
+const native = readFileSync(new URL('../../app/src/main/java/com/pricealert/dossier/ui/bento/BentoJournalScreen.kt', import.meta.url), 'utf8');
+for (const part of ['BentoJournalMenu(viewModel, folders, filters, ui, onNavigate)', 'filters.copy(journal = id)', 'viewModel.exportJson(', 'viewModel.importJson(text)', 'ActivityResultContracts.CreateDocument', 'ActivityResultContracts.OpenDocument']) assert(native.includes(part), part);
+console.log('OK — journal menu folders, actions and native backup wiring');

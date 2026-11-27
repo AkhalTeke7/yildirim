@@ -446,6 +446,26 @@ private fun JournalPill(
     }
 }
 
+/** The two halves form one mark; outcome and position direction are independent. */
+@Composable
+private fun JournalResultDirection(outcome: String, short: Boolean) {
+    val resultColor = if (outcome == "WIN") Color(0xFFB9E828) else Color(0xFFFF9D8E)
+    val directionColor = if (short) Color(0xFFFF9D8E) else Color(0xFFC4F03A)
+    Row(Modifier.clip(RoundedCornerShape(10.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.height(32.dp).background(resultColor).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(outcome, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                fontSize = 10.sp, letterSpacing = 1.sp, color = Color(0xFF10291F), maxLines = 1)
+        }
+        Row(Modifier.height(32.dp).background(Color(0xFF0C3026)).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BentoGlyph(if (short) "trendDown" else "trendUp", size = 14.dp, tint = directionColor, decorated = false)
+            Text(if (short) "SHORT" else "LONG", fontFamily = Dossier.fonts.jetbrainsMono,
+                fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp,
+                color = directionColor, maxLines = 1)
+        }
+    }
+}
+
 @Composable
 private fun JournalSmallLabel(text: String, color: Color, modifier: Modifier = Modifier) {
     Text(
@@ -679,14 +699,18 @@ internal fun JournalBentoCard(
         )
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                JournalPill(outcome, outcomeGround, outcomeInk)
-                Spacer(Modifier.width(8.dp))
-                JournalPill(
-                    trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT),
-                    panel,
-                    if (short) lossAccent else cardAccent,
-                    icon = when { short -> Icons.Filled.TrendingDown; long -> Icons.Filled.TrendingUp; else -> null },
-                )
+                if ((outcome == "WIN" || outcome == "LOSS") && (short || long)) {
+                    JournalResultDirection(outcome, short)
+                } else {
+                    JournalPill(outcome, outcomeGround, outcomeInk)
+                    Spacer(Modifier.width(8.dp))
+                    JournalPill(
+                        trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT),
+                        panel,
+                        if (short) lossAccent else cardAccent,
+                        icon = when { short -> Icons.Filled.TrendingDown; long -> Icons.Filled.TrendingUp; else -> null },
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Text(
                     rankLabel,

@@ -680,7 +680,7 @@ internal fun SendToJournalSheet(
  * branch already used, so nothing files differently in the two interfaces.
  */
 @Composable
-private fun BentoGradientCard(
+internal fun BentoGradientCard(
     tone: BentoTone,
     number: String,
     glyph: String,

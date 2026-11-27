@@ -10,6 +10,7 @@ import com.pricealert.dossier.ui.bento.BentoNumberTile
 import com.pricealert.dossier.ui.bento.BentoPillButton
 import com.pricealert.dossier.ui.bento.BentoSelectField
 import com.pricealert.dossier.ui.bento.BentoTint
+import com.pricealert.dossier.ui.bento.BentoTone
 import com.pricealert.dossier.ui.bento.BentoButtonVariant
 import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.bento.calendarCellPnl
@@ -2100,6 +2101,14 @@ internal fun BentoJournalTradeEditor(
     )
 }
 
+/** New manual trades use the same numbered cards as chart capture; edits keep their existing form. */
+@Composable
+private fun ColumnScope.JournalEditorCard(enabled: Boolean, tone: BentoTone, number: String, glyph: String, title: String,
+    content: @Composable ColumnScope.() -> Unit) {
+    if (enabled) BentoGradientCard(tone, number, glyph, title, wide = true, content = content)
+    else content()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JournalTradeForm(
@@ -2189,6 +2198,7 @@ private fun JournalTradeForm(
                 String.format(Locale.US, "%.2f", (value.toDoubleOrNull() ?: 0.0) + delta)
 
             val instrumentOptions = (TRACKED_PAIRS.map { it.pair } + pair).distinct()
+            JournalEditorCard(initial == null, BentoTone.VIOLET, "01", "trendUp", "Trade setup") {
             BentoSelectField(
                 "Instrument", pair, instrumentOptions, onSelect = { pair = it },
                 icon = "markets", iconSize = fieldIconSize, chevronSize = 22.dp,
@@ -2268,7 +2278,9 @@ private fun JournalTradeForm(
                 "OPEN trades settle automatically at their stop or target. Entry and stop are needed to calculate risk.",
                 color = Dossier.bento.inkDim, fontFamily = Dossier.fonts.inter, fontSize = 10.sp,
             )
+            }
             Spacer(Modifier.height(12.dp))
+            JournalEditorCard(initial == null, BentoTone.TEAL, "02", "dossierStrategy", "Strategies · pick one or more") {
             BentoLabel("Strategies · one or more")
             Spacer(Modifier.height(6.dp))
             if (strategies.isEmpty()) Text(
@@ -2303,7 +2315,9 @@ private fun JournalTradeForm(
             )
             if (quickStrategyError.isNotBlank()) Text(quickStrategyError, color = Dossier.bento.rose,
                 fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
+            }
             Spacer(Modifier.height(12.dp))
+            JournalEditorCard(initial == null, BentoTone.INK, "03", "dossierNote", "Note") {
             BentoInput(
                 tags, { tags = it }, "Tags", placeholder = "breakout, london, retest",
                 icon = "tag", iconSize = fieldIconSize, modifier = Modifier.heightIn(min = 68.dp),
@@ -2333,6 +2347,7 @@ private fun JournalTradeForm(
                 Spacer(Modifier.height(8.dp))
                 BentoInput(mistake, { mistake = it }, "Lesson / mistake", singleLine = false,
                     minLines = 2, icon = "warn", iconSize = fieldIconSize)
+            }
             }
         } else {
         Spacer(Modifier.height(12.dp))
@@ -2446,6 +2461,7 @@ private fun JournalTradeForm(
         DossierTextField(mistake, { mistake = it }, "Lesson / mistake", singleLine = false, minLines = 2)
         }
         Spacer(Modifier.height(12.dp))
+        JournalEditorCard(includeBentoFields && initial == null, BentoTone.RUST, "04", "share", "Photos · up to six") {
         // Screenshots on the clipboard paste into the first free chart slot —
         // the same store path pickMedia uses, without the trip through the picker.
         val pasteImage: () -> Unit = {
@@ -2535,6 +2551,7 @@ private fun JournalTradeForm(
         Spacer(Modifier.height(8.dp))
         Text("Images are local. Backups embed image data so the JSON stays self-contained.",
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.dim)
+        }
         Spacer(Modifier.height(14.dp))
         if (quickStrategyError.isNotBlank()) {
             // Validation is also shown next to Save: the strategy controls may

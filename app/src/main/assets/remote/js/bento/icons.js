@@ -21,6 +21,7 @@ const PATHS = {
   trendUp: ['m3 17 6-6 4 4 8-8', 'M15 7h6v6'],
   trendDown: ['M3 7l6 6 4-4 8 8', 'M15 17h6v-6'],
   circle: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'],
+  journalAnalyze: ['M5 19V11M12 19V4M19 19V9'],
   chart: ['M4 20V9', 'M10 20V4', 'M16 20v-7', 'M22 20H2'],
   candles: ['M7 6v12', 'M7 8h3v6H7z', 'M14 4v12', 'M14 7h3v6h-3z'],
   calendar: ['M4 6h16v15H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4'],

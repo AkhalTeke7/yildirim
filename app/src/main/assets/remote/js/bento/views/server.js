@@ -60,10 +60,11 @@ export default async function serverView(ctx) {
             serverStat('Browsers', status.clients ?? (devices.sessions || []).length),
             serverStat('Paired', status.devices ?? (devices.devices || []).length, `/ ${status.maxDevices || 24}`)))),
       region('address', tile({ wide: true, pad: 'lg', class: 'b-address-card b-form-card' }, label('01 · Reach this phone'), titleRow('Connection addresses'),
-        ...[['Dashboard', status.url], ['Direct IP', status.ipUrl], ['VPN-safe', status.loopbackUrl]]
+        ...[['Dashboard', status.url], ['Local name', status.hostnameUrl], ['This phone only', /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? status.loopbackUrl : null]]
           .filter(([, value]) => value && value !== location.origin)
           .map(([name, value]) => el('div', { class: 'b-address-row' }, label(name), mono(value),
             btn('Copy', { sm: true, variant: 'ghost', onClick: () => copy(value) }))),
+        status.vpnActive ? hint('VPN detected: enable local network access on both devices or pause the VPN. Guest Wi-Fi can also isolate devices.') : null,
         label('Local hostname'), hostname,
         btn('Save local name', { sm: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') }))),
       // The code, its countdown and the address read as one block on the left;

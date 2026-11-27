@@ -18,6 +18,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,13 +60,15 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
     private val _qr = MutableStateFlow<ImageBitmap?>(null)
     val qr = _qr.asStateFlow()
 
+    private val pairingMutex = Mutex()
+
     init {
         refresh()
-        // Once the engine binds, the address is known and the QR can be drawn.
+        // A status update (client count, hostname or request count) must not
+        // trigger another network refresh or an unbounded QR-generation loop.
         viewModelScope.launch {
-            manager.status.collect { state ->
-                val base = _pairingUrl.value?.substringBefore("/#")
-                if (state.url != null && state.url != base) refresh()
+            manager.status.map { it.running to it.ipUrl }.distinctUntilChanged().collect {
+                updatePairing()
             }
         }
     }
@@ -72,27 +78,32 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
     /** Message line under the pane; the Compose side clears it after a few seconds. */
     fun note(message: String) { _flash.value = message }
 
-    /** Re-reads the network, the pairing code and the QR it encodes. */
+    private suspend fun updatePairing() = pairingMutex.withLock {
+        val url = runCatching { manager.pairingUrl() }.getOrNull()
+        _pairingUrl.value = url
+        _pairing.value = if (url != null) manager.auth.activePairingCode() else null
+        renderQr(url)
+    }
+
     fun refresh() = viewModelScope.launch {
         runCatching { manager.refreshConfiguration() }
             .onFailure { note("Could not read Desktop Mode settings") }
         manager.refreshNetwork()
-        val url = runCatching { manager.pairingUrl() }.getOrNull()
-        _pairingUrl.value = url
-        _pairing.value = manager.auth.activePairingCode()
-        renderQr(url)
+        updatePairing()
     }
 
-    /** Mints a fresh one-time code, burning the one on screen. */
     fun newPairingCode() = viewModelScope.launch {
         _busy.value = true
         try {
-            val code = manager.auth.newPairingCode()
-            _pairing.value = code
-            val url = runCatching { manager.pairingUrl() }.getOrNull()
-            _pairingUrl.value = url
-            renderQr(url)
-            _flash.value = "Pairing code ${code.code} — it is single use"
+            pairingMutex.withLock {
+                val code = manager.auth.newPairingCode()
+                val url = runCatching { manager.pairingUrl() }.getOrNull()
+                _pairing.value = if (url != null) code else null
+                _pairingUrl.value = url
+                renderQr(url)
+                _flash.value = if (url != null) "Pairing code ${code.code} — it is single use"
+                    else "Start Desktop Mode and connect to Wi-Fi before pairing"
+            }
         } finally {
             _busy.value = false
         }

@@ -77,6 +77,7 @@ object LocalNetwork {
         fun url(port: Int): String = if (ipv6) "http://[$host]:$port" else "http://$host:$port"
     }
 
+    fun tunnelUp(context: Context): Boolean = false
     fun loopbackUrl(port: Int): String = "http://127.0.0.1:$port"
     fun addresses(context: Context): List<Address> = listOf(Address("192.168.1.42", "wlan0", "Wi-Fi", false))
     fun primary(context: Context): Address? = addresses(context).firstOrNull()

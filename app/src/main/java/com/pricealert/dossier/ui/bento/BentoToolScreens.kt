@@ -114,6 +114,7 @@ import com.pricealert.dossier.ui.journal.journalOutcome
 import com.pricealert.dossier.ui.journal.journalPnl
 import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.journal.journalTradeDate
+import com.pricealert.dossier.ui.journal.journalWinRate
 import com.pricealert.dossier.ui.markets.BENTO_CANDLE_THEME
 import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
 import com.pricealert.dossier.ui.markets.DEFAULT_CANDLE_BEAR
@@ -199,7 +200,7 @@ fun BentoAnalysisScreen(
     val b = Dossier.bento
     val decided = stats.wins + stats.losses + stats.breakeven
     val decidedTrades = stats.wins + stats.losses
-    val winRatePercent = if (decidedTrades > 0) stats.wins * 100 / decidedTrades else null
+    val winRatePercent = journalWinRate(stats.wins, stats.losses)
     val winRate = winRatePercent?.toFloat() ?: 0f
     val equity = stats.equity.map { it.toFloat() }
     val calendarDays = stats.daily.values.filter { it.date.startsWith(month.toString()) }.map { day ->
@@ -466,7 +467,7 @@ fun BentoAnalysisScreen(
                         ) {
                             BentoMono("#1 · BEST EDGE", color = b.onAccent)
                         }
-                        val bestWr = if (bestBucket.wins + bestBucket.losses > 0) bestBucket.wins * 100 / (bestBucket.wins + bestBucket.losses) else 0
+                        val bestWr = journalWinRate(bestBucket.wins, bestBucket.losses) ?: 0
                         BentoMono("${bestBucket.count} trades · $bestWr% WR", color = b.onAccent.copy(alpha = 0.72f))
                     }
                     Spacer(Modifier.height(6.dp))

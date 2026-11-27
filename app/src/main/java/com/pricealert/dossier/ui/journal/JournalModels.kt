@@ -11,6 +11,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 /** Same image shape used by Public/journal.html and its JSON backup. */
 data class JournalImageRef(val src: String, val caption: String = "", val slot: Int? = null)
@@ -50,6 +51,10 @@ enum class JournalAnalyzePage(val label: String) {
     OVERVIEW("Overview"), CALENDAR("Calendar"), STRATEGY("Breakdown")
 }
 
+/** Round the win rate consistently across journal, analysis and API. */
+fun journalWinRate(wins: Int, losses: Int): Int? =
+    if (wins + losses == 0) null else (wins.toDouble() * 100.0 / (wins + losses)).roundToInt()
+
 data class JournalBucket(
     val label: String,
     val count: Int,
@@ -70,7 +75,7 @@ data class JournalBucket(
     }
 
     /** Win rate over decided trades, the figure the strategies table prints. */
-    val winRate: Int? get() = (wins + losses).takeIf { it > 0 }?.let { wins * 100 / it }
+    val winRate: Int? get() = journalWinRate(wins, losses)
 }
 
 data class JournalStreak(val code: String, val count: Int)
@@ -533,7 +538,7 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
     fun directionWinRate(rows: List<TradeEntity>): Int? {
         val w = rows.count { journalOutcome(it) == "WIN" }
         val l = rows.count { journalOutcome(it) == "LOSS" }
-        return if (w + l == 0) null else (w * 100) / (w + l)
+        return journalWinRate(w, l)
     }
 
     return JournalStats(

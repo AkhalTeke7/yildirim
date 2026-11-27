@@ -3239,3 +3239,90 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-new-trade-sheet .b-send-card .b-journal-editor-details > .b-field { margin-top: 8px; }
 .b-new-trade-sheet .b-send-topbar .b-btn { margin-inline-start: auto; }
 .b-new-trade-sheet .b-journal-editor-image { color: var(--ink); }
+/* Cumulative realised P&L: the same colours in every Bento palette. */
+.b-analysis-hero--equity { max-width: 1400px; width: 100%; box-sizing: border-box; margin-inline: auto; display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: clamp(24px, 5vw, 90px); align-items: start; border-radius: 28px; padding: 34px; background: #6540ee; color: #fff; overflow: hidden; }
+.b-equity-summary { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.b-equity-summary__label, .b-equity__heading, .b-equity-summary__row, .b-equity__dates, .b-equity__tick { font: 700 11px/1.3 'JetBrains Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
+.b-equity-summary__label { opacity: .8; }
+.b-equity-summary__value { font: 700 clamp(40px, 4vw, 66px)/1 'Space Grotesk', sans-serif; letter-spacing: -.06em; color: #c4f03a; overflow-wrap: anywhere; }
+.b-equity-summary__value.is-loss { color: #ff9d8e; }
+.b-equity-summary__count { border-radius: 999px; background: #c4f03a; color: #15131c; padding: 8px 15px; font: 700 12px 'Inter', sans-serif; }
+.b-equity-summary__stats { margin-top: 25px; width: 100%; }
+.b-equity-summary__row { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid #ffffff38; letter-spacing: .02em; }
+.b-equity { min-width: 0; display: grid; gap: 14px; }
+.b-equity__heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: #fff; opacity: .8; }
+.b-equity__heading span:last-child { font-size: 9px; letter-spacing: 0; }
+.b-equity__plot { position: relative; width: 100%; height: 270px; min-width: 0; }
+.b-equity__svg { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+.b-equity__svg[hidden] { display: none; }
+.b-equity__grid { stroke: #fff; stroke-opacity: .16; }
+.b-equity__zero { stroke: #fff; stroke-opacity: .45; stroke-dasharray: 5 5; }
+.b-equity__tick { fill: #fff; opacity: .8; font-size: 10px; letter-spacing: 0; }
+.b-equity__area { fill: #fff; fill-opacity: .16; }
+.b-equity__line { fill: none; stroke: #c4f03a; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.b-equity__guide { stroke: #fff; stroke-opacity: .65; stroke-width: 1; pointer-events: none; }
+.b-equity__point { cursor: pointer; outline: none; }
+.b-equity__point .b-equity__hit { fill: transparent; stroke: none; }
+.b-equity__point.is-win > circle:not(.b-equity__hit) { fill: #c4f03a; }
+.b-equity__point.is-loss > rect { fill: #ff9d8e; }
+.b-equity__point.is-neutral > circle:not(.b-equity__hit) { fill: #6540ee; stroke: #c4f03a; stroke-width: 2; }
+.b-equity__point.is-active > :not(.b-equity__hit), .b-equity__point:focus-visible > :not(.b-equity__hit) { stroke: white; stroke-width: 3; paint-order: stroke; }
+.b-equity__dates { display: flex; justify-content: space-between; margin-left: 42px; color: #fff; opacity: .8; font-size: 10px; }
+.b-equity__empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #fff; font-size: 14px; }
+.b-equity__tooltip { position: absolute; z-index: 3; box-sizing: border-box; overflow-y: auto; padding: 14px; border-radius: 20px; background: #fff; color: #17151e; box-shadow: 0 10px 30px #180b5955; }
+.b-equity__tooltip[hidden] { display: none; }
+.b-equity__tooltip-head, .b-equity__tooltip-foot { display: flex; justify-content: space-between; gap: 6px; font: 700 10px/1.3 'JetBrains Mono', monospace; text-transform: uppercase; }
+.b-equity__tooltip-head { color: #666; margin-bottom: 10px; }
+.b-equity__tooltip-foot { border-top: 1px solid #e9e8e4; padding-top: 10px; margin-top: 10px; }
+.b-equity__tooltip-foot span:last-child { color: #6540ee; }
+.b-equity__trade { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; border: 0; border-radius: 12px; background: #f5f4f1; color: #17151e; padding: 7px; margin-top: 5px; text-align: left; cursor: pointer; font: 600 12px 'Inter', sans-serif; }
+.b-equity__trade.is-active { background: #ebe6ff; }
+.b-equity__trade-info { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.b-equity__trade-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-equity__trade-info small { font: 10px 'JetBrains Mono', monospace; color: #666; }
+.b-equity__result { flex: none; border-radius: 7px; min-width: 42px; padding: 5px; box-sizing: border-box; background: #e3e2de; text-align: center; font: 700 9px 'JetBrains Mono', monospace; }
+.b-equity__result.is-win { background: #c4f03a; } .b-equity__result.is-loss { background: #ff9d8e; }
+.b-equity__more { color: #666; margin-top: 6px; font: 11px 'Inter', sans-serif; }
+@media (max-width: 799px) { .b-analysis-hero--equity { grid-template-columns: minmax(0,1fr); padding: 22px; gap: 24px; } .b-equity__plot { height: 220px; } .b-equity-summary__stats { margin-top: 4px; } }
+
+/* Analysis: make supporting information as readable as the headline values.
+   Keep these rules local so other Bento screens retain their own type scale. */
+.b-analysis-page :is(.b-label, .b-mono) {
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: .07em;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
+}
+.b-analysis-page :is(.b-tile--lime, .b-tile--violet, .b-tile--plum, .b-tile--teal, .b-tile--navy) :is(.b-label, .b-mono, .b-hint) { color: inherit; }
+.b-analysis-page :is(.b-analysis-metric__detail, .b-analysis-bucket small) {
+  font: 600 12px/1.5 'JetBrains Mono', 'Vazirmatn', monospace;
+  opacity: 1;
+}
+.b-analysis-page :is(.b-analysis-outcome, .b-analysis-direction__pnl) { font-size: 12px; line-height: 1.5; }
+.b-analysis-page .b-analysis-outcome small { color: var(--ink-soft); font-size: 12px; }
+.b-analysis-page .b-analysis-bucket__line { font-size: 14px; line-height: 1.4; font-family: 'Space Grotesk', 'Vazirmatn', sans-serif; }
+.b-analysis-page .b-analysis-metric__detail { overflow-wrap: anywhere; }
+.b-analysis-page .b-calendar__head { color: var(--ink-soft); font-size: 11px; letter-spacing: 0; }
+.b-analysis-page .b-analysis-calendar-card .b-calendar__day > small {
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.b-analysis-page .b-calendar__day { font-size: 14px; }
+.b-analysis-page .b-donut__label { color: var(--ink-soft); font-size: 11px; letter-spacing: .05em; }
+.b-analysis-page :is(.b-equity-summary__label, .b-equity-summary__row, .b-equity__heading) {
+  font-size: 12px;
+  line-height: 1.45;
+  letter-spacing: .04em;
+  opacity: 1;
+}
+.b-analysis-page .b-equity__heading span:last-child { font-size: 12px; }
+.b-analysis-page :is(.b-equity__dates, .b-equity__tick) { font-size: 11px; opacity: 1; }
+.b-analysis-page :is(.b-equity__tooltip-head, .b-equity__tooltip-foot, .b-equity__trade-info small, .b-equity__result, .b-equity__more) { font-size: 12px; line-height: 1.4; }
+.b-analysis-page .b-equity__trade { font-size: 13px; font-family: 'Inter', 'Vazirmatn', sans-serif; }
+.b-analysis-page .b-equity__tooltip-head, .b-analysis-page .b-equity__trade-info small, .b-analysis-page .b-equity__more { color: #505050; }
+
+/* Fields have a 220px flex basis for horizontal field rows. In the new-trade
+   cards they are stacked vertically, so that basis must not become their height. */
+.b-new-trade-sheet .b-send-card > .b-field { flex: 0 0 auto; }

@@ -363,8 +363,11 @@ export default async function aiView(ctx) {
 
   function paint() {
     if (disposed) return;
+    if (ctx.headerActions) {
+      render(ctx.headerActions, circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'AI tools', onClick: toolsSheet }));
+    }
     renderWorkspace(page, 'ai',
-      // No page watermark: the only chrome on this row is the AI-tools button.
+      // The handset keeps its own heading button; desktop uses the header slot.
       region('heading', el('div', { class: 'b-ai-heading-actions' },
         circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'AI tools', onClick: toolsSheet }))),
       region('provider', providerDetails),
@@ -767,6 +770,8 @@ export default async function aiView(ctx) {
   ];
   return { node: page, dispose: () => {
     disposed = true; ++threadGeneration; ++skillsGeneration; ++providersGeneration;
+    ctx.headerActions?.replaceChildren();
+    closeMenus();
     off.forEach((dispose) => dispose());
   } };
 }

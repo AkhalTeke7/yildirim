@@ -114,6 +114,7 @@ export function desktopHeader(id, routes, go, parts = [], toggleMenu) {
       onClick: toggleMenu }, icon('menu', 18)),
     el('div', { class: 'b-grow' }, eyebrow(subtitle), el('h1', { text: title })),
     el('span', { class: 'b-desktop-live', text: 'Connecting', dataset: { desktopConnection: '' }, role: 'status' }),
+    id === 'ai' ? el('div', { class: 'b-desktop-header__actions', dataset: { headerActions: '' } }) : null,
     el('button', { class: 'b-desktop-search', type: 'button', onClick: () => commandMenu(routes, go) },
       icon('search', 15), el('span', { text: 'Search or jump' }), el('kbd', { text: 'Ctrl K' })),
     circleBtn('sun', { size: 'sm', variant: 'plain', label: 'Next Bento theme', onClick: () => {

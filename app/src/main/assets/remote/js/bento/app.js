@@ -324,6 +324,7 @@ async function navigate() {
     applyTheme: (value) => { setBentoTheme(value); buildDrawer(); },
     currentTheme: getBentoTheme(),
     routeId: id,
+    headerActions: headerEl.querySelector('[data-header-actions]'),
   };
 
   try {
@@ -409,14 +410,47 @@ function pairingGate(info) {
   const draft = { code: takePairingCode(), name: (navigator.userAgentData?.platform || navigator.platform || 'Phone browser') };
   const errorLine = el('p', { class: 'b-hint', role: 'alert', style: { color: 'var(--rose)' } });
   const codeField = input({ value: draft.code, placeholder: '6 digits from the phone', label: 'Pairing code',
-    onInput: (value) => { draft.code = value; }, mono: true });
+    icon: 'key', mono: true });
   const codeControl = codeField.querySelector('input');
   codeControl.setAttribute('inputmode', 'numeric');
   codeControl.setAttribute('autocomplete', 'one-time-code');
   codeControl.setAttribute('maxlength', '6');
-  const nameField = input({ value: draft.name, placeholder: 'This device', label: 'This device',
+  codeControl.setAttribute('dir', 'ltr');
+  const digitLayer = el('span', { class: 'b-pairing-digits', 'aria-hidden': 'true' });
+  const codeEntry = el('div', { class: 'b-code-entry' });
+  codeControl.replaceWith(codeEntry);
+  codeEntry.append(codeControl, digitLayer);
+  const paintDigits = (value, animate = true) => {
+    // Retain unchanged digits, so typing or deleting doesn't restart every animation.
+    [...digitLayer.children].slice(value.length).forEach((node) => node.remove());
+    [...value].forEach((digit, index) => {
+      const old = digitLayer.children[index];
+      if (old?.textContent === digit) return;
+      const next = el('span', { class: animate ? 'b-pairing-digit is-entering' : 'b-pairing-digit', text: digit });
+      if (old) old.replaceWith(next); else digitLayer.append(next);
+    });
+    codeEntry.classList.toggle('has-digits', Boolean(value));
+  };
+  draft.code = draft.code.replace(/\D/g, '').slice(0, 6);
+  codeControl.value = draft.code;
+  paintDigits(draft.code, false);
+  codeControl.addEventListener('input', () => {
+    const caret = codeControl.selectionStart ?? codeControl.value.length;
+    const beforeCaret = codeControl.value.slice(0, caret).replace(/\D/g, '').length;
+    draft.code = codeControl.value.replace(/\D/g, '').slice(0, 6);
+    if (codeControl.value !== draft.code) {
+      codeControl.value = draft.code;
+      codeControl.setSelectionRange(beforeCaret, beforeCaret);
+    }
+    errorLine.textContent = '';
+    paintDigits(draft.code);
+  });
+  const nameField = input({ value: draft.name, placeholder: 'This device', label: 'This device', icon: 'device',
     onInput: (value) => { draft.name = value; } });
-  const pair = btn('Pair this browser', { icon: 'check', wide: true, onClick: async (event) => {
+  // Use simple line drawings in compact colored tiles rather than tiny badges.
+  codeField.querySelector('.b-field__badge').replaceChildren(icon('key', 22, { bare: true }));
+  nameField.querySelector('.b-field__badge').replaceChildren(icon('device', 22, { bare: true }));
+  const pair = btn('Pair this browser', { icon: 'check', bareIcon: true, wide: true, onClick: async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
     errorLine.textContent = '';
@@ -434,11 +468,14 @@ function pairingGate(info) {
       button.disabled = false;
     }
   } });
+  codeControl.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); pair.click(); }
+  });
   return el('div', { class: 'b-gate b-pairing' }, pairingIntro(),
     el('div', { class: 'b-gate__card b-pairing-form' },
       el('div', { class: 'b-pairing-form__art', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
       el('div', { class: 'b-row', style: { gap: '12px', marginBottom: '12px' } },
-        flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
+        appIcon(44, { themeAware: true }),
         el('div', {}, eyebrow('Yildirim · Bento'), el('h1', { text: 'Pair this browser' }))),
       el('p', { text: info?.pairingHint || 'Open Settings → Desktop mode on the phone, tap “New pairing code”, and type the six digits here.' }),
       info?.url ? chip(info.url, { sm: true }) : null,

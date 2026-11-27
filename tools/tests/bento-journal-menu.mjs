@@ -39,4 +39,5 @@ assert(document.body.querySelector('input[placeholder="Scalp live"]'), 'new fold
 view.dispose();
 const native = readFileSync(new URL('../../app/src/main/java/com/pricealert/dossier/ui/bento/BentoJournalScreen.kt', import.meta.url), 'utf8');
 for (const part of ['BentoJournalMenu(viewModel, folders, filters, ui, onNavigate)', 'filters.copy(journal = id)', 'viewModel.exportJson(', 'viewModel.importJson(text)', 'ActivityResultContracts.CreateDocument', 'ActivityResultContracts.OpenDocument']) assert(native.includes(part), part);
+assert(!native.includes('BentoJournalFilterBar('), 'native journal relies on the Filter sheet instead of duplicating an inline filter card');
 console.log('OK — journal menu folders, actions and native backup wiring');

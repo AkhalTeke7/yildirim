@@ -295,11 +295,11 @@ export default async function journalView(ctx) {
               'aria-pressed': String(journal === entry.id), text: entry.name,
               onClick: () => { journal = entry.id; resetCards(); reload(); },
             }))),
-          el('button', { type: 'button', class: 'b-journal-menu__add-folder', 'aria-label': 'Add folder', onClick: manageSheet }, icon('plus', 23, { bare: true }))),
+          el('button', { type: 'button', class: 'b-journal-menu__add-folder', 'aria-label': 'Add folder', onClick: manageSheet }, icon('plus', 19, { bare: true }))),
         btn('New trade', { icon: 'plus', bareIcon: true, wide: true, class: 'b-journal-menu__new', onClick: openNew }),
         btn('Analyze', { icon: 'journalAnalyze', bareIcon: true, variant: 'violet', wide: true, class: 'b-journal-menu__analyze', onClick: () => ctx.go('analysis') }),
         el('button', { type: 'button', class: 'b-journal-menu__manage', onClick: manageSheet },
-          icon('sliders', 21, { bare: true }), el('span', { text: 'Manage' }), icon('chevronRight', 20, { bare: true })),
+          icon('sliders', 18, { bare: true }), el('span', { text: 'Manage' }), icon('chevronRight', 18, { bare: true })),
         el('div', { class: 'b-journal-menu__transfer' },
           btn('Export JSON', { icon: 'upload', bareIcon: true, variant: 'quiet', onClick: async () => {
             const answer = await report(ctx, () => getJournalExport(journal === 'all' ? '' : journal), 'Journal exported');

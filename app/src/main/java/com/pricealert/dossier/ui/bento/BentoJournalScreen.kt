@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.db.JournalFolderEntity
@@ -150,7 +151,6 @@ fun BentoJournalScreen(
         shown = shown,
         ranks = ranks,
         folders = folders,
-        strategies = strategies,
         filters = filters,
         activeFilterCount = activeFilterCount,
         ui = ui,
@@ -180,7 +180,6 @@ private fun BentoJournalList(
     shown: List<TradeEntity>,
     ranks: Map<Long, Int>,
     folders: List<JournalFolderEntity>,
-    strategies: List<JournalStrategyEntity>,
     filters: JournalFilters,
     activeFilterCount: Int,
     ui: BentoJournalUiState,
@@ -191,14 +190,11 @@ private fun BentoJournalList(
     LazyColumn(
         modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "journal-controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 BentoJournalMenu(viewModel, folders, filters, ui, onNavigate)
-                BentoJournalFilterBar(filters, (JOURNAL_PAIRS + trades.map { it.pair }).filter(String::isNotBlank).distinct(),
-                    (strategies.map { it.name } + trades.flatMap(::journalStrategies)).filter(String::isNotBlank).distinct(),
-                    viewModel::setFilters)
                 BentoPillButton(
                     if (activeFilterCount > 0) "Filter · $activeFilterCount" else "Filter",
                     { ui.filterSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "filter",
@@ -277,60 +273,70 @@ private fun BentoJournalMenu(
                 .onSuccess { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
-    BentoTileCard(wide = true, pad = BentoPad.LARGE, radius = 30.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(b.surface2)
-                    .horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    BentoTileCard(wide = true, pad = BentoPad.SMALL, radius = 24.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(b.surface2)
+                    .horizontalScroll(rememberScrollState()).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
                     val choices = listOf("" to "All") + folders.map { it.id to it.name }
                     choices.forEach { (id, name) ->
                         val selected = filters.journal == id
-                        Box(Modifier.clip(RoundedCornerShape(14.dp))
+                        Box(Modifier.clip(RoundedCornerShape(11.dp))
                             .background(if (selected) Color(0xFF14121C) else Color.Transparent)
                             .semantics { this.selected = selected }
                             .clickable { viewModel.setFilters(filters.copy(journal = id)) }
-                            .padding(horizontal = 16.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
+                            .padding(horizontal = 13.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
                             Text(name, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp, color = if (selected) b.accent else b.inkSoft, maxLines = 1)
+                                fontSize = 13.sp, color = if (selected) b.accent else b.inkSoft, maxLines = 1)
                         }
                     }
                 }
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(18.dp)).drawBehind {
-                    drawRoundRect(b.hairlineStrong, cornerRadius = CornerRadius(18.dp.toPx()),
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).drawBehind {
+                    drawRoundRect(b.hairlineStrong, cornerRadius = CornerRadius(14.dp.toPx()),
                         style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
                 }
                     .semantics { contentDescription = "Add folder" }.clickable { ui.manageSheet = true }, contentAlignment = Alignment.Center) {
-                    BentoGlyph("plus", size = 23.dp, tint = b.ink, decorated = false)
+                    BentoGlyph("plus", size = 19.dp, tint = b.ink, decorated = false)
                 }
             }
             BentoJournalMenuButton("New trade", "plus", b.accent, b.onAccent) {
                 ui.editingTrade = null; ui.editorOpen = true
             }
             BentoJournalMenuButton("Analyze", "journalAnalyze", b.violet, b.onViolet) { onNavigate("analysis") }
-            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(20.dp))
-                .border(1.dp, b.hairline, RoundedCornerShape(20.dp)).clickable { ui.manageSheet = true }
-                .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                BentoGlyph("sliders", size = 21.dp, tint = b.violet, decorated = false)
-                Spacer(Modifier.width(14.dp))
-                Text("Manage", Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = b.ink)
-                BentoGlyph("chevronRight", size = 20.dp, tint = b.inkDim, decorated = false)
+            Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(16.dp))
+                .border(1.dp, b.hairline, RoundedCornerShape(16.dp)).clickable { ui.manageSheet = true }
+                .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                BentoGlyph("sliders", size = 18.dp, tint = b.violet, decorated = false)
+                Spacer(Modifier.width(11.dp))
+                Text("Manage", Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = b.ink)
+                BentoGlyph("chevronRight", size = 18.dp, tint = b.inkDim, decorated = false)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(b.hairline))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BentoJournalMenuButton("Export JSON", "upload", b.ghost, b.inkSoft, Modifier.weight(1f), 13) { exportLauncher.launch("yildirim-journal.json") }
-                BentoJournalMenuButton("Import JSON", "download", b.ghost, b.inkSoft, Modifier.weight(1f), 13) { importLauncher.launch(arrayOf("application/json", "text/plain")) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoJournalMenuButton("Export JSON", "upload", b.ghost, b.inkSoft, Modifier.weight(1f), 12, 42.dp, 14.dp, 16.dp) { exportLauncher.launch("yildirim-journal.json") }
+                BentoJournalMenuButton("Import JSON", "download", b.ghost, b.inkSoft, Modifier.weight(1f), 12, 42.dp, 14.dp, 16.dp) { importLauncher.launch(arrayOf("application/json", "text/plain")) }
             }
         }
     }
 }
 
 @Composable
-private fun BentoJournalMenuButton(text: String, glyph: String, background: Color, ink: Color,
-    modifier: Modifier = Modifier.fillMaxWidth(), textSize: Int = 16, onClick: () -> Unit) {
-    Row(modifier.height(56.dp).clip(RoundedCornerShape(20.dp)).background(background).clickable(onClick = onClick)
+private fun BentoJournalMenuButton(
+    text: String,
+    glyph: String,
+    background: Color,
+    ink: Color,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    textSize: Int = 14,
+    height: Dp = 46.dp,
+    cornerRadius: Dp = 16.dp,
+    glyphSize: Dp = 18.dp,
+    onClick: () -> Unit,
+) {
+    Row(modifier.height(height).clip(RoundedCornerShape(cornerRadius)).background(background).clickable(onClick = onClick)
         .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        BentoGlyph(glyph, size = 20.dp, tint = ink, decorated = false)
-        Spacer(Modifier.width(8.dp))
+        BentoGlyph(glyph, size = glyphSize, tint = ink, decorated = false)
+        Spacer(Modifier.width(7.dp))
         Text(text, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.Bold, fontSize = textSize.sp,
             color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

@@ -3349,3 +3349,6 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .b-equity__tooltip, .b-equity__tooltip.is-visible { transition: none; } }
 @media (max-width: 540px) { .b-journal-filter-area__extra .b-filter-bar__select:last-child { grid-column: auto; } }
 .b-journal-menu__tabs.has-more { mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+/* The dossier uses the very same joined status mark as its journal card. */
+.b-dossier-chips .b-journal-card__result-direction { flex: none; }
+.b-dossier-chips__fallback { display: inline-flex; gap: 7px; min-width: 0; }

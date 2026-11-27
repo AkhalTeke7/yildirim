@@ -2,6 +2,7 @@ import { journalImageUrl } from '../dossier.js';
 import { finiteNumber, formatRealisedPnl, isDecidedTrade, realisedPnl, tradeOutcome } from '../../journal-values.js';
 import { region, renderWorkspace } from '../desktop.js';
 import { journalFilterBar, journalFilterSelect } from '../journal-filter-bar.js';
+import { journalResultDirection } from '../journal-result-direction.js';
 /**
  * Journal — Bento tiles, Classic's dossier behaviour.
  *
@@ -204,7 +205,7 @@ export default async function journalView(ctx) {
     const directionText = String(trade.direction || '—');
     const directionGlyph = directionText.toLowerCase() === 'short' ? 'trendDown'
       : directionText.toLowerCase() === 'long' ? 'trendUp' : null;
-    const pairedResult = Boolean(directionGlyph);
+    const pairedResult = journalResultDirection(result, directionText);
     const directionIcon = el('span', { class: 'b-journal-card__direction b-chip b-chip--active b-chip--sm' },
       directionGlyph ? icon(directionGlyph, 13, { shape: 'diamond' }) : null, el('span', { text: directionText }));
     const strategies = strategyNames(trade);
@@ -225,11 +226,7 @@ export default async function journalView(ctx) {
           : el('span', { class: 'b-journal-card__preview b-journal-card__preview--empty', 'aria-hidden': 'true' }, icon('image', 25)),
         el('div', { class: 'b-journal-card__main' },
           el('div', { class: 'b-journal-card__meta' },
-            pairedResult ? el('span', { class: 'b-journal-card__result-direction' },
-              el('span', { class: 'b-journal-card__result-half', text: badge }),
-              el('span', { class: `b-journal-card__direction-half is-${directionText.toLowerCase()}` },
-                icon(directionGlyph, 14, { bare: true }), el('span', { text: directionText.toUpperCase() })))
-              : el('span', { class: 'b-journal-card__badge', text: badge }),
+            pairedResult || el('span', { class: 'b-journal-card__badge', text: badge }),
             mono(trade.journalDate || '')),
           el('div', { class: 'b-journal-card__identity' },
             el('strong', { text: trade.pair || '—' }), pairedResult ? null : directionIcon)),

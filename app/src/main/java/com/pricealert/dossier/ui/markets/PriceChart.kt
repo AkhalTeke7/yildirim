@@ -113,6 +113,7 @@ internal fun PriceChart(
     selectedDrawingIds: Set<String> = emptySet(),
     multiSelectMode: Boolean = false,
     onSelectDrawing: (String?) -> Unit = {},
+    onDrawingMenuRequested: (String) -> Unit = {},
     onToggleSelection: (String) -> Unit = {},
     onUpdateDrawing: (ChartDrawing) -> Unit = {},
     onUpdateDrawingGroup: (List<ChartDrawing>) -> Unit = {},
@@ -345,6 +346,8 @@ internal fun PriceChart(
     val multiSelectState by rememberUpdatedState(multiSelectMode)
     val selectedIdsState by rememberUpdatedState(selectedDrawingIds)
     val selectDrawingState by rememberUpdatedState(onSelectDrawing)
+    val drawingMenuRequestState by rememberUpdatedState(onDrawingMenuRequested)
+    var lastDrawingTap by remember(resetKey) { mutableStateOf<Triple<String, Long, Offset>?>(null) }
     val selectedIdState by rememberUpdatedState(selectedDrawingId)
     val drawingsState by rememberUpdatedState(drawings)
 
@@ -926,6 +929,15 @@ internal fun PriceChart(
                         return@awaitEachGesture
                     }
 
+                    fun recordDrawingTap(id: String, at: Offset, time: Long) {
+                        val previous = lastDrawingTap
+                        if (previous != null && previous.first == id &&
+                            time - previous.second in 40..viewConfiguration.doubleTapTimeoutMillis &&
+                            (previous.third - at).getDistance() <= viewConfiguration.touchSlop * 2f) {
+                            lastDrawingTap = null
+                            drawingMenuRequestState(id)
+                        } else lastDrawingTap = Triple(id, time, at)
+                    }
                     // Tap a drawing to select it; dragging its handles resizes it,
                     // dragging its body moves it. Empty plot gestures still pan.
                     if (placeAlertState == null && down.position.x < box.plotRight && down.position.y < box.plotBottom) {
@@ -985,6 +997,8 @@ internal fun PriceChart(
                                 groupEditDraft = null
                             }
                             if (completed && moved && !multiTouch && current != groupMembers) updateDrawingGroupState(current)
+                            if (completed && !moved && !multiTouch) recordDrawingTap(groupHit.id, down.position, down.uptimeMillis)
+                            else lastDrawingTap = null
                             return@awaitEachGesture
                         }
                         val hit = if (handle != null) selected else lineHit?.first ?: hitTest(down.position, box)
@@ -1014,8 +1028,11 @@ internal fun PriceChart(
                                 editDraft = null
                             }
                             if (completed && moved && !multiTouch && current != hit) updateDrawingState(current)
+                            if (completed && !moved && !multiTouch) recordDrawingTap(hit.id, down.position, down.uptimeMillis)
+                            else lastDrawingTap = null
                             return@awaitEachGesture
                         }
+                        lastDrawingTap = null
                         if (selected != null) selectDrawingState(null)
                     }
 

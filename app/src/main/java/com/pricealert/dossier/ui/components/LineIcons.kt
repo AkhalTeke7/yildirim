@@ -35,6 +35,16 @@ object LineIconPaths {
 
     /** name -> SVG path data, viewBox 0 0 24 24. Mirrors `ICONS` in `js/ui.js`. */
     val PATHS: Map<String, List<String>> = mapOf(
+        "copy" to listOf("M9 9h11v11H9z", "M4 15V4h11"),
+        "group" to listOf("M3 3h8v8H3z", "M13 13h8v8h-8z", "M13 7h4v4M7 13v4h4"),
+        "ungroup" to listOf("M3 3h8v8H3z", "M13 13h8v8h-8z", "M14 5l5 5M19 5l-5 5"),
+        "lock" to listOf("M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 8 0v3"),
+        "unlock" to listOf("M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 7-2"),
+        "alert" to listOf("M12 4l9 16H3z", "M12 10v4", "M12 17.5v.5"),
+        "droplet" to listOf("M12 3s6.2 6.6 6.2 10.9a6.2 6.2 0 1 1-12.4 0C5.8 9.6 12 3 12 3z"),
+        "lineWeight" to listOf("M5 9h14", "M5 15h14", "M3 5v4", "M21 5v4", "M3 13v4", "M21 13v4"),
+        "lineStyle" to listOf("M3 12h5", "M10 12h4", "M16 12h5"),
+        "channelWidth" to listOf("M4 19L16 7", "M8 22L20 10", "M14 5l2.5-2.5", "M17 13l2.5-2.5"),
         "activity" to listOf("M2 12h5l3-8 4 16 3-8h5"),
         "bell" to listOf(
             "M12 3a6 6 0 0 0-6 6c0 5-2 6.5-2 6.5h16S18 14 18 9a6 6 0 0 0-6-6z",

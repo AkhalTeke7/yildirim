@@ -4,12 +4,28 @@ import { chip, el, flower, hint, mono, tile, titleRow } from '../kit.js';
 
 const TONES = ['violet', 'teal', 'navy', 'plum'];
 
+// Runes often fall back to a different font, whose baseline can sit visibly
+// below the flower's centre. Measure the actual ink after fonts load rather
+// than shifting every badge (or assuming one font's metrics for all runes).
+export function centerCapabilityMark(svg, context) {
+  const text = svg.querySelector('text');
+  if (!text || !context) return;
+  const size = Number(text.getAttribute('font-size')) || 32;
+  context.font = `700 ${size}px ${text.getAttribute('font-family') || 'sans-serif'}`;
+  const m = context.measureText(text.textContent || '');
+  if (![m.width, m.actualBoundingBoxLeft, m.actualBoundingBoxRight, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent].every(Number.isFinite) ||
+      m.actualBoundingBoxAscent + m.actualBoundingBoxDescent <= 0) return;
+  text.setAttribute('dominant-baseline', 'alphabetic');
+  text.setAttribute('x', String(50 + (m.width + m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2));
+  text.setAttribute('y', String(50 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2));
+}
+
 export default async function capabilitiesView(ctx) {
   const payload = await getFeatures();
   const features = payload.features || [];
   const operations = features.flatMap((feature) => (feature.capabilities || [])
     .flatMap((capability) => (capability.operations || []).map((op) => ({ ...op, feature: feature.title || feature.id }))));
-  return el('div', { class: 'b-stack' },
+  const page = el('div', { class: 'b-stack' },
     titleRow('Every endpoint'),
     hint(`${features.length} feature groups · ${operations.length} live operations · served by GET /api/features`),
     // One column-flowing board rather than a row-aligned grid: a tile is as tall
@@ -30,6 +46,17 @@ export default async function capabilitiesView(ctx) {
               hint(feature.summary || '')),
             chip(String(ops.length), { sm: true, active: true })),
           ...ops.map((op) => el('div', { class: 'b-row b-row--wrap b-capability__op' },
-            mono(op.method || 'GET'), mono(op.path || ''), hint(op.title || op.id || ''))));
+            mono(op.method || 'GET'), mono(op.path || '', 'b-capability__path'), hint(op.title || op.id || ''))));
       })));
+  // Wait until the page is mounted and webfonts have settled; the fallback font
+  // used for runes can have very different ascent and descent from Latin text.
+  const center = () => {
+    if (!page.isConnected) return;
+    const context = document.createElement('canvas').getContext('2d');
+    page.querySelectorAll('.b-capability__head > .b-flower').forEach((mark) => centerCapabilityMark(mark, context));
+  };
+  const schedule = () => requestAnimationFrame(center);
+  schedule();
+  document.fonts?.ready?.then(schedule);
+  return page;
 }

@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.journal
 import com.pricealert.dossier.ui.theme.corner
 
+import com.pricealert.dossier.ui.bento.BentoCornerClose
 import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.content.ContentValues
@@ -866,17 +867,7 @@ fun JournalShareDialog(
                     )
                 }
                 if (bento) {
-                    val closeShape = Dossier.corner(999.dp)
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(closeShape)
-                            .background(b.surface)
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BentoIcon(Icons.Filled.Close, "Close", tint = b.ink)
-                    }
+                    BentoCornerClose(onDismiss)
                 } else {
                     IconButton(onClick = onDismiss) { BentoIcon(Icons.Filled.Close, "Close", tint = palette.muted) }
                 }

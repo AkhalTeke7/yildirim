@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import org.json.JSONObject
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -45,6 +50,51 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import com.pricealert.dossier.ui.theme.Dossier
+
+private data class MarkdownChartData(val type: String, val title: String, val labels: List<String>, val values: List<Double>)
+
+private fun parseMarkdownChart(code: String): MarkdownChartData? {
+    if (code.length > 12000) return null
+    return try {
+        val json = JSONObject(code)
+        val type = json.optString("type")
+        val labels = json.getJSONArray("labels")
+        val values = json.getJSONArray("values")
+        if (type !in listOf("bar", "line") || labels.length() !in 1..20 || labels.length() != values.length()) return null
+        val names = (0 until labels.length()).map { i -> labels.get(i) as? String ?: return null }
+        val numbers = (0 until values.length()).map { i -> (values.get(i) as? Number)?.toDouble() ?: return null }
+        if (names.any { it.length > 60 } || numbers.any { !it.isFinite() || kotlin.math.abs(it) > 1e12 }) return null
+        MarkdownChartData(type, json.optString("title").take(120), names, numbers)
+    } catch (_: Exception) { null }
+}
+
+@Composable
+private fun MarkdownChart(chart: MarkdownChartData) {
+    val ink = LocalMarkdownTone.current?.ink ?: Dossier.colors.bone
+    val accent = Dossier.colors.accent
+    Column(Modifier.fillMaxWidth().border(1.dp, ink.copy(alpha = .35f), RoundedCornerShape(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (chart.title.isNotBlank()) Text(chart.title, color = ink, fontWeight = FontWeight.Bold)
+        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+            val low = minOf(0.0, chart.values.minOrNull() ?: 0.0)
+            val high = maxOf(0.0, chart.values.maxOrNull() ?: 0.0)
+            val span = (high - low).coerceAtLeast(1e-9)
+            fun y(v: Double) = size.height - 8.dp.toPx() - ((v - low) / span).toFloat() * (size.height - 16.dp.toPx())
+            val step = size.width / chart.values.size
+            drawLine(ink.copy(alpha = .5f), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1.dp.toPx())
+            chart.values.forEachIndexed { i, v ->
+                val x = step * (i + .5f)
+                if (chart.type == "bar") {
+                    val top = minOf(y(v), y(0.0))
+                    drawRect(accent, Offset(x - step * .32f, top), Size(step * .64f, kotlin.math.abs(y(v) - y(0.0)).coerceAtLeast(1.dp.toPx())))
+                } else {
+                    if (i > 0) drawLine(accent, Offset(step * (i - .5f), y(chart.values[i - 1])), Offset(x, y(v)), 2.dp.toPx())
+                    drawCircle(accent, 3.dp.toPx(), Offset(x, y(v)))
+                }
+            }
+        }
+        Text(chart.labels.indices.joinToString("  ·  ") { "${chart.labels[it]}: ${chart.values[it]}" }, color = ink, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
 
 private const val TAG_URL = "md-url"
 private const val TAG_SPOILER = "md-spoiler"
@@ -126,7 +176,8 @@ private fun MarkdownContentBody(markdown: String) {
                         while (index < lines.size && !lines[index].trimStart().startsWith("```")) add(lines[index++])
                         if (index < lines.size) index++
                     }.joinToString("\n")
-                    MarkdownCodeBlock(language, code)
+                    val chart = if (language.equals("chart", ignoreCase = true)) parseMarkdownChart(code) else null
+                    if (chart != null) MarkdownChart(chart) else MarkdownCodeBlock(language, code)
                 }
                 index + 1 < lines.size && isTableSeparator(lines[index + 1]) && line.contains('|') -> {
                     val alignment = splitCells(lines[index + 1]).map(::columnAlign)
@@ -401,8 +452,8 @@ private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpe
                             inlineMarkdown(value, interactive = false),
                             fontFamily = if (rowIndex == 0) persianAware(value, Dossier.fonts.spaceGrotesk) else persianAware(value, Dossier.fonts.inter),
                             fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = 11.5.sp, lineHeight = 16.sp,
-                            color = if (rowIndex == 0) mdInk else mdSoft,
+                            fontSize = 13.sp, lineHeight = 19.sp,
+                            color = mdInk,
                             textAlign = align.compose,
                             style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                         )
@@ -628,7 +679,7 @@ private fun buildInline(
     // spacing: `see http://x now` would render as `see http://x now` glued around a
     // dropped match. The opt-out happens below, in `allowed`.
     val pattern = Regex(
-        """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|==[^=\n]{1,240}==|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
+        """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\+\+[^+\n]+\+\+|<u>[^<\n]+</u>|~~[^~\n]+~~|==[^=\n]{1,240}==|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
     )
     var spoilerOrdinal = 0
     val persianBody = PERSIAN_SCRIPT.containsMatchIn(source)
@@ -664,6 +715,17 @@ private fun buildInline(
                 token.startsWith("**") -> {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
                     append(token.substring(2, token.length - 2))
+                    pop()
+                }
+                token.startsWith("__") -> {
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold)); append(token.substring(2, token.length - 2)); pop()
+                }
+                token.startsWith('_') -> {
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic)); append(token.substring(1, token.length - 1)); pop()
+                }
+                token.startsWith("++") || token.startsWith("<u>") -> {
+                    pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
+                    append(if (token.startsWith("<u>")) token.substring(3, token.length - 4) else token.substring(2, token.length - 2))
                     pop()
                 }
                 token.startsWith('*') -> {

@@ -62,6 +62,7 @@ import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.journal.JournalChartStyle
 import com.pricealert.dossier.journal.hasLevels
 import com.pricealert.dossier.journal.isPositionTool
+import com.pricealert.dossier.journal.journalPositionVerdict
 import com.pricealert.dossier.journal.tradePlan
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.PositionOutcome
@@ -188,17 +189,9 @@ internal fun SendToJournalSheet(
     val verdict = remember(drawings, candles, timeframeMinutes, isReplay) {
         val intervalMs = if (timeframeMinutes > 0) timeframeMinutes * 60_000L
             else candles.zipWithNext().lastOrNull()?.let { (a, b) -> b.time - a.time }?.coerceAtLeast(0L) ?: 0L
-        val box = drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null }
+        val boxes = drawings.filter { it.isPositionTool() }
         when {
-            box != null -> positionTrace(
-                candles = candles,
-                startTime = if (isReplay) minOf(box.t1, box.t2) else box.t1,
-                entry = box.p1,
-                target = box.p2,
-                stop = box.stopPrice ?: return@remember null,
-                intervalMs = intervalMs,
-                endTime = if (isReplay) null else box.t2,
-            )
+            boxes.isNotEmpty() -> journalPositionVerdict(drawings, candles, intervalMs, isReplay)
             isReplay && position != null && position.entry > 0.0 &&
                 position.target > 0.0 && position.stop != null -> {
                 val planStart = drawings
@@ -390,7 +383,7 @@ internal fun SendToJournalSheet(
                             when (decided.outcome) {
                                 PositionOutcome.STOP -> "STOPPED @ ${formatPrice(decided.price, precision)}"
                                 PositionOutcome.TARGET -> "TARGET HIT @ ${formatPrice(decided.price, precision)}"
-                                PositionOutcome.EXPIRED -> "CLOSED @ ${formatPrice(decided.price, precision)}"
+                                PositionOutcome.EXPIRED -> if (decided.price.isFinite()) "CLOSED @ ${formatPrice(decided.price, precision)}" else "COMBINED RESULT"
                                 PositionOutcome.OPEN -> "STILL OPEN — the box has not ended"
                             } + (decided.rMultiple?.let { value -> String.format(Locale.US, " · %+.2fR", value) } ?: ""),
                             color = tone, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
@@ -856,17 +849,9 @@ internal fun BentoSendToJournalSheet(
     val verdict = remember(drawings, candles, timeframeMinutes, isReplay) {
         val intervalMs = if (timeframeMinutes > 0) timeframeMinutes * 60_000L
             else candles.zipWithNext().lastOrNull()?.let { (a, b) -> b.time - a.time }?.coerceAtLeast(0L) ?: 0L
-        val box = drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null }
+        val boxes = drawings.filter { it.isPositionTool() }
         when {
-            box != null -> positionTrace(
-                candles = candles,
-                startTime = if (isReplay) minOf(box.t1, box.t2) else box.t1,
-                entry = box.p1,
-                target = box.p2,
-                stop = box.stopPrice ?: return@remember null,
-                intervalMs = intervalMs,
-                endTime = if (isReplay) null else box.t2,
-            )
+            boxes.isNotEmpty() -> journalPositionVerdict(drawings, candles, intervalMs, isReplay)
             isReplay && position != null && position.entry > 0.0 &&
                 position.target > 0.0 && position.stop != null -> {
                 val planStart = drawings
@@ -946,7 +931,7 @@ internal fun BentoSendToJournalSheet(
 
     val hasPlan = position != null && position.hasLevels()
     val number = { value: Double -> formatPrice(value, precision) }
-    val rMultiple = verdict?.rMultiple
+    val rMultiple = verdict?.takeIf { it.closed }?.rMultiple
     val resultText = when {
         rMultiple != null -> String.format(Locale.US, "%+.2fR", rMultiple)
         hasPlan && verdict != null -> "—"

@@ -21,7 +21,7 @@ import {
 import {
   button, chip, clear, el, field, fmt, classicIcon as icon, icon as themedIcon, iconButton as sharedIconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
 } from '../ui.js';
-import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
+import { createChart, DRAWING_TOOLS, TOOL_SHORTCUTS, timeAlertLabel } from '../chart.js';
 import { createIndicatorListState } from '../indicator-list-state.js';
 import { createColorPicker } from '../color-picker.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
@@ -2857,6 +2857,16 @@ export default async function marketsView(ctx, container, feature) {
     if (!drawingMenu.contains(event.target)) closeDrawingChoiceMenus();
   };
   const onKey = (event) => {
+    const target = event.target;
+    const typing = target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
+    const dialogOpen = document.querySelector('.modal-backdrop, .b-sheet-layer:not([hidden]), [role="dialog"][aria-modal="true"]');
+    const key = /^Key[A-Z]$/.test(event.code || '') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+    if (!event.defaultPrevented && !typing && !dialogOpen && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && TOOL_SHORTCUTS.has(key)) {
+      event.preventDefault();
+      selectDrawingTool(TOOL_SHORTCUTS.get(key));
+      closeGroupSheet();
+      return;
+    }
     if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop, .b-sheet-layer:not([hidden])')) return;
     if (drawingMenu.querySelector('.chart-dmenu__row.open')) { closeDrawingChoiceMenus(); event.stopPropagation(); return; }
     if (!objectMenu.hidden) { closeObjectMenu(); return; }

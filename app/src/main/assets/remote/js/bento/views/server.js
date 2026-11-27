@@ -53,7 +53,7 @@ export default async function serverView(ctx) {
           label('Server'),
           el('span', { class: 'b-tile__value b-server-status__value',
             text: status.running ? 'Serving' : status.error ? 'Failed to bind' : status.state || 'Stopped' }),
-          hint(status.url || location.origin, 'b-server-status__url'),
+          hint([...new Set([status.ipUrl || status.url || location.origin, status.hostnameUrl].filter(Boolean))].join(' · '), 'b-server-status__url'),
           el('div', { class: 'b-server-stats' },
             serverStat('Port', status.port || status.configuredPort || '—'),
             serverStat('Requests', status.requestsServed ?? 0),

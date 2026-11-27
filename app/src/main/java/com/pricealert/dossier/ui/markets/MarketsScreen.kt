@@ -2249,9 +2249,13 @@ private fun DrawingMenuCard(
             ) {
                 Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
             }
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClose)
-                .semantics { contentDescription = "Close drawing menu" }, contentAlignment = Alignment.Center) {
-                LineIcon("close", size = 18.dp, tint = palette.bone)
+            if (Dossier.bentoMode) {
+                com.pricealert.dossier.ui.bento.BentoCornerClose(onClose, label = "Close drawing menu")
+            } else {
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClose)
+                    .semantics { contentDescription = "Close drawing menu" }, contentAlignment = Alignment.Center) {
+                    LineIcon("close", size = 18.dp, tint = palette.bone)
+                }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
@@ -3295,17 +3299,7 @@ private fun FullscreenChartDialog(
                         modifier = Modifier.weight(1f),
                         trailing = {
                             if (b != null) {
-                                Box(
-                                    Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(b.surface2)
-                                        .border(1.dp, b.hairline, CircleShape)
-                                        .clickable(onClick = onClose),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    LineIcon("close", size = 16.dp, tint = b.ink)
-                                }
+                                com.pricealert.dossier.ui.bento.BentoCornerClose(onClose, label = "Close the full screen chart")
                             } else {
                                 ChartIconButton(
                                     icon = "close",
@@ -3444,17 +3438,7 @@ private fun FullscreenChartDialog(
                         ) {
                             if (b != null) {
                                 if (toolsOpen) {
-                                    Box(
-                                        Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(b.rose)
-                                            .clickable { toolsOpen = false }
-                                            .semantics { contentDescription = "Close the drawing tools" },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        LineIcon("close", size = 18.dp, tint = b.onRose)
-                                    }
+                                    com.pricealert.dossier.ui.bento.BentoCornerClose({ toolsOpen = false }, label = "Close the drawing tools")
                                 } else {
                                     Box(
                                         Modifier

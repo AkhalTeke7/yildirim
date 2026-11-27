@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<body></body>');
+for (const key of ['document', 'window', 'Node']) Object.defineProperty(globalThis, key, {value:dom.window[key], configurable:true});
+const { flower } = await import('../../app/src/main/assets/remote/js/bento/kit.js');
+const { centerCapabilityMark } = await import('../../app/src/main/assets/remote/js/bento/views/capabilities.js');
+const svg = flower({ glyph: '𐰀', size: 54 });
+const text = svg.querySelector('text');
+const ctx = { measureText: () => ({width:20, actualBoundingBoxLeft:2, actualBoundingBoxRight:16, actualBoundingBoxAscent:18, actualBoundingBoxDescent:6}) };
+centerCapabilityMark(svg, ctx);
+assert.equal(text.getAttribute('dominant-baseline'), 'alphabetic');
+assert.equal(+text.getAttribute('x'), 53);
+assert.equal(+text.getAttribute('y'), 56);
+assert(ctx.font.includes('32px'));
+assert.equal(53 - 10 + (16 - 2) / 2, 50, 'ink horizontal centre');
+assert.equal((56 - 18 + 56 + 6) / 2, 50, 'ink vertical centre');
+console.log('OK — capability glyph centered by actual ink metrics');

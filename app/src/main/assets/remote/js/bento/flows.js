@@ -1,3 +1,4 @@
+import { journalPositionVerdict } from '../drawing/journal-position-result.js';
 import { chartSlots, dossierContent, journalImageUrl } from './dossier.js';
 import { formatRealisedPnl, realisedPnl, tradeOutcome } from '../journal-values.js';
 /**
@@ -593,7 +594,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   const target = Number.isFinite(plan?.target) ? plan.target : null;
   const ratio = Number.isFinite(plan?.riskReward) ? plan.riskReward : null;
   const number = (value) => formatJournalPrice(value, snapshot.precision);
-  let verdict = (position && verdicts[position.id]) || null;
+  let verdict = journalPositionVerdict(drawings, verdicts);
   if (!verdict && snapshot.replay === true && entry && target && stop) {
     const labelled = drawings.filter((d) => String(d?.note || '').trim() && Number.isFinite(d.t1))
       .map((d) => (Number.isFinite(d.t2) ? Math.min(d.t1, d.t2) : d.t1));
@@ -734,7 +735,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
         pair: snapshot.pair || pairFromSymbol(snapshot.symbol), journalDate: date,
         direction: hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis',
         result: decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS',
-        entry: entry != null ? number(entry) : '', exit: decided ? number(verdict.price) : '',
+        entry: entry != null ? number(entry) : '', exit: decided && Number.isFinite(verdict.price) ? number(verdict.price) : '',
         target: target != null ? number(target) : '',
         pnl: decided && Number.isFinite(verdict.rMultiple)
           ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}%` : '',
@@ -958,6 +959,11 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   const sheet = host?.createPrompt
     ? host.createPrompt({ eyebrow: 'Historical replay', title: symbol })
     : bentoSheet({ eyebrow: 'Historical replay', title: symbol });
+  // The prompt already has its own title and Markets back control. Hide the
+  // duplicate stock sheet heading, while keeping the dialog named for AT.
+  sheet.panel.classList.add('b-replay-start-sheet');
+  sheet.panel.setAttribute('aria-label', `Historical replay · ${symbol}`);
+  sheet.panel.removeAttribute('aria-labelledby');
   const overlay = el('div', { class: 'b-replay-panel', role: 'group',
     'aria-label': 'Historical replay controls', hidden: true });
   let observer = null;
@@ -1148,13 +1154,14 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       price: last?.c, alertLevel: last?.c, height: 190,
       timeFormatter: (value) => utcMinus5(Number(value)).slice(11) || '',
     }) : tile({ wide: true, pad: 'lg' }, label('Replay chart'), hint('Open a start time to reveal history.'));
+    const back = crumb('Markets', () => sheet.close());
+    back.querySelector('button')?.setAttribute('aria-label', 'Back to markets');
     sheet.repaint(
-      crumb('Markets', () => sheet.close()),
+      back,
       titleRow(`Historical replay · ${symbol}`),
       vpnNote, indexWarning, hint(message), rangeNote,
       tile({ wide: true, pad: 'lg', class: 'b-replay-archive' }, label('Archive'),
         picker.node,
-        hint('One calendar month of earlier history is included automatically. The end date is inclusive (UTC−5).'),
         el('div', { class: 'b-row b-row--wrap' }, downloadButton, openButton),
         hint('Keep this sheet open while downloading. Stopping keeps completed periods; the newest downloaded day stays on the live chart.')),
       started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
@@ -1163,9 +1170,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
           mono(last ? `${utcMinus5(last.t)} · close ${Number(last.c).toFixed(5)}` : '—'))) : null,
       started ? tile({ wide: true, pad: 'lg' }, label('Replay controls'),
         timeframeRow(), controlRow(),
-        pendingGap ? hint('A stop or target may have been hit inside the gap; continuing assumes the next open.') : null) : null,
-      hint(host ? 'The replay uses the main chart behind this sheet. Its top timeframes drive the replay; Start replay hands the chart over and leaves Bento controls over the candles.'
-        : "Choose a start time to reveal the phone's stored M1 history."));
+        pendingGap ? hint('A stop or target may have been hit inside the gap; continuing assumes the next open.') : null) : null);
   }
   function paint() {
     if (disposed) return;

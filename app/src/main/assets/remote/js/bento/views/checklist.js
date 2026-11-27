@@ -15,7 +15,7 @@ import { region, renderWorkspace } from '../desktop.js';
 import { getChecklist, saveChecklist, report } from '../actions.js';
 import {
   btn, chip, circleBtn, continuous, el, eyebrow, hint, icon, input, label, mono,
-  openSheet, render, svgEl, tile,
+  openSheet, render, select, svgEl, tile,
 } from '../kit.js';
 
 // Six voices, in the order the sheet grows. The drawing names the last three
@@ -43,7 +43,7 @@ function scoreArt() {
 /** A quiet trading-plan motif, confined to the top right behind the heading. */
 function planArt() {
   return el('div', { class: 'b-tile__art b-check-plan__art' },
-    svgEl('svg', { viewBox: '0 0 460 290', preserveAspectRatio: 'xMidYMid slice', class: 'b-check-art', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '220 0 240 135', preserveAspectRatio: 'xMidYMid meet', class: 'b-check-art', 'aria-hidden': 'true' },
       svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.12', 'stroke-width': 1 },
         svgEl('path', { d: 'M230 28H440M230 67H440M230 106H440M264 12V120M320 12V120M376 12V120M432 12V120' })),
       svgEl('rect', { x: 315, y: 30, width: 105, height: 62, rx: 18, fill: 'currentColor', 'fill-opacity': '.08',
@@ -266,7 +266,7 @@ export default async function checklistView(ctx) {
       el('div', { class: 'b-check-plan__pills' },
         el('span', { class: 'b-check-pill', text: pair }),
         el('span', { class: 'b-check-pill', text: sheet.timeframe || 'Timeframe' })),
-      mono(`${pair} · ${sheet.setupLabel || sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`, 'b-check-plan__note'),
+      mono(`${pair} · ${sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`, 'b-check-plan__note'),
       el('div', { class: 'b-check-plan__actions' },
         btn('Edit plan', { class: 'b-check-plan__edit', onClick: planSheet }),
         btn('Reset checks', { class: 'b-check-plan__reset', onClick: () => send({ reset: true }, 'Sheet cleared') }),
@@ -408,35 +408,32 @@ export default async function checklistView(ctx) {
   }
 
   function planSheet() {
-    const setup = input({ value: sheet.setup || '', label: 'Setup' });
-    const pairs = el('div', { class: 'b-row b-row--wrap' });
-    const setups = el('div', { class: 'b-row b-row--wrap' });
-    const times = el('div', { class: 'b-row b-row--wrap' });
     let pair = sheet.pair || '';
     let timeframe = sheet.timeframe || '';
-    const paintPairs = () => render(pairs, ...(sheet.pairs || []).map((name) => chip(name, {
-      active: pair === name,
-      onClick: () => { pair = name; paintPairs(); },
-    })));
-    const paintSetups = () => render(setups, ...(sheet.setups || []).map((name) => chip(name, {
-      active: setup.value === name,
-      onClick: () => { setup.value = name; paintSetups(); },
-    })));
+    let setup = sheet.setup || '';
+    const pairs = [...new Set([pair, ...(sheet.pairs || [])].filter(Boolean))];
+    const times = el('div', { class: 'b-plan-editor__times' });
+    const summary = el('strong', { class: 'b-plan-editor__summary-value' });
+    const updateSummary = () => { summary.textContent = [pair || 'Pick an instrument', setup.trim() || 'No setup', timeframe || '—'].join(' · '); };
     const paintTimes = () => render(times, ...(sheet.timeframes || []).map((name) => chip(name, {
       active: timeframe === name,
-      onClick: () => { timeframe = name; paintTimes(); },
+      onClick: () => { timeframe = name; paintTimes(); updateSummary(); },
     })));
-    paintPairs();
-    paintSetups();
-    paintTimes();
-    openSheet({ eyebrow: 'Checklist', title: 'Plan the trade', body: el('div', { class: 'b-stack' },
-      tile({ wide: true, pad: 'lg' }, label('Instrument'), pairs,
-        label('Setup'), setup, setups,
-        label('Timeframe'), times),
-      btn('Save plan', { wide: true, onClick: async () => {
-        const answer = await send({ pair: pair.trim(), setup: setup.value.trim(), timeframe }, 'Plan saved');
-        if (answer.ok) ctx.closeSheet();
-      } })) });
+    const instrument = select(pairs, pair, (value) => { pair = value; updateSummary(); }, { label: 'Instrument', icon: 'markets' });
+    const setupField = input({ value: setup, label: 'Setup', placeholder: 'Describe your setup', maxlength: 80,
+      onInput: (value) => { setup = value; updateSummary(); } });
+    paintTimes(); updateSummary();
+    const plan = el('div', { class: 'b-plan-editor' },
+      el('section', { class: 'b-plan-editor__instrument' }, label('Instrument'), instrument),
+      el('section', { class: 'b-plan-editor__setup' }, label('Setup'), setupField),
+      el('section', { class: 'b-plan-editor__timeframe' }, label('Timeframe'), times),
+      el('div', { class: 'b-plan-editor__summary' }, label('Your plan'), summary),
+      btn('Save plan', { class: 'b-plan-editor__save', onClick: async () => {
+        const answer = await send({ pair: pair.trim(), setup: setup.trim(), timeframe }, 'Plan saved');
+        if (answer.ok) sheetUi.close();
+      } }));
+    const sheetUi = openSheet({ eyebrow: 'Checklist', title: 'Plan the trade', body: plan });
+    sheetUi.panel.classList.add('b-plan-sheet');
   }
 
   function editor() {

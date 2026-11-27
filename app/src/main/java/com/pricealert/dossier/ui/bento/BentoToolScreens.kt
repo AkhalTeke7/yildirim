@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1029,6 +1030,7 @@ fun BentoNewsScreen(
 
 @Composable
 fun BentoSessionsScreen() {
+    var selectedSession by remember { mutableStateOf<Int?>(null) }
     var now by remember { mutableStateOf(Instant.now()) }
     var workspaceSheet by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -1062,7 +1064,7 @@ fun BentoSessionsScreen() {
         }
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
             Box(Modifier.fillMaxWidth().height(270.dp), contentAlignment = Alignment.Center) {
-                BentoClock(view.rows, view.clock, Modifier.size(252.dp))
+                BentoClock(view.rows, view.clock, Modifier.size(252.dp), selectedSession) { selectedSession = it }
             }
         }
         BentoGrid {
@@ -1076,7 +1078,13 @@ fun BentoSessionsScreen() {
                         "nyc" -> BentoTone.ROSE
                         else -> listOf(BentoTone.NAVY, BentoTone.PLUM, BentoTone.TEAL, BentoTone.ROSE)[idx % 4]
                     }
-                    BentoTileCard(tone = tone, art = "bc", pad = BentoPad.LARGE) {
+                    val glow = androidx.compose.animation.core.animateFloatAsState(if (selectedSession == idx) .18f else 0f, label = "session card").value
+                    BentoTileCard(tone = tone, art = "bc", pad = BentoPad.LARGE,
+                        selected = selectedSession == idx,
+                        modifier = Modifier.drawWithContent {
+                            drawContent()
+                            if (glow > 0f) drawRoundRect(Color.White.copy(alpha = glow), cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()))
+                        }, onClick = { selectedSession = idx }) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             BentoValue(row.city, fontSize = 19.sp)
                             BentoChip(if (row.openNow) "● Open" else "Closed", active = row.openNow, sm = true)
@@ -1436,10 +1444,11 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
                     Text(
                         group.title.uppercase(Locale.ROOT),
                         Modifier.weight(1f),
-                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontFamily = if (group.title.any { it in '\u0600'..'\u06ff' }) Dossier.fonts.vazirmatn else Dossier.fonts.jetbrainsMono,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 2.6.sp,
+                        fontSize = if (group.title.any { it in '\u0600'..'\u06ff' }) 15.sp else 10.5.sp,
+                        letterSpacing = if (group.title.any { it in '\u0600'..'\u06ff' }) 0.sp else 2.6.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Left,
                         color = title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1480,22 +1489,33 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     }
 
     if (metaSheet) {
-        var setupDraft by remember { mutableStateOf(view.setupLabel) }
+        var pairDraft by remember { mutableStateOf(view.pair) }
+        var setupDraft by remember { mutableStateOf(state.setup) }
         var tfDraft by remember { mutableStateOf(view.timeframe) }
-        BentoSheet("Pair & setup", "Pre-trade context", { metaSheet = false }) {
-            BentoLabel("Pair")
-            BentoScrollRow {
-                TRACKED_PAIRS.take(10).forEach { entry ->
-                    BentoChip(entry.pair, active = view.pairLabel == entry.pair, sm = true, onClick = { viewModel.setPair(entry.pair) })
+        BentoSheet("Plan the trade", "Checklist", { metaSheet = false }) {
+            BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
+                BentoSelectField("Instrument", pairDraft.ifBlank { "Pick an instrument" },
+                    (listOf(pairDraft) + TRACKED_PAIRS.map { it.pair }).filter { it.isNotBlank() }.distinct(),
+                    onSelect = { pairDraft = it }, icon = "markets")
+                BentoInput(setupDraft, { setupDraft = it.take(80) }, "Setup", placeholder = "Describe your setup")
+            }
+            BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
+                BentoLabel("Timeframe")
+                BentoScrollRow {
+                    PreTradeChecklist.TIMEFRAMES.forEach { tf ->
+                        BentoChip(tf, active = tfDraft == tf, sm = true, onClick = { tfDraft = tf })
+                    }
                 }
             }
-            BentoInput(setupDraft, { setupDraft = it; viewModel.setSetup(it) }, "Setup")
-            BentoScrollRow {
-                listOf("1M", "5M", "15M", "1H", "4H").forEach { tf ->
-                    BentoChip(tf, active = tfDraft == tf, sm = true, onClick = { tfDraft = tf; viewModel.setTimeframe(tf) })
-                }
+            BentoTileCard(wide = true, tone = BentoTone.INK, pad = BentoPad.NORMAL) {
+                BentoLabel("Your plan")
+                Text(listOf(pairDraft.ifBlank { "Pick an instrument" }, setupDraft.ifBlank { "No setup" }, tfDraft).joinToString(" · "),
+                    color = b.ink, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.Bold)
             }
-            BentoPillButton("Done", { metaSheet = false }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
+            BentoPillButton("Save plan", {
+                viewModel.setPlan(pairDraft.trim(), setupDraft.trim(), tfDraft)
+                metaSheet = false
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
         }
     }
 

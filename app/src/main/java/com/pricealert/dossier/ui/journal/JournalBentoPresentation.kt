@@ -85,6 +85,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pricealert.dossier.R
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.ui.bento.BentoCornerClose
 import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.components.BentoIcon
 import com.pricealert.dossier.ui.i18n.Text
@@ -1157,7 +1158,7 @@ internal fun JournalBentoDossier(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    JournalCircle(Icons.Filled.Close, "Close dossier", b.surface, b.ink, onDismiss, size = 44.dp)
+                    BentoCornerClose(onDismiss, label = "Close dossier")
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (short || long) {

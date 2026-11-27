@@ -153,6 +153,7 @@ class ChecklistViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun restoreDefaults() = write { it.restoreDefaults() }
     fun replaceSheet(groups: List<ChecklistCategory>, items: List<ChecklistItem>) = write { it.withSheet(groups, items) }
+    fun setPlan(pair: String, setup: String, timeframe: String) = write { it.copy(pair = pair, setup = setup, timeframe = timeframe) }
     fun setPair(pair: String) = write { it.copy(pair = pair) }
     fun setSetup(setup: String) = write { it.copy(setup = setup) }
     fun setTimeframe(timeframe: String) = write { it.copy(timeframe = timeframe) }

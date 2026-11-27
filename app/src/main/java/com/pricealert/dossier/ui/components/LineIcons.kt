@@ -66,7 +66,7 @@ object LineIconPaths {
         "longPosition" to listOf("M4 4h16v16H4z", "M4 13h16", "M12 11V6", "M9.5 8.5L12 6l2.5 2.5"),
         "shortPosition" to listOf("M4 4h16v16H4z", "M4 11h16", "M12 13v5", "M9.5 15.5L12 18l2.5-2.5"),
         "measure" to listOf("M4 18L18 4", "M4 18h5", "M4 18v-5", "M18 4h-5", "M18 4v5"),
-        "eraser" to listOf("M7 17l8-8 4 4-6 6H9z", "M5 19h14"),
+        "eraser" to listOf("M4 14l9-9a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L12 18H8z", "M9 9l6 6", "M12 18h8"),
         "undo" to listOf("M8 5L3 10l5 5", "M3 10h11a6 6 0 0 1 0 12h-3"),
         "redo" to listOf("M16 5l5 5-5 5", "M21 10H10a6 6 0 0 0 0 12h3"),
         "multiselect" to listOf("M3 4h8v8H3z", "M13 12h8v8h-8z", "M6 8h3M7.5 6.5v3"),

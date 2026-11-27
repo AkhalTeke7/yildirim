@@ -128,30 +128,9 @@ object JournalCaptureService {
         val isReplayCapture = capture.journal.equals("backtest", ignoreCase = true) ||
             capture.timeframeLabel.contains("REPLAY", ignoreCase = true)
         val barInterval = intervalMsOf(capture)
-        val box = capture.drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null }
+        val boxes = capture.drawings.filter { it.isPositionTool() }
         val verdict = when {
-            box != null -> box.let {
-                if (isReplayCapture) {
-                    positionTrace(
-                        candles = capture.candles,
-                        startTime = minOf(it.t1, it.t2),
-                        entry = it.p1,
-                        target = it.p2,
-                        stop = it.stopPrice ?: Double.NaN,
-                        intervalMs = barInterval,
-                    )
-                } else {
-                    positionTrace(
-                        candles = capture.candles,
-                        startTime = it.t1,
-                        entry = it.p1,
-                        target = it.p2,
-                        stop = it.stopPrice ?: Double.NaN,
-                        intervalMs = barInterval,
-                        endTime = it.t2,
-                    )
-                }
-            }
+            boxes.isNotEmpty() -> journalPositionVerdict(capture.drawings, capture.candles, barInterval, isReplayCapture)
             isReplayCapture && position != null && position.entry > 0.0 &&
                 position.target > 0.0 && position.stop != null -> {
                 val planStart = capture.drawings
@@ -259,7 +238,7 @@ object JournalCaptureService {
             // A box the chart *has* decided is the exception: the level that ended
             // it (or the mark it closed on) is a real fill, and filing it is what
             // stops a stopped trade from arriving as OPEN.
-            exit = verdict?.takeIf { it.closed }?.let { format(it.price, precision) } ?: "",
+            exit = verdict?.takeIf { it.closed && it.price.isFinite() }?.let { format(it.price, precision) } ?: "",
             target = position?.target?.takeIf { it != 0.0 }?.let { format(it, precision) } ?: "",
             stop = position?.stop?.let { format(it, precision) } ?: "",
             // Only what the trader actually typed. A plan's reward is *not* a P&L:

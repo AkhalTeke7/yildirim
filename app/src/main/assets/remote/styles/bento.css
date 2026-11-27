@@ -429,7 +429,13 @@ p { margin: 0; }
   padding: 0;
   transition: transform .18s ease, background .18s ease;
 }
-.b-menu:hover, .b-circle:hover { transform: scale(1.06); background: var(--surface-2); }
+/* Keep the menu and close controls stationary: scaling the entire button also
+   moves the badge under the pointer and makes it appear to drift on hover. */
+.b-menu, .b-circle[aria-label="Close"], .b-circle[aria-label="close"] {
+  transition: background .18s ease, border-color .18s ease;
+}
+.b-menu:hover, .b-circle:hover { background: var(--surface-2); }
+.b-circle:not(.b-corner-close):hover { transform: scale(1.06); }
 .b-circle--sm { width: 42px; height: 42px; }
 .b-circle--accent { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .b-circle--violet { background: var(--violet-soft); color: var(--accent); border-color: transparent; }
@@ -3352,3 +3358,92 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 /* The dossier uses the very same joined status mark as its journal card. */
 .b-dossier-chips .b-journal-card__result-direction { flex: none; }
 .b-dossier-chips__fallback { display: inline-flex; gap: 7px; min-width: 0; }
+/* Replay prompt supplies its own title and back button; avoid duplicate chrome. */
+.b-replay-start-sheet > .b-sheet__head { display: none; }
+
+/* API paths are case-sensitive; do not inherit the decorative uppercase mono style. */
+.b-capability__path { text-transform: none; letter-spacing: .02em; overflow-wrap: anywhere; }
+
+/* Close: pink button recessed into a dark, rounded cut-out, rather than a badge.
+   The backing is part of the button so it never obscures another hit target. */
+.b-circle.b-corner-close {
+  position: relative; isolation: isolate; width: 60px; height: 60px;
+  min-width: 60px; flex: 0 0 60px; padding: 0; border: 0;
+  border-radius: 0 0 0 22px; background: #2b2e33; color: #111216;
+  transition: filter .18s ease; transform: none;
+}
+.b-circle.b-corner-close::before {
+  content: ''; position: absolute; top: 0; right: 0; bottom: 8px; left: 8px;
+  border-radius: 18px; background: #ff9db8; z-index: -1;
+}
+.b-circle.b-corner-close > svg { width: 24px; height: 24px; transform: translate(4px, -4px); }
+.b-circle.b-corner-close:hover { background: #2b2e33; filter: brightness(1.06); transform: none; }
+.b-sheet__head { padding-right: 64px; }
+.b-sheet__head > .b-corner-close { position: absolute; top: 0; right: 0; }
+.b-drawer__head > .b-corner-close { margin: -20px -16px 0 0; }
+.b-dossier-top > .b-corner-close { align-self: start; }
+@media (prefers-reduced-motion: reduce) { .b-circle.b-corner-close { transition: none; } }
+
+.b-share-sheet .b-sheet__head .b-corner-close { background: #2b2e33; border: 0; }
+.b-share-sheet .b-sheet__head .b-corner-close:hover { background: #2b2e33; }
+
+.b-dossier--tiles .b-dossier-top .b-corner-close { width: 60px; height: 60px; }
+/* The chart's in-place text editor is shared with Classic; style only its Bento
+   cancel/close control here, without affecting removal chips or Classic. */
+html[data-bento-ui='bento'] .chart-text-editor__close {
+  position: relative; isolation: isolate; flex: 0 0 44px; width: 44px; height: 44px;
+  border: 0; border-radius: 0 0 0 16px; background: #2b2e33; color: #111216;
+}
+html[data-bento-ui='bento'] .chart-text-editor__close::before {
+  content: ''; position: absolute; top: 0; right: 0; bottom: 6px; left: 6px;
+  border-radius: 13px; background: #ff9db8; z-index: -1;
+}
+html[data-bento-ui='bento'] .chart-text-editor__close > svg { transform: translate(3px, -3px); }
+html[data-bento-ui='bento'] .chart-text-editor__close:hover { background: #2b2e33; color: #111216; }
+/* A session can be identified from either its ring, card or time strip. */
+.b-clock__center { pointer-events: none; }
+.b-session-arc { cursor: pointer; pointer-events: visibleStroke; transition: filter .22s ease, stroke-width .22s ease, opacity .22s ease; }
+.b-session-arc.is-active { stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); opacity: 1; }
+.b-session-arc:focus-visible { outline: none; stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); }
+.b-session-card { cursor: pointer; transition: filter .22s ease, box-shadow .22s ease; }
+.b-session-card.is-active { filter: brightness(1.16); box-shadow: inset 0 0 0 2px #ffffffb3, 0 0 20px #fff4; }
+.b-session-hours__row { transition: filter .22s ease; cursor: pointer; }
+.b-session-hours__row.is-active { filter: brightness(1.25); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .b-session-arc, .b-session-card, .b-session-hours__row { transition: none; } }
+/* AI Markdown lives on a coloured answer bubble: maintain legible ink and
+   scroll wide tables instead of compressing their columns. */
+.b-ai-message .markdown-table { max-width: 100%; overflow-x: auto; border: 1px solid color-mix(in srgb, var(--on-teal) 48%, transparent); border-radius: 10px; margin-block: 12px; }
+.b-ai-message .markdown table { display: table; width: 100%; min-width: max-content; border-collapse: collapse; color: var(--on-teal); }
+.b-ai-message .markdown :is(td, th) { border: 1px solid color-mix(in srgb, var(--on-teal) 35%, transparent); padding: 10px 14px; font-size: 13px; line-height: 1.5; }
+.b-ai-message .markdown th { background: color-mix(in srgb, var(--on-teal) 14%, transparent); font-weight: 700; }
+.b-ai-message .markdown tbody tr:nth-child(even) { background: color-mix(in srgb, var(--on-teal) 7%, transparent); }
+.b-ai-message .markdown .callout { color: var(--on-teal); background: color-mix(in srgb, #000 24%, transparent); border-inline-start: 4px solid var(--callout-accent); }
+.b-ai-message .markdown .callout__label { color: #fff; }
+.b-ai-message .markdown mark { background: #ffe37b; color: #191710; }
+.b-ai-message .markdown u { text-underline-offset: .18em; text-decoration-thickness: .09em; }
+.md-chart { margin: 12px 0; padding: 14px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 12px; background: #0002; }
+.md-chart figcaption { font-weight: 700; margin-bottom: 8px; }
+.md-chart svg { display: block; width: 100%; max-height: 220px; }
+.md-chart__axis { stroke: currentColor; opacity: .5; stroke-width: 1; }
+.md-chart__line { stroke: #ffe37b; stroke-width: 3; } .md-chart__point, .md-chart__bar { fill: #ffe37b; }
+.md-chart__legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+/* Keep the complete plan illustration in its own top-right viewport, rather
+   than cropping the centre of a tall SVG on a wide desktop card. */
+.b-check-plan > .b-check-plan__art { inset: 12px 18px auto auto; width: min(42%, 420px); height: min(50%, 135px); }
+.b-check-plan__art .b-check-art { object-fit: contain; }
+.b-check-group__head, .b-check-row { direction: ltr; }
+.b-check-group__label, .b-check-row__label { text-align: left; }
+.b-check-group__label.b-check-text--fa, .b-check-row__label.b-check-text--fa { text-align: left; }
+.b-plan-editor { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px; }
+.b-plan-editor > section { min-width: 0; padding: 18px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; }
+.b-plan-editor__instrument { grid-row: span 2; }
+.b-plan-editor__times { display: flex; flex-wrap: wrap; gap: 6px; }
+.b-plan-editor__summary { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px; border-radius: 24px; background: var(--ink); color: var(--page); }
+.b-plan-editor__summary .b-label { color: inherit; opacity: .75; }
+.b-plan-editor__summary-value { text-align: right; overflow-wrap: anywhere; }
+.b-plan-editor__save { min-height: 62px; }
+@media (max-width: 620px) {
+  .b-check-plan > .b-check-plan__art { width: 44%; height: 100px; }
+  .b-plan-editor { grid-template-columns: minmax(0, 1fr); }
+  .b-plan-editor__instrument { grid-row: auto; }
+}

@@ -95,6 +95,8 @@ object RemoteFeatures {
                     title = "Candle chart",
                     operations = listOf(
                         op("chart", "Loaded candles", "GET", "/api/markets/chart", "read"),
+                        op("candles", "Recent candles for a symbol and timeframe", "GET", "/api/markets/candles", "read",
+                            "Query symbol and interval; limit is 50–1000 (default 300). Does not change the chart pane."),
                         op(
                             "openChart", "Point the chart at a symbol", "POST", "/api/markets/chart/open", "action",
                             "Moves the shared chart feed; optional bars (300–5000) requests history. The phone follows the browser",
@@ -108,11 +110,11 @@ object RemoteFeatures {
                         op("panes", "Charts on screen", "GET", "/api/markets/panes", "read"),
                         op(
                             "setPaneLayout", "Choose a chart layout", "POST", "/api/markets/panes/layout", "action",
-                            "single · split-v (two columns) · split-h (two rows) · grid (four panes)",
+                            "single · split-v · split-h · grid · six · nine",
                         ),
                         op(
                             "openPane", "Point one pane at an instrument", "POST", "/api/markets/panes/open", "action",
-                            "Panes 0–3; pane 0 is the shared chart and keeps /api/markets/chart/open",
+                            "Panes 0–8, limited by the active layout; pane 0 is the shared chart",
                         ),
                     ),
                 ),
@@ -494,6 +496,7 @@ object RemoteFeatures {
                     id = "server",
                     title = "Server",
                     operations = listOf(
+                        op("health", "Server reachability", "GET", "/api/health", "read", "Public reachability probe; returns ok and timestamp."),
                         op("status", "Server status", "GET", "/api/status", "read"),
                         op("info", "Application information", "GET", "/api/app/info", "read"),
                         op("features", "This registry", "GET", "/api/features", "read"),

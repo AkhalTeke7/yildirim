@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { journalPositionVerdict } from '../../app/src/main/assets/remote/js/drawing/journal-position-result.js';
+const drawings = [{ id: 'a', tool: 'long' }, { id: 'b', tool: 'short' }];
+const win = { closed: true, outcome: 'target', rMultiple: 2, price: 102 };
+const loss = { closed: true, outcome: 'stop', rMultiple: -1, price: 101 };
+const combined = journalPositionVerdict(drawings, { a: win, b: loss });
+assert.equal(combined.rMultiple, 1);
+assert.equal(combined.outcome, 'combined');
+assert.equal(combined.price, null);
+assert.equal(journalPositionVerdict(drawings, { a: win }).closed, false);
+assert.equal(journalPositionVerdict(drawings, { a: win, b: { closed: false, rMultiple: -1 } }).closed, false);
+assert.equal(journalPositionVerdict(drawings, { a: { ...win, rMultiple: 1 }, b: loss }).rMultiple, 0);
+assert.equal(journalPositionVerdict([drawings[0]], { a: win }), win);
+assert.equal(journalPositionVerdict([], {}), null);
+console.log('OK — combined R, breakeven, open and single position');

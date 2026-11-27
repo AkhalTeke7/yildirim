@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+const css = readFileSync('app/src/main/assets/remote/styles/bento.css', 'utf8');
+const dom = new JSDOM('<!doctype html><body></body>');
+for (const key of ['document', 'Node', 'window']) Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+const { circleBtn } = await import('../../app/src/main/assets/remote/js/bento/kit.js');
+const close = circleBtn('close', { label: 'Close' });
+const drawerClose = circleBtn('close');
+assert.equal(close.getAttribute('aria-label'), 'Close');
+assert.equal(drawerClose.getAttribute('aria-label'), 'close');
+assert(close.matches('.b-circle[aria-label="Close"]'));
+assert(drawerClose.matches('.b-circle[aria-label="close"]'));
+assert.match(css, /\.b-menu:hover,\s*\.b-circle:hover\s*\{\s*background:/);
+assert.match(css, /\.b-circle:not\(\.b-corner-close\):hover\s*\{\s*transform:/);
+assert.doesNotMatch(css, /\.b-menu:hover[^\{]*\{[^}]*transform\s*:/);
+assert.match(css, /\.b-menu,\s*\.b-circle\[aria-label="Close"\],\s*\.b-circle\[aria-label="close"\]\s*\{\s*transition:\s*background/);
+console.log('OK — Bento menu and close keep their position on hover');

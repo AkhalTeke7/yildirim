@@ -301,13 +301,37 @@ export default async function aiView(ctx) {
     const currentSkill = skills.find((entry) => entry.id === active);
     const provider = providers.find((entry) => entry.id === activeProvider);
     const model = aiModelLabel(provider);
-    const text = textarea({
-      value: draft,
-      label: 'Message',
-      class: 'b-ai-composer__field',
-      placeholder: `Reply to ${aiReplyName(provider)}…`,
+    // A lightweight, multiline chat editor instead of the usual textarea chrome.
+    // Keep a value/disabled interface for the send and prompt actions below.
+    const text = el('div', {
+      class: 'b-ai-composer__field', role: 'textbox', 'aria-label': 'Message',
+      'aria-multiline': 'true', 'aria-placeholder': `Reply to ${aiReplyName(provider)}…`,
+      'data-placeholder': `Reply to ${aiReplyName(provider)}…`,
+      contenteditable: 'plaintext-only', dir: 'auto', spellcheck: 'true',
     });
-    text.addEventListener('input', () => { draft = text.value; });
+    const maxMessageLength = 4000;
+    const readText = () => text.innerText ?? text.textContent ?? '';
+    const updateEmpty = () => { text.dataset.empty = String(!readText()); };
+    Object.defineProperties(text, {
+      value: {
+        get: readText,
+        set: (value) => { text.textContent = String(value ?? '').slice(0, maxMessageLength); updateEmpty(); },
+      },
+      disabled: {
+        get: () => text.getAttribute('contenteditable') === 'false',
+        set: (disabled) => {
+          text.setAttribute('contenteditable', disabled ? 'false' : 'plaintext-only');
+          text.setAttribute('aria-disabled', String(Boolean(disabled)));
+          if (disabled) text.setAttribute('tabindex', '-1'); else text.removeAttribute('tabindex');
+        },
+      },
+    });
+    text.value = draft;
+    text.addEventListener('input', () => {
+      if (text.value.length > maxMessageLength) text.value = text.value.slice(0, maxMessageLength);
+      draft = text.value;
+      updateEmpty();
+    });
     text.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -323,7 +347,24 @@ export default async function aiView(ctx) {
         const file = item.kind === 'file' ? item.getAsFile?.() : null;
         if (file && !files.includes(file)) files.push(file);
       }
-      if (files.length) { event.preventDefault(); handleFiles(files); }
+      if (files.length) { event.preventDefault(); handleFiles(files); return; }
+      // Insert plain text only, even in browsers without plaintext-only support.
+      const plain = clipboard.getData('text/plain');
+      if (!plain) return;
+      event.preventDefault();
+      const selection = window.getSelection();
+      if (!selection) return;
+      const hasEditorSelection = selection.rangeCount && text.contains(selection.anchorNode) && text.contains(selection.focusNode);
+      const range = hasEditorSelection ? selection.getRangeAt(0) : document.createRange();
+      if (!hasEditorSelection) { range.selectNodeContents(text); range.collapse(false); }
+      range.deleteContents();
+      const node = document.createTextNode(plain);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      text.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
     const fileInput = el('input', {
       type: 'file', multiple: true, hidden: true, tabindex: '-1', 'aria-hidden': 'true',

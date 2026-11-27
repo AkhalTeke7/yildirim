@@ -387,7 +387,8 @@ async function main() {
   await page.keyboard.press('Escape');
   await go('settings');
   for (const section of ['engine', 'bots', 'ai', 'skills', 'appearance']) {
-    await page.locator(`.b-settings-nav a[href="#/settings/${section}"]`).click();
+    await go('settings');
+    await page.locator(`.b-settings-index__card[data-settings-section="${section}"]`).click();
     await page.waitForSelector(`.b-route-view--settings[data-subroute="${section}"]`);
     assert(!(await page.locator('.b-screen').innerText()).includes('This page could not be drawn'));
   }

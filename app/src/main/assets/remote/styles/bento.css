@@ -2713,20 +2713,21 @@ body { font-size: 16px; }
 
 /* AI chat dock — skill context, roomy reply field and one compact action rail. */
 .b-chat-workspace .b-ai-composer { gap: 8px; min-width: 0; }
-.b-chat-workspace .b-ai-composer .b-field__badge,
-.b-chat-workspace .b-ai-composer .b-field__label { display: none; }
+/* A borderless, naturally growing message editor with an accessible placeholder. */
 .b-chat-workspace .b-ai-composer .b-ai-composer__field {
-  flex: none; width: 100%; min-width: 0; min-height: 0; padding: 0;
-  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  min-width: 0; min-height: 32px; max-height: 140px; overflow-y: auto;
+  padding: 4px 0; border: 0; outline: none; color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; cursor: text;
+  font: 400 15px/1.5 'Vazirmatn', Inter, system-ui, sans-serif;
 }
-.b-chat-workspace .b-ai-composer .b-ai-composer__field:focus-within {
-  border: 0; background: transparent; box-shadow: none;
+.b-ai-composer__field[data-empty='true']::before {
+  content: attr(data-placeholder); color: var(--ink-dim); pointer-events: none;
 }
-.b-ai-composer__field .b-field__text { width: 100%; }
-.b-chat-workspace .b-ai-composer .b-ai-composer__field .b-textarea {
-  min-height: 44px !important; max-height: 118px; padding: 4px 0; resize: vertical;
-  font: 400 15px/1.5 'Vazirmatn', Inter, system-ui, sans-serif; letter-spacing: normal;
+.b-chat-workspace .b-ai-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent), 0 18px 48px rgba(0,0,0,.25);
 }
+.b-ai-composer__field[aria-disabled='true'] { opacity: .55; cursor: wait; }
 .b-ai-composer__meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .b-ai-composer__skill {
   display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; max-width: 52%;
@@ -3100,3 +3101,23 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-pairing-digit.is-entering { animation: b-pairing-digit-in .3s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes b-pairing-digit-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .b-pairing-digit.is-entering { animation: none; } }
+
+/* Settings directory: a single, colorful Bento grid, with artwork behind copy. */
+.b-settings-overview { gap: 14px; }
+.b-settings-index { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.b-settings-index > .b-span-2 { grid-column: 1 / -1; }
+.b-settings-index__card { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; min-height: 196px; text-align: start; overflow: hidden; }
+.b-settings-index__top, .b-settings-index__copy { position: relative; z-index: 1; }
+.b-settings-index__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.b-settings-index__top > svg { width: 40px; height: 40px; flex: none; }
+.b-settings-index__top .b-mono { color: inherit; opacity: .5; }
+.b-settings-index__copy { display: grid; justify-items: start; gap: 7px; min-width: 0; }
+.b-settings-index__copy .b-label { color: inherit; opacity: .72; }
+.b-settings-index__value { font: 700 clamp(22px, 3vw, 31px)/1.05 'Space Grotesk', sans-serif; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.b-settings-index__link { display: flex; align-items: center; gap: 5px; font: 700 10px/1.3 'Inter', sans-serif; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+.b-settings-index__card:hover .b-settings-index__link { opacity: 1; }
+@media (max-width: 360px) {
+  .b-settings-index { gap: 8px; }
+  .b-settings-index__card { min-height: 175px; padding: 16px; }
+  .b-settings-index__value { font-size: 21px; }
+}

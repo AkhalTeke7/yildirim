@@ -467,7 +467,7 @@ async function testAi(browser, base) {
   assert.doesNotMatch(await page.locator('.b-chat-workspace').innerText(),/This turn\s*[·•]\s*tools/i,
     'the old tools-used panel is not part of the conversation');
   assert.equal(await composer.locator('.b-ai-composer__skill').innerText(),'Daily brief');
-  assert.equal(await page.getByLabel('Message',{exact:true}).getAttribute('placeholder'),'Reply to Offline demo…');
+  assert.equal(await page.getByLabel('Message',{exact:true}).getAttribute('aria-placeholder'),'Reply to Offline demo…');
   const dockStyle=await composer.evaluate(node=>({
     display:getComputedStyle(node).display,
     radius:getComputedStyle(node).borderTopLeftRadius,
@@ -551,7 +551,7 @@ async function testAi(browser, base) {
   await sheet.getByRole('button',{name:'Close'}).click();
   assert.match(await page.locator('.b-ai-provider-details').innerText(),/Live provider/);
   assert.equal(await composer.locator('.b-ai-composer__model').innerText(),'model');
-  assert.equal(await page.getByLabel('Message',{exact:true}).getAttribute('placeholder'),'Reply to Live provider…');
+  assert.equal(await page.getByLabel('Message',{exact:true}).getAttribute('aria-placeholder'),'Reply to Live provider…');
 
   await page.getByLabel('Message',{exact:true}).fill('Read this chart');
   await page.getByRole('button',{name:'Send',exact:true}).click();

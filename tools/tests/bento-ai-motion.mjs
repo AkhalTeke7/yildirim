@@ -70,7 +70,7 @@ const topCard = () => deck()?.querySelector('.b-ai-deck__card:last-child');
 const cardClasses = () => [...root.querySelectorAll('.b-ai-deck__card')].map((c) => c.className);
 
 // --- Type and send a plain greeting ------------------------------------
-const input = root.querySelector(".b-ai-composer textarea");
+const input = root.querySelector('.b-ai-composer [role="textbox"]');
 assert(input, 'composer is rendered');
 input.value = 'hello';
 input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
@@ -111,7 +111,7 @@ const second = await ai(ctx);
 root.append(second.node);
 const root2 = root;
 const dispose2 = second.dispose;
-const input2 = root2.querySelector('.b-ai-composer textarea, .b-ai-composer input');
+const input2 = root2.querySelector('.b-ai-composer [role="textbox"]');
 input2.value = 'gold order blocks 15m?';
 input2.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 root2.querySelector('.b-ai-composer__send').click();
@@ -210,7 +210,7 @@ await sleep(30);
 const attachChip = root3.querySelector('.b-ai-attach');
 assert(attachChip, 'the staged file renders as an attachment chip');
 assert(attachChip.textContent.includes('thesis-notes.txt'), 'the chip shows the file name');
-const input3 = root3.querySelector('.b-ai-composer textarea');
+const input3 = root3.querySelector('.b-ai-composer [role="textbox"]');
 input3.value = 'summarize these notes';
 input3.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 root3.querySelector('.b-ai-composer__send').click();

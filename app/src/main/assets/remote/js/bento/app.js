@@ -342,17 +342,7 @@ async function navigate() {
     node.classList.add('b-route-view', `b-route-view--${id}`);
     if (!cold) node.classList.add('is-swapping');
     node.dataset.subroute = parts[0] || '';
-    if (id === 'settings') {
-      const section = parts[0] || 'appearance';
-      const entries = [['appearance', 'Appearance', 'palette'], ['engine', 'Live alert engine', 'activity'],
-        ['bots', 'Telegram & Bale bots', 'send'], ['ai', 'AI provider keys', 'key'],
-        ['skills', 'Custom skills', 'sparkles']];
-      const settingsNav = el('nav', { class: 'b-settings-nav b-desktop-only', 'aria-label': 'Settings sections' },
-        ...entries.map(([key, text, glyph]) => el('a', { href: `#/settings/${key}`,
-          class: key === section ? 'is-active' : '', 'aria-current': key === section ? 'page' : null },
-          el('span', { class: 'b-nav-icon' }, icon(glyph, 30)), el('span', { text }))));
-      render(mainEl, el('div', { class: 'b-settings-layout' }, settingsNav, node));
-    } else render(mainEl, node);
+    render(mainEl, node);
     if (typeof result?.dispose === 'function') disposeView = result.dispose;
     endProgress();
   } catch (error) {

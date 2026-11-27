@@ -181,7 +181,7 @@ assert "BentoDrawer(" in bento_shell
 # removed. It now has one home, Settings → Appearance, on both platforms.
 # One page, one pair of cards: Settings → Appearance.
 assert "Interface style" in bento_settings
-appearance = bento_settings.split('"appearance" ->', 1)[1].split('"engine" ->', 1)[0]
+appearance = bento_settings.split('            "appearance" -> {', 1)[1].split('            "engine" -> {', 1)[0]
 assert appearance.count("BentoUiStyleCard(") == 2, "Appearance lost or repeated the style cards"
 custom_theme = appearance.split('BentoLabel("Custom theme")', 1)[1].split('BentoLabel("Interface style")', 1)[0]
 assert 'trailing = {' in custom_theme and '.size(34.dp)' in custom_theme

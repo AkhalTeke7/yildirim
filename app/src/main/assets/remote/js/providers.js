@@ -73,6 +73,13 @@ export function createProviderPanel(providerRoot, onChange = () => {}) {
 
   function openProvider(provider) {
     const draft = { apiKey: '', model: provider.model || provider.defaultModel || '', baseUrl: provider.customBaseUrl || provider.baseUrl || '', makeActive: provider.active };
+    const modelField = field({
+      label: 'Model', value: draft.model,
+      options: provider.models?.length
+        ? [...new Set([draft.model, ...(provider.models || [])].filter(Boolean))].map((model) => [model, model]) : null,
+      onInput: (value) => { draft.model = value; }, onChange: (value) => { draft.model = value; },
+    });
+    const baseField = field({ label: 'Base URL', value: draft.baseUrl, onInput: (value) => { draft.baseUrl = value; } });
     const dialog = openDialog({
       title: provider.name,
       rune: '𐰇',
@@ -84,16 +91,16 @@ export function createProviderPanel(providerRoot, onChange = () => {}) {
           placeholder: provider.keyless ? 'not needed for this provider' : 'paste the key — or type clear to remove it',
           onInput: (value) => { draft.apiKey = value; },
         }),
-        field({
-          label: 'Model',
-          value: draft.model,
-          options: provider.models?.length
-            ? [...new Set([draft.model, ...(provider.models || [])].filter(Boolean))].map((model) => [model, model])
-            : null,
-          onInput: (value) => { draft.model = value; },
-          onChange: (value) => { draft.model = value; },
-        }),
-        field({ label: 'Base URL', value: draft.baseUrl, onInput: (value) => { draft.baseUrl = value; } }),
+        modelField,
+        provider.freeModel ? button(provider.freeLabel || 'Use free model router', { variant: 'ghost', onClick: () => {
+          draft.model = provider.freeModel; draft.baseUrl = provider.baseUrl;
+          const control = modelField.querySelector('input, select');
+          if (control) control.value = draft.model;
+          const baseControl = baseField.querySelector('input');
+          if (baseControl) baseControl.value = draft.baseUrl;
+        } }) : null,
+        el('div', { class: 'hint hint--dim', text: provider.freeNote || 'Free access depends on provider and account pricing.' }),
+        baseField,
         el('label', { class: 'row', style: { gap: '8px' } },
           el('input', {
             type: 'checkbox',

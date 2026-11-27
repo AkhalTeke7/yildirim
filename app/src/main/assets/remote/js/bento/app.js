@@ -301,7 +301,9 @@ async function navigate() {
   // progress line is the only thing that has to say "working". Only a cold
   // entry (first paint, deep link, error) shows the bones.
   const shown = mainEl.querySelector('.b-route-view');
-  const cold = !shown || shown.classList.contains('b-route-view--failed');
+  // The shared chart's dispose removes its scoped Classic styles and canvas.
+  // Never leave that dismantled DOM visible while the next page is loading.
+  const cold = !shown || shown.classList.contains('b-route-view--failed') || shown.classList.contains('b-route-view--markets');
   if (cold) render(mainEl, loading(ROUTES.find((route) => route.id === id)?.title || 'Yildirim'));
   beginProgress();
 

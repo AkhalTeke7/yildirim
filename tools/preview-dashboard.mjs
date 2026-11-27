@@ -522,7 +522,9 @@ function api(pathname, method, body, url) {
       const startMs = HISTORY.bars[from]?.t || HISTORY.start;
       const until = replayBucketStart(startMs, minutes);
       const context = aggregateReplayContext(replayLookbackStart(startMs, months), until, minutes);
-      const candles = HISTORY.bars.slice(from, from + REPLAY_SEED_BARS);
+      const endExclusive = Number(body?.endExclusive) || Infinity;
+      const candles = HISTORY.bars.slice(from, from + REPLAY_SEED_BARS).filter((bar) => bar.t < endExclusive);
+      if (!candles.length) return { found: false, gap: false, candles: [], context: [] };
       HISTORY.cursor = from + candles.length - 1;
       return {
         found: true, gap: false, symbol: 'XAUUSD',
@@ -540,8 +542,9 @@ function api(pathname, method, body, url) {
     if (action === 'next') {
       const after = Number(body?.after);
       const first = HISTORY.bars.findIndex((bar) => bar.t > after);
-      if (first < 0) return { found: false, gap: false, candles: [] };
-      const until = replayBucketEnd(HISTORY.bars[first].t, minutes);
+      const endExclusive = Number(body?.endExclusive) || Infinity;
+      if (first < 0 || HISTORY.bars[first].t >= endExclusive) return { found: false, gap: false, candles: [] };
+      const until = Math.min(replayBucketEnd(HISTORY.bars[first].t, minutes), endExclusive);
       const chunk = [];
       for (let i = first; i < HISTORY.bars.length && chunk.length < minutes; i += 1) {
         if (HISTORY.bars[i].t >= until) break;

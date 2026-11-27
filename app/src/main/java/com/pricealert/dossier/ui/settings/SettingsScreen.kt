@@ -843,6 +843,11 @@ private fun ProviderCard(
                         label = "Model",
                         placeholder = catalog.defaultModel.ifBlank { "model name" },
                     )
+                    if (catalog.freeModel.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        DossierButton(catalog.freeLabel, { model = catalog.freeModel; baseUrl = catalog.baseUrl }, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                    }
+                    Text(catalog.freeNote, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim, modifier = Modifier.padding(top = 8.dp))
                     catalog.models.take(4).forEach { m ->
                         Text(
                             "· $m",

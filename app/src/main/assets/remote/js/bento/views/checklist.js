@@ -26,6 +26,7 @@ const GROUP_VOICES = ['teal', 'navy', 'plum', 'rust', 'slate', 'olive'];
 const GROUP_GLYPHS = ['markets', 'analyze', 'warn', 'target', 'journal', 'ai'];
 const voiceFor = (index) => GROUP_VOICES[index % GROUP_VOICES.length];
 const glyphFor = (index) => GROUP_GLYPHS[index % GROUP_GLYPHS.length];
+const rtlText = (value) => /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(String(value || ''));
 
 /* ------------------------------------------------------------------- artwork */
 
@@ -95,10 +96,10 @@ function groupArt(index) {
     // 4 · targets
     3: [
       svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 3 },
-        svgEl('circle', { cx: 230, cy: 100, r: 34, 'stroke-opacity': '.4' }),
-        svgEl('circle', { cx: 230, cy: 100, r: 64, 'stroke-opacity': '.25' }),
-        svgEl('circle', { cx: 230, cy: 100, r: 94, 'stroke-opacity': '.14' })),
-      svgEl('circle', { cx: 230, cy: 100, r: 12, fill: 'currentColor', 'fill-opacity': '.7' }),
+        svgEl('circle', { cx: 150, cy: 105, r: 34, 'stroke-opacity': '.4' }),
+        svgEl('circle', { cx: 150, cy: 105, r: 64, 'stroke-opacity': '.25' }),
+        svgEl('circle', { cx: 150, cy: 105, r: 94, 'stroke-opacity': '.14' })),
+      svgEl('circle', { cx: 150, cy: 105, r: 12, fill: 'currentColor', 'fill-opacity': '.7' }),
     ],
     // 5 · notes, tilted like the sheet's three bars
     4: [
@@ -117,7 +118,7 @@ function groupArt(index) {
     ],
   };
   return el('div', { class: 'b-tile__art' },
-    svgEl('svg', { viewBox: '0 0 300 210', preserveAspectRatio: 'xMidYMid slice', class: 'b-check-group__art', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '-10 -10 320 230', preserveAspectRatio: 'xMidYMid meet', class: 'b-check-group__art', 'aria-hidden': 'true' },
       ...(shapes[index % 6] || shapes[0])));
 }
 
@@ -229,7 +230,7 @@ export default async function checklistView(ctx) {
       onClick: () => tick(item.id),
     },
     el('span', { class: 'b-check-row__box' }, tickMark(on)),
-    el('span', { class: 'b-check-row__label', text: item.label }));
+    el('span', { class: `b-check-row__label${rtlText(item.label) ? ' b-check-text--fa' : ''}`, dir: 'auto', text: item.label }));
   }
 
   function groupCard(group, index) {
@@ -240,8 +241,8 @@ export default async function checklistView(ctx) {
     },
       groupArt(index),
       el('div', { class: 'b-check-group__head' },
-        el('span', { class: 'b-check-group__badge' }, icon(glyphFor(index), 31)),
-        el('span', { class: 'b-check-group__label', text: String(group.title || '').toUpperCase() }),
+        el('span', { class: 'b-check-group__badge' }, icon(glyphFor(index), 22, { bare: true })),
+        el('span', { class: `b-check-group__label${rtlText(group.title) ? ' b-check-text--fa' : ''}`, dir: 'auto', text: String(group.title || '').toUpperCase() }),
         mono(`${group.done ?? items.filter((item) => item.checked).length} / ${group.total ?? items.length}`, 'b-check-group__count')),
       el('div', { class: 'b-check-group__rows' },
         ...(items.length ? items.map(rowFor) : [hint('No questions in this group yet')])));

@@ -1,0 +1,53 @@
+/** Browser regression for the shared Classic/Bento chart and the empty Bento journal.
+ * npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+ * node tools/tests/responsive-chart-journal-browser.cjs
+ */
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright-core');
+let server, browser;
+(async () => {
+  server = spawn(process.execPath, ['tools/preview-dashboard.mjs'], { env: { ...process.env, PORT: '18086' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('preview timeout')), 15000);
+    server.stdout.on('data', (data) => { if (String(data).includes('serving ')) { clearTimeout(timer); resolve(); } });
+    server.once('error', reject);
+  });
+  const { default: binary } = await import('@sparticuz/chromium');
+  browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args, headless: true });
+  const page = await browser.newPage();
+  const base = 'http://127.0.0.1:18086';
+  for (const [width, height] of [[360, 740], [720, 900], [768, 1024], [1280, 800], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    for (const document of ['index.html', 'bento.html']) {
+      await page.goto(`${base}/${document}#/markets`);
+      const chart = page.locator('.chart-grid > .chart').first();
+      await chart.locator('canvas').waitFor({ state: 'visible' });
+      const sample = async () => chart.evaluate(el => {
+        const r = el.getBoundingClientRect(), c = el.querySelector('canvas').getBoundingClientRect();
+        return { width: r.width, height: r.height, canvasWidth: c.width, canvasHeight: c.height, pageHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+      });
+      const first = await sample();
+      await page.waitForTimeout(1500);
+      const second = await sample();
+      assert(first.width > 100 && first.height > 100, `${document} ${width}: visible chart`);
+      assert(Math.abs(first.height - second.height) < 2 && Math.abs(first.pageHeight - second.pageHeight) < 2, `${document} ${width}: no growing resize loop`);
+      assert(Math.abs(second.canvasWidth - second.width) < 5 && Math.abs(second.canvasHeight - second.height) < 5, `${document} ${width}: canvas fills chart`);
+      assert(second.scrollWidth <= second.viewportWidth + 2, `${document} ${width}: no page-wide overflow`);
+    }
+  }
+  await page.route('**/api/journal/trades**', route => route.fulfill({ json: { count: 0, trades: [] } }));
+  await page.route('**/api/journal/stats**', route => route.fulfill({ json: { totalTrades: 0, trades: 0, wins: 0, losses: 0, net: 0 } }));
+  for (const width of [768, 1280, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${base}/bento.html#/journal`);
+    const hero = page.locator('.b-region--hero .b-result-card');
+    await hero.waitFor({ state: 'visible' });
+    const rects = await hero.evaluate(el => {
+      const box = el.getBoundingClientRect(), value = el.querySelector('.b-tile__value').getBoundingClientRect();
+      return { height: box.height, top: box.top, bottom: box.bottom, valueTop: value.top, valueBottom: value.bottom };
+    });
+    assert(rects.height >= 140 && rects.valueTop >= rects.top && rects.valueBottom <= rects.bottom, `${width}: empty journal result stays within its card`);
+  }
+  console.log('OK — Classic and Bento chart sizes are stable; empty journal hero is visible');
+})().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => { await browser?.close(); server?.kill(); });

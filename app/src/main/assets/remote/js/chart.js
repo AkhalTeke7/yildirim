@@ -15,6 +15,7 @@ import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
 import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
+import { createColorPicker } from './color-picker.js';
 
 /** The chart's own editor uses the same bare paths in both UI styles. */
 function chartIcon(_name, paths, size, filled = false, strokeWidth = 1.6) {
@@ -247,8 +248,8 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
-  // Relative offsets align the canvas origin without changing its layout slot.
-  canvas.style.position = 'relative';
+  // Keep bitmap sizing out of the grid's intrinsic layout to avoid resize loops.
+  canvas.style.position = 'absolute';
   canvas.style.touchAction = 'none';
   canvas.style.cursor = 'grab';
   canvas.setAttribute('aria-label', 'Candle chart');
@@ -307,6 +308,70 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   let draft = null;
   let awaitingSecondPoint = false;
   let selectedId = null;
+  // Attached notes belong to geometric tools, never freehand strokes or text.
+  const noteTools = new Set(['trend', 'ray', 'line', 'h', 'v', 'rect', 'ellipse', 'channel']);
+  const noteButton = document.createElement('button');
+  noteButton.type = 'button'; noteButton.className = 'chart-note-add';
+  noteButton.setAttribute('aria-label', 'Add or edit drawing note');
+  noteButton.title = 'Add or edit note'; noteButton.textContent = '+'; noteButton.hidden = true;
+  root.append(noteButton);
+  let noteTarget = null, noteTimer = null, attachedEditor = null;
+  function hideNote() { window.clearTimeout(noteTimer); noteButton.hidden = true; noteTarget = null; }
+  function delayHideNote() { window.clearTimeout(noteTimer); noteTimer = window.setTimeout(hideNote, 300); }
+  function noteAnchor(d) {
+    if (!geometry) return null;
+    const { plot, xOfTime, yAt } = geometry;
+    const x1 = xOfTime(d.t1), x2 = xOfTime(d.t2), y1 = yAt(d.p1), y2 = yAt(d.p2);
+    if (![x1, x2, y1, y2].every(Number.isFinite)) return null;
+    const [vertical = 'top', horizontal = 'left'] = String(d.notePosition || 'top-left').split('-');
+    const left = d.tool === 'h' ? plot.left : Math.min(x1, x2);
+    const right = d.tool === 'h' ? plot.right : Math.max(x1, x2);
+    const top = d.tool === 'v' ? plot.top : Math.min(y1, y2);
+    const bottom = d.tool === 'v' ? plot.bottom : Math.max(y1, y2);
+    let x = horizontal === 'center' ? (left + right) / 2 : horizontal === 'right' ? right : left;
+    if (d.tool === 'v') x = x1 + (horizontal === 'left' ? -8 : horizontal === 'right' ? 8 : 0);
+    const y = vertical === 'top' ? top - 6 : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4;
+    if (x < plot.left - 20 || x > plot.right + 20 || y < plot.top - 20 || y > plot.bottom + 20) return null;
+    return { x: clamp(x, 14, Math.max(14, root.clientWidth - 14)), y: clamp(y, 14, Math.max(14, root.clientHeight - 14)) };
+  }
+  function showNote(d) {
+    if (!d || !noteTools.has(d.tool) || attachedEditor) { delayHideNote(); return; }
+    const anchor = noteAnchor(d);
+    if (!anchor) { delayHideNote(); return; }
+    window.clearTimeout(noteTimer); noteTarget = d.id;
+    noteButton.style.left = `${anchor.x}px`; noteButton.style.top = `${anchor.y}px`;
+    noteButton.hidden = false;
+  }
+  noteButton.addEventListener('pointerenter', () => window.clearTimeout(noteTimer));
+  noteButton.addEventListener('pointerdown', (event) => event.stopPropagation());
+  noteButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const target = drawings.find((item) => item.id === noteTarget);
+    if (!target || !noteTools.has(target.tool)) return;
+    const editor = document.createElement('form'); editor.className = 'chart-attached-note';
+    editor.setAttribute('aria-label', 'Drawing note');
+    const input = document.createElement('textarea'); input.maxLength = 160; input.value = target.note || '';
+    input.placeholder = 'Add a note…'; input.setAttribute('aria-label', 'Drawing note text'); input.dir = 'auto';
+    const actions = document.createElement('div'); actions.className = 'chart-attached-note__actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
+    const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Save';
+    actions.append(cancel, save); editor.append(input, actions);
+    editor.style.left = `${clamp(parseFloat(noteButton.style.left), 8, Math.max(8, root.clientWidth - 230))}px`;
+    editor.style.top = `${clamp(parseFloat(noteButton.style.top) + 16, 8, Math.max(8, root.clientHeight - 130))}px`;
+    root.append(editor); attachedEditor = editor; noteButton.hidden = true;
+    const close = () => { editor.remove(); attachedEditor = null; hideNote(); canvas.focus({ preventScroll: true }); };
+    editor.addEventListener('pointerdown', (e) => e.stopPropagation());
+    editor.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } });
+    cancel.addEventListener('click', close);
+    editor.addEventListener('submit', (e) => {
+      e.preventDefault(); const current = drawings.find(item => item.id === target.id);
+      const note = input.value.trim().slice(0, 160);
+      if (current && current.note !== note) { pushHistory(); drawings = drawings.map(item => item.id === target.id ? { ...item, note } : item); notifySelection(); emitDrawings(); }
+      close();
+    });
+    input.focus();
+  });
+  root.addEventListener('pointerleave', delayHideNote);
   let selectedIds = new Set();
   let multiSelectMode = false;
   let editDraft = null;
@@ -342,6 +407,7 @@ function saveDrawingStyles() {
     limit: TEXT_NOTE_LIMIT,
     focusTarget: canvas,
     iconFactory: chartIcon,
+    colorPickerFactory: createColorPicker,
     isRtl: isRtlText,
     onInput: (value) => { if (textSession) { applyTextValue(textSession, value); schedule(); } },
     onCommit: (value) => commitText(value),
@@ -1261,6 +1327,8 @@ function buildDrawing(kind, a, b) {
     }
     if (!geometry) { schedule(); return; }
     if (!gesture) {
+      if (tool === 'none' && event.pointerType !== 'touch') showNote(hitTest(p.x, p.y));
+      else hideNote();
       if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
         const anchor = pointOf(p.x, p.y);
         draft.t2 = anchor.t; draft.p2 = anchor.p;
@@ -2365,7 +2433,7 @@ function buildDrawing(kind, a, b) {
       }
       ctx.stroke();
       ctx.setLineDash([]);
-      if (d.note) {
+      if (d.note && noteTools.has(d.tool)) {
         ctx.font = '12px "JetBrains Mono", monospace';
         const [vertical = 'top', horizontal = 'left'] = String(d.notePosition || 'top-left').split('-');
         const left = d.tool === 'h' ? plot.left : Math.min(x1, x2);
@@ -2679,7 +2747,7 @@ function buildDrawing(kind, a, b) {
     /** Replace the note on one drawing by id. */
     setNoteById(id, note) {
       const target = drawings.find(d => d.id === id);
-      if (!target) return false;
+      if (!target || !noteTools.has(target.tool)) return false;
       pushHistory();
       drawings = drawings.map(d => (d.id === id ? { ...d, note: String(note || '').slice(0, 160) } : d));
       notifySelection(); emitDrawings();
@@ -2786,7 +2854,7 @@ function buildDrawing(kind, a, b) {
     },
     setSelectedNote(text) {
       const selected = selectedDrawing();
-      if (!selected || selectedIds.size !== 1) return;
+      if (!selected || !noteTools.has(selected.tool) || selectedIds.size !== 1) return;
       const note = String(text ?? '').trim().slice(0, 160);
       if (note === (selected.note || '')) return;
       pushHistory();
@@ -2954,6 +3022,8 @@ function buildDrawing(kind, a, b) {
     destroy() {
       textSession = null;
       textEditor.destroy();
+      window.clearTimeout(noteTimer); attachedEditor?.remove(); noteButton.remove();
+      root.removeEventListener('pointerleave', delayHideNote);
       observer.disconnect();
       document.removeEventListener('keydown', onWorkspaceKey);
       document.removeEventListener('visibilitychange', onVisibilityChange);

@@ -3979,9 +3979,9 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .markdown :is(td, th, code) { unicode-bidi: plaintext; }
 
 /* Attached drawing notes: an unobtrusive anchor opens an in-chart editor. */
-.chart-note-add { position: absolute; z-index: 8; transform: translate(-50%, -50%); width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--bone); font: 600 17px/1 Inter, sans-serif; cursor: pointer; box-shadow: 0 2px 8px #0003; }
+.chart-note-add { position: absolute; z-index: 8; transform: translate(-50%, -50%); width: 32px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: text; touch-action: manipulation; }
 .chart-note-add[hidden] { display: none; }
-.chart-note-add:hover, .chart-note-add:focus-visible { background: var(--filled); color: var(--on-filled); outline: 2px solid var(--filled); }
+.chart-note-add:hover, .chart-note-add:focus-visible { border-color: var(--line-strong); background: color-mix(in srgb, var(--panel) 35%, transparent); outline: 1px solid var(--line-strong); }
 .chart-attached-note { position: absolute; z-index: 9; width: min(260px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; box-sizing: border-box; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: var(--bone); box-shadow: 0 6px 22px #0008; }
 .chart-attached-note textarea { width: 100%; min-height: 64px; resize: vertical; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); color: var(--bone); font: 14px/1.5 'Vazirmatn', Inter, sans-serif; }
 .chart-attached-note__position { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -3994,3 +3994,6 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .chart-text-editor .chart-text-editor__color { width: 32px; height: 32px; padding: 3px; border-radius: 9px; }
 .candle-settings__swatch .color-picker-trigger { width: 100%; height: 100%; padding: 0; border: 0; }
 .indicator-settings__colors .color-picker-trigger { width: 34px; height: 30px; padding: 2px; border-radius: 7px; }
+
+/* Resolve toolbar colors at the editor, including scoped Bento chart palettes. */
+.chart-text-editor { --toolbar-bg: var(--panel); --toolbar-border: var(--line-strong); }

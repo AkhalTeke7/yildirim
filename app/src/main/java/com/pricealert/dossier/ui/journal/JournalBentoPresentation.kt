@@ -449,14 +449,23 @@ private fun JournalPill(
 /** The two halves form one mark; outcome and position direction are independent. */
 @Composable
 private fun JournalResultDirection(outcome: String, short: Boolean) {
-    val resultColor = if (outcome == "WIN") Color(0xFFB9E828) else Color(0xFFFF9D8E)
+    val b = Dossier.bento
+    val resultColor = when (outcome) {
+        "WIN" -> Color(0xFFB9E828)
+        "LOSS" -> Color(0xFFFF9D8E)
+        else -> b.accent
+    }
+    val resultInk = if (outcome == "WIN" || outcome == "LOSS") Color(0xFF10291F) else b.onAccent
+    val directionGround = if (outcome == "WIN" || outcome == "LOSS") Color(0xFF0C3026)
+        else Color(0xFF0F0D2D).copy(alpha = 0.62f)
+    val badge = if (outcome.startsWith("ANAL")) "ANAL" else outcome.take(4)
     val directionColor = if (short) Color(0xFFFF9D8E) else Color(0xFFC4F03A)
     Row(Modifier.clip(RoundedCornerShape(10.dp)), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.height(32.dp).background(resultColor).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            Text(outcome, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
-                fontSize = 10.sp, letterSpacing = 1.sp, color = Color(0xFF10291F), maxLines = 1)
+            Text(badge, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                fontSize = 10.sp, letterSpacing = 1.sp, color = resultInk, maxLines = 1)
         }
-        Row(Modifier.height(32.dp).background(Color(0xFF0C3026)).padding(horizontal = 12.dp),
+        Row(Modifier.height(32.dp).background(directionGround).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BentoGlyph(if (short) "trendDown" else "trendUp", size = 14.dp, tint = directionColor, decorated = false)
             Text(if (short) "SHORT" else "LONG", fontFamily = Dossier.fonts.jetbrainsMono,
@@ -699,7 +708,7 @@ internal fun JournalBentoCard(
         )
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if ((outcome == "WIN" || outcome == "LOSS") && (short || long)) {
+                if (short || long) {
                     JournalResultDirection(outcome, short)
                 } else {
                     JournalPill(outcome, outcomeGround, outcomeInk)
@@ -1151,14 +1160,17 @@ internal fun JournalBentoDossier(
                     JournalCircle(Icons.Filled.Close, "Close dossier", b.surface, b.ink, onDismiss, size = 44.dp)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    JournalPill(outcome, b.surface, b.ink)
-                    Spacer(Modifier.width(8.dp))
-                    JournalPill(
-                        trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT),
-                        b.accent,
-                        b.onAccent,
-                        icon = when { short -> Icons.Filled.TrendingDown; long -> Icons.Filled.TrendingUp; else -> null },
-                    )
+                    if (short || long) {
+                        JournalResultDirection(outcome, short)
+                    } else {
+                        JournalPill(outcome, b.surface, b.ink)
+                        Spacer(Modifier.width(8.dp))
+                        JournalPill(
+                            trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT),
+                            b.accent,
+                            b.onAccent,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     JournalSmallLabel("RESULT", b.inkDim)
                     Spacer(Modifier.width(8.dp))

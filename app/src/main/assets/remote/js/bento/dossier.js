@@ -3,6 +3,7 @@
 import { api } from './actions.js';
 import { btn, chip, circleBtn, el, flower, hint, icon, label, mono, motif, openSheet, render, tile } from './kit.js';
 import { dossierBadge, dossierMotif } from './dossier-art.js';
+import { journalResultDirection } from './journal-result-direction.js';
 import { formatRealisedPnl, tradeOutcome } from '../journal-values.js';
 
 export function journalImageUrl(image) {
@@ -116,6 +117,7 @@ export function dossierContent(trade, actions = {}) {
   // the drawing tool (a bare diagonal with handles) and read as "a line".
   const directionIcon = direction.toLowerCase() === 'short' ? 'trendDown' : direction.toLowerCase() === 'long' ? 'trendUp' : null;
   const resultText = formatRealisedPnl(trade);
+  const joinedResult = journalResultDirection(result, direction);
   render(root,
     el('div', { class: 'b-dossier-top' },
       actions.close ? circleBtn('chevronLeft', { label: 'Back', onClick: actions.close }) : el('span'),
@@ -124,9 +126,10 @@ export function dossierContent(trade, actions = {}) {
         el('strong', { text: `${trade.pair || 'Trade dossier'} · ${direction}` })),
       actions.close ? circleBtn('close', { label: 'Close dossier', onClick: actions.close }) : el('span')),
     el('div', { class: 'b-dossier-chips' },
-      chip(result, { sm: true, class: 'b-dossier-chips__outcome' }),
-      el('span', { class: 'b-chip b-chip--sm b-chip--active b-dossier-chips__direction' },
-        directionIcon ? icon(directionIcon, 15) : null, el('span', { text: direction.toUpperCase() })),
+      joinedResult || el('span', { class: 'b-dossier-chips__fallback' },
+        chip(result, { sm: true, class: 'b-dossier-chips__outcome' }),
+        el('span', { class: 'b-chip b-chip--sm b-chip--active b-dossier-chips__direction' },
+          directionIcon ? icon(directionIcon, 15) : null, el('span', { text: direction.toUpperCase() }))),
       label('RESULT', 'b-dossier-chips__result'),
       el('span', { class: 'b-dossier-chips__pnl', style: { color: outcomeInk }, text: resultText })),
     el('section', { class: 'b-dossier-grid', 'aria-label': 'Execution · planned vs filled · Target · Risk' },

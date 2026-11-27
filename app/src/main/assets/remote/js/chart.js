@@ -313,7 +313,7 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   const noteButton = document.createElement('button');
   noteButton.type = 'button'; noteButton.className = 'chart-note-add';
   noteButton.setAttribute('aria-label', 'Add or edit drawing note');
-  noteButton.title = 'Add or edit note'; noteButton.textContent = '+'; noteButton.hidden = true;
+  noteButton.title = 'Add or edit note'; noteButton.hidden = true;
   root.append(noteButton);
   let noteTarget = null, noteTimer = null, attachedEditor = null, attachedTarget = null;
   function hideNote() { window.clearTimeout(noteTimer); noteButton.hidden = true; noteTarget = null; }
@@ -330,17 +330,33 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     const bottom = d.tool === 'v' ? y1 : Math.max(y1, y2);
     let x = horizontal === 'center' ? (left + right) / 2 : horizontal === 'right' ? right : left;
     if (d.tool === 'v') x = x1 + (horizontal === 'left' ? -8 : horizontal === 'right' ? 8 : 0);
-    const y = vertical === 'top' ? top - 6 : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4;
-    return { x: clamp(x, 14, Math.max(14, root.clientWidth - 14)), y: clamp(y, 14, Math.max(14, root.clientHeight - 14)) };
+    const box = d.tool === 'rect' || d.tool === 'ellipse';
+    const y = box
+      ? (vertical === 'top' ? top + 10 : vertical === 'bottom' ? bottom - 6 : (top + bottom) / 2)
+      : (vertical === 'top' ? top - 6 : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4);
+    // Do not pin an offscreen drawing's action to an unrelated viewport edge.
+    if (x < plot.left || x > plot.right || y < plot.top || y > plot.bottom) return null;
+    return { x, y };
+
   }
-  function showNote(d, point = null) {
-    if (!d || !noteTools.has(d.tool) || attachedEditor) { delayHideNote(); return; }
-    const anchor = noteAnchor(d);
-    if (!anchor) { delayHideNote(); return; }
+  function positionNoteButton(d) {
+    const anchor = d && noteAnchor(d);
+    if (!anchor) return false;
+    noteButton.style.left = `${anchor.x}px`;
+    noteButton.style.top = `${anchor.y}px`;
+    return true;
+  }
+  function noteTargetAt(point) {
+    for (const drawing of drawings.slice().reverse()) {
+      if (!noteTools.has(drawing.tool)) continue;
+      const at = noteAnchor(drawing);
+      if (at && Math.abs(point.x - at.x) <= 16 && Math.abs(point.y - at.y) <= 14) return drawing;
+    }
+    return null;
+  }
+  function showNote(d) {
+    if (!d || !noteTools.has(d.tool) || attachedEditor || !positionNoteButton(d)) { delayHideNote(); return; }
     window.clearTimeout(noteTimer); noteTarget = d.id;
-    const at = point || anchor;
-    noteButton.style.left = `${clamp(at.x + 18, 14, Math.max(14, root.clientWidth - 14))}px`;
-    noteButton.style.top = `${clamp(at.y - 18, 14, Math.max(14, root.clientHeight - 14))}px`;
     noteButton.hidden = false;
   }
   noteButton.addEventListener('pointerenter', () => window.clearTimeout(noteTimer));
@@ -1242,6 +1258,11 @@ function buildDrawing(kind, a, b) {
       schedule();
       return;
     }
+    const noteHit = event.pointerType === 'touch' && !event.shiftKey && !multiSelectMode && !alertMode && !attachedEditor ? noteTargetAt(p) : null;
+    if (noteHit) {
+      gesture = { mode: 'note-anchor', x: p.x, y: p.y, moved: false, pressed: noteHit.id };
+      return;
+    }
     const region = regionOf(p.x, p.y);
     if (region === 'plot') {
       const selected = selectedDrawing();
@@ -1348,7 +1369,7 @@ function buildDrawing(kind, a, b) {
     }
     if (!geometry) { schedule(); return; }
     if (!gesture) {
-      if (tool === 'none' && event.pointerType !== 'touch') showNote(hitTest(p.x, p.y), p);
+      if (tool === 'none' && event.pointerType !== 'touch') showNote(noteTargetAt(p));
       else hideNote();
       if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
         const anchor = pointOf(p.x, p.y);
@@ -1360,6 +1381,10 @@ function buildDrawing(kind, a, b) {
       const handleCursor = handleCursorAt(p, event.shiftKey);
       canvas.style.cursor = tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab');
       schedule();
+      return;
+    }
+    if (gesture.mode === 'note-anchor') {
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 8) gesture.moved = true;
       return;
     }
     if (gesture.mode === 'pick') {
@@ -1424,12 +1449,17 @@ function buildDrawing(kind, a, b) {
     if (event.button !== undefined && event.button !== 0) return;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
-    // Touch has no hover. A tap on a supported drawing exposes the same note
-    // action; a drag or pinch must never open it.
-    if (event.pointerType === 'touch' && !gesture?.moved && !pinch && (gesture?.mode === 'edit' || gesture?.mode === 'pick')) {
-      const id = gesture.pressed || gesture.originals?.[0]?.id;
-      const target = drawings.find(item => item.id === id);
-      if (target) showNote(target, localPoint(event));
+    // Touch has no hover: a deliberate tap at the configured anchor opens
+    // its editor, but a drag or multi-touch never edits the note.
+    if (event.pointerType === 'touch' && gesture?.mode === 'note-anchor') {
+      const target = drawings.find(item => item.id === gesture.pressed);
+      if (!gesture.moved && !pinch && pointers.size === 0 && target) {
+        showNote(target);
+        if (!noteButton.hidden) noteButton.click();
+      }
+      gesture = null;
+      schedule();
+      return;
     }
     // The press that placed a note is over: the caret belongs in its editor.
     if (textSession?.awaitingRelease) textEditor.focus();
@@ -1933,6 +1963,8 @@ function buildDrawing(kind, a, b) {
     clampOffset();
     geometry = makeGeometry(width, height);
     if (attachedEditor && !forcedRatio) moveAttachedEditor();
+    if (!forcedRatio && noteTarget && !noteButton.hidden &&
+        !positionNoteButton(drawings.find(item => item.id === noteTarget))) hideNote();
     // The note's editor stays beside its anchor through a zoom or a resize.
     if (textSession && !forcedRatio) {
       const at = textAnchor(textSession.draft);

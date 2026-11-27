@@ -35,6 +35,7 @@ import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.data.indicators.IndicatorSettings
+import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.ChartPaneLayout
 import com.pricealert.dossier.data.local.Candle
@@ -2405,7 +2406,18 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
 
         get("chart") {
             call.require(deps) ?: return@get
-            val snapshot = deps.app.chartFeed.state.value
+            val paneArg = call.query("paneIndex")
+            val paneIndex = if (paneArg == null) 0 else paneArg.toIntOrNull()
+            if (paneIndex == null || paneIndex !in 0..8) {
+                call.fail(HttpStatusCode.BadRequest, "Invalid chart pane")
+                return@get
+            }
+            val feed = deps.app.chartPanes.feed(paneIndex)
+            if (paneIndex >= deps.app.chartPanes.layout.value.count || feed == null) {
+                call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
+                return@get
+            }
+            val snapshot = feed.state.value
             val symbol = call.query("symbol")?.take(Limits.NAME)?.ifBlank { snapshot.symbol } ?: snapshot.symbol
             val interval = call.query("interval")?.take(8)?.ifBlank { snapshot.interval }
                 ?: snapshot.interval.ifBlank { DEFAULT_CHART_INTERVAL }
@@ -2418,9 +2430,9 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             }
             runCatching {
                 deps.app.indicators.seedBuiltIns()
-                deps.app.indicators.prepareScope(symbol, interval)
+                deps.app.indicators.prepareScope(symbol, interval, paneIndex)
             }.onFailure { Log.w(TAG, "indicator defaults for $symbol failed", it) }
-            val items = deps.app.indicators.chartOnce(symbol, interval)
+            val items = deps.app.indicators.chartOnce(symbol, interval, paneIndex)
             // Hiding is a per-chart decision stored in settings, so the dashboard
             // and the phone agree: an overlay switched off on either surface comes
             // back off, even after leaving the tab.
@@ -2429,6 +2441,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             )
             call.json(
                 JSONObject()
+                    .put("paneIndex", paneIndex)
                     .put("symbol", symbol)
                     .put("interval", interval)
                     .put("count", items.size)
@@ -2481,7 +2494,17 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
         post("chart") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
-            val snapshot = deps.app.chartFeed.state.value
+            val paneIndex = if (body.has("paneIndex")) body.optInt("paneIndex", -1) else 0
+            if (paneIndex !in 0..8) {
+                call.fail(HttpStatusCode.BadRequest, "Invalid chart pane")
+                return@post
+            }
+            val feed = deps.app.chartPanes.feed(paneIndex)
+            if (paneIndex >= deps.app.chartPanes.layout.value.count || feed == null) {
+                call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
+                return@post
+            }
+            val snapshot = feed.state.value
             val symbol = body.text("symbol", Limits.NAME).ifBlank { snapshot.symbol }
             val interval = body.text("interval", 8)
                 .ifBlank { snapshot.interval.ifBlank { DEFAULT_CHART_INTERVAL } }
@@ -2497,7 +2520,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                     call.fail(HttpStatusCode.NotFound, "No script with id '$scriptId'")
                     return@post
                 }
-                deps.app.indicators.attach(script, symbol, interval, settings)
+                deps.app.indicators.attach(script, symbol, interval, settings, paneIndex)
             } else {
                 val code = body.rawText("code", Limits.CODE)
                 if (code.isBlank()) {
@@ -2511,9 +2534,10 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                     symbol = symbol,
                     interval = interval,
                     settings = settings,
+                    paneIndex = paneIndex,
                 )
             }
-            broadcastAttachments(deps, symbol, interval)
+            broadcastAttachments(deps, symbol, interval, paneIndex)
             call.json(RemoteJson.attachment(attached).put("attached", true))
         }
 
@@ -2567,7 +2591,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 deps.app.indicators.updateAttachmentCode(current, code)
                 current = current.copy(code = code)
             }
-            broadcastAttachments(deps, current.symbol, current.interval)
+            broadcastAttachments(deps, current.symbol, current.interval, IndicatorStore.paneIndexForScope(current.interval))
             call.json(RemoteJson.attachment(current).put("saved", true))
         }
 
@@ -2580,7 +2604,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 return@delete
             }
             deps.app.indicators.detach(id)
-            broadcastAttachments(deps, item.symbol, item.interval)
+            broadcastAttachments(deps, item.symbol, item.interval, IndicatorStore.paneIndexForScope(item.interval))
             call.ok("'${item.title}' removed from ${item.symbol} · ${item.interval}")
         }
 
@@ -2691,13 +2715,14 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
 }
 
 /** Attachment rows have no observable "all" query, so writers push the change. */
-private suspend fun broadcastAttachments(deps: ServerDeps, symbol: String, interval: String) {
-    val items = runCatching { deps.app.indicators.chartOnce(symbol, interval) }.getOrDefault(emptyList())
+private suspend fun broadcastAttachments(deps: ServerDeps, symbol: String, interval: String, paneIndex: Int = 0) {
+    val items = runCatching { deps.app.indicators.chartOnce(symbol, interval, paneIndex) }.getOrDefault(emptyList())
     deps.sockets.broadcast(
         "indicators.changed",
         JSONObject()
             .put("symbol", symbol)
             .put("interval", interval)
+            .put("paneIndex", paneIndex)
             .put("attached", jsonArray(items) { item -> RemoteJson.attachment(item, false) }),
         topic = "indicators",
     )

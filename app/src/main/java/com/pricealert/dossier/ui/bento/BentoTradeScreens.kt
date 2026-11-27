@@ -189,7 +189,7 @@ fun BentoMarketsScreen(
             viewModel = viewModel,
             modifier = Modifier.fillMaxWidth(),
             onFullscreenChange = { chromeHidden = it },
-            onIndicators = { onNavigate("indicators") },
+            onIndicators = { pane -> onNavigate("indicators/pane/$pane") },
             onOpenChartStyle = { onNavigate("chart-style") },
             initialFullscreen = fullscreen,
         )

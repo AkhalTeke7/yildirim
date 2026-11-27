@@ -20,7 +20,8 @@ export default async function indicatorsView(ctx, container, feature) {
   let library = [];
   let attachments = [];
   let compatibility = { supported: [], notSupported: [], versions: [], engine: '' };
-  let target = { symbol: '', interval: '' };
+  const chartTarget = ctx.chartTarget ? { symbol: ctx.chartTarget.symbol || '', interval: ctx.chartTarget.interval || '', paneIndex: ctx.chartTarget.paneIndex ?? 0 } : null;
+  let target = { symbol: '', interval: '', paneIndex: 0 };
   let lastRun = null;
   let chartRequest = 0;
 
@@ -52,9 +53,9 @@ export default async function indicatorsView(ctx, container, feature) {
     const request = ++chartRequest;
     render(chartRoot, state({ title: 'Loading chart attachments', spin: true }));
     try {
-      const chart = await api.get('/api/markets/chart');
+      const chart = chartTarget || await api.get('/api/markets/chart');
       if (request !== chartRequest) return;
-      target = { symbol: chart.symbol || '', interval: chart.interval || '15' };
+      target = { symbol: chart.symbol || '', interval: chart.interval || '15', paneIndex: chartTarget?.paneIndex ?? 0 };
       const payload = await api.get(`/api/indicators/chart${query(target)}`);
       if (request !== chartRequest) return;
       attachments = payload.attached || [];
@@ -82,7 +83,7 @@ export default async function indicatorsView(ctx, container, feature) {
 
   function renderTarget() {
     render(targetRow,
-      mono(target.symbol ? `${target.symbol} · ${target.interval}` : 'no chart open'),
+      mono(target.symbol ? `${target.symbol} · ${target.interval} · pane ${target.paneIndex + 1}` : 'no chart open'),
       button('Reload', { variant: 'quiet', icon: 'refresh', onClick: loadChart }));
   }
 
@@ -478,7 +479,7 @@ export default async function indicatorsView(ctx, container, feature) {
               // the phone redraws from the same stored settings on its own, but
               // the browser only learns the new numbers from a run payload.
               await api.post('/api/indicators/run', {
-                attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval,
+                attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval, paneIndex: target.paneIndex,
                 settings: draft.settings,
               }).then((result) => { lastRun = result; }).catch(() => {});
               dialog.close();
@@ -496,7 +497,7 @@ export default async function indicatorsView(ctx, container, feature) {
     // Enrich the detail's declarations with a live run if one is available.
     try {
       const probe = await api.post('/api/indicators/run', {
-        attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval,
+        attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval, paneIndex: target.paneIndex,
         settings: draft.settings,
       });
       const combined = [...new Map([...specs, ...(probe.inputs || [])].map((spec) => [spec.id, spec])).values()];
@@ -550,7 +551,7 @@ export default async function indicatorsView(ctx, container, feature) {
       const result = await api.post('/api/indicators/run', {
         attachmentId: item.id,
         symbol: item.symbol || target.symbol,
-        interval: target.interval,
+        interval: target.interval, paneIndex: target.paneIndex,
         settings: item.settings || {},
       });
       lastRun = result;
@@ -682,7 +683,7 @@ export default async function indicatorsView(ctx, container, feature) {
   }));
 
   off.push(ctx.bus.on('chart.update', (data) => {
-    if (!data?.symbol) return;
+    if (chartTarget || !data?.symbol) return;
     if (data.symbol !== target.symbol || data.interval !== target.interval) {
       target = { symbol: data.symbol, interval: data.interval };
       loadChart();

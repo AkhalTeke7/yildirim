@@ -26,14 +26,14 @@ const lists=root.querySelectorAll('.chart-active-indicators');assert.equal(lists
 assert([...lists].every(list=>list.querySelector('.chart-active-indicators__count').textContent==='1'),'every pane counts its active indicators');
 assert([...lists].every(list=>list.querySelector('[aria-label="Expand indicators"]')),'every pane starts collapsed');
 lists[0].querySelector('[aria-label="Expand indicators"]').click();
-assert([...lists].every(list=>list.textContent.includes('Order Block')),'expanding lists every pane\'s active indicators');
+assert(lists[0].textContent.includes('Order Block') && !lists[1].textContent.includes('Order Block'), 'expanding a list affects only its pane');
 const list=lists[0];
 list.querySelector('[aria-label="Collapse indicators"]').click();assert(!list.textContent.includes('Order Block'));
 list.querySelector('[aria-label="Expand indicators"]').click();
 list.querySelector('[aria-label="Show table for Order Block"]').click();await new Promise(r=>setTimeout(r,250));
 assert(calls.some(c=>c.settings['bool:show_order_blocks_table:22_19']==='true'),'expanding requests detailed order block rows');
 assert(text.some(t=>t.s==='Bull A 78'),'order block details are rendered after expansion');
-assert.equal(new Set(text.filter(t=>t.s==='LEGS').map(t=>t.canvas)).size,2,'expanded table appears on both panes');
+assert.equal(new Set(text.filter(t=>t.s==='LEGS').map(t=>t.canvas)).size,1,'expanded table appears only on its pane');
 list.querySelector('[aria-label="Hide Order Block"]').click();assert(list.querySelector('[aria-label="Show Order Block"]'));
 list.querySelector('[aria-label="Show Order Block"]').click();assert(list.querySelector('[aria-label="Hide Order Block"]'));
 assert(list.querySelector('[aria-label="Collapse table for Order Block"]'));

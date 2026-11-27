@@ -1368,29 +1368,24 @@ td.mono-cell {
    in a small split pane still gets a full-size card (see .chart-text-editor). */
 .chart-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); position: relative; }
 .chart-grid > .chart { min-width: 0; }
-.chart-grid[data-layout='split-v'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: clamp(500px, 74vh, 980px); }
-/* Pane rows breathe with the window instead of pinning one pixel count. */
-.chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, clamp(190px, 30vh, 340px)); }
-.chart-grid[data-layout='grid'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, clamp(170px, 26vh, 300px));
-}
-.chart-grid[data-layout='six'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, clamp(150px, 24vh, 280px));
-}
-.chart-grid[data-layout='nine'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, clamp(130px, 18vh, 230px));
-}
-/* On a phone three panes across leaves slivers; fold to two and keep rows real. */
+/* Every normal split occupies at least the same chart workspace as a single
+   chart. A minimum per row lets dense layouts grow and use page scrolling
+   instead of compressing the charts and the drawing rail. */
+.chart-grid[data-layout='split-v'] { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+.chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-grid[data-layout='grid'] { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-grid[data-layout='six'] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-grid[data-layout='nine'] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+.chart-card:not(.chart-card--full) .chart-grid:not([data-layout='single']) { height: clamp(500px, 74vh, 980px); }
+.chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, 74vh, 980px), 586px); }
+/* On phones, three columns are too narrow. Give each extra row a usable height
+   and allow the page to scroll; fullscreen below still fills its available box. */
 @media (max-width: 700px) {
-  .chart-grid[data-layout='six'],
-  .chart-grid[data-layout='nine'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, clamp(150px, 24vh, 280px));
-    grid-auto-rows: clamp(150px, 24vh, 280px);
-  }
+  .chart-grid[data-layout='six'], .chart-grid[data-layout='nine'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-grid[data-layout='six'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  .chart-grid[data-layout='nine'] { grid-template-rows: repeat(5, minmax(0, 1fr)); }
+  .chart-card:not(.chart-card--full) .chart-grid[data-layout='six'] { height: max(clamp(500px, 74vh, 980px), 586px); }
+  .chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, 74vh, 980px), 982px); }
 }
 /* A slim, independently scrollable drawing rail sits beside all chart panes. */
 .chart-body { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: stretch; min-width: 0; min-height: 0; direction: ltr; }
@@ -1406,6 +1401,10 @@ td.mono-cell {
 .chart-card--full .chart-grid[data-layout='six'],
 .chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
 .chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 700px) {
+  .chart-card--full .chart-grid[data-layout='six'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  .chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(5, minmax(0, 1fr)); }
+}
 .chart--pane { position: relative; height: 100%; }
 .chart--pane-focused { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .chart-pane__label {
@@ -3052,7 +3051,8 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 
 /* Drawing rail shares the chart body in normal, split and fullscreen layouts. */
 .chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); box-shadow: var(--toolbar-shadow); }
-.chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; padding: 6px 5px; }
+.chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 6px 5px; }
+.chart-tool-sidebar__scroll::-webkit-scrollbar { display: none; }
 .chart-tool-sidebar .chart-drawing-rail { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .chart-tool-sidebar .chart-drawing-group { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; padding: 4px 0; border: 0; border-radius: 0; background: transparent; }
 .chart-tool-sidebar .chart-drawing-group + .chart-drawing-group { border-top: 1px solid var(--line); }
@@ -3979,11 +3979,14 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .markdown :is(td, th, code) { unicode-bidi: plaintext; }
 
 /* Attached drawing notes: an unobtrusive anchor opens an in-chart editor. */
-.chart-note-add { position: absolute; z-index: 8; transform: translate(-50%, -50%); width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--panel); color: var(--bone); font: 600 19px/1 Inter, sans-serif; cursor: pointer; box-shadow: 0 3px 12px #0005; }
+.chart-note-add { position: absolute; z-index: 8; transform: translate(-50%, -50%); width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--bone); font: 600 17px/1 Inter, sans-serif; cursor: pointer; box-shadow: 0 2px 8px #0003; }
 .chart-note-add[hidden] { display: none; }
 .chart-note-add:hover, .chart-note-add:focus-visible { background: var(--filled); color: var(--on-filled); outline: 2px solid var(--filled); }
-.chart-attached-note { position: absolute; z-index: 9; width: min(220px, calc(100% - 16px)); box-sizing: border-box; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: var(--bone); box-shadow: 0 6px 22px #0008; }
+.chart-attached-note { position: absolute; z-index: 9; width: min(260px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; box-sizing: border-box; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: var(--bone); box-shadow: 0 6px 22px #0008; }
 .chart-attached-note textarea { width: 100%; min-height: 64px; resize: vertical; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); color: var(--bone); font: 14px/1.5 'Vazirmatn', Inter, sans-serif; }
+.chart-attached-note__position { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.chart-attached-note__position label { display: grid; gap: 4px; color: var(--muted); font: 12px/1.3 Inter, sans-serif; }
+.chart-attached-note__position select { min-width: 0; padding: 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel-2); color: var(--bone); font: 13px Inter, sans-serif; }
 .chart-attached-note__actions { display: flex; justify-content: flex-end; gap: 6px; }
 .chart-attached-note__actions button { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; background: var(--panel-2); color: var(--bone); cursor: pointer; }
 .chart-attached-note__actions button[type=submit] { background: var(--filled); color: var(--on-filled); border-color: transparent; }

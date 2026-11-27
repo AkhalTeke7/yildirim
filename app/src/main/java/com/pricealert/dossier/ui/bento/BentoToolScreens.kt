@@ -1860,7 +1860,13 @@ fun BentoIndicatorsScreen(
     route: String,
     onNavigate: (String) -> Unit,
 ) {
-    val chart by marketsViewModel.chartState.collectAsState()
+    val primaryChart by marketsViewModel.chartState.collectAsState()
+    val feeds by marketsViewModel.paneFeeds.collectAsState()
+    val paneIndex = bentoRouteParts(route).let { parts ->
+        val at = parts.indexOf("pane")
+        if (at < 0) 0 else parts.getOrNull(at + 1)?.toIntOrNull()?.takeIf { it in 0..8 } ?: 0
+    }
+    val chart = if (paneIndex == 0) primaryChart else feeds.getOrNull(paneIndex - 1)?.state?.collectAsState()?.value
     val library by viewModel.library.collectAsState()
     val attached by viewModel.attached.collectAsState()
     val runtimes by viewModel.runtimes.collectAsState()
@@ -1876,8 +1882,9 @@ fun BentoIndicatorsScreen(
     var newCode by remember { mutableStateOf("") }
     var workspaceSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(chart.symbol, chart.interval) {
-        viewModel.bindChart(chart.symbol.ifBlank { "OANDA:XAUUSD" }, chart.interval.ifBlank { "2" })
+    LaunchedEffect(chart?.symbol, chart?.interval, chart?.candles, paneIndex) {
+        viewModel.bindChart(chart?.symbol.orEmpty(), chart?.interval.orEmpty(), paneIndex)
+        viewModel.setCandles(chart?.candles.orEmpty())
     }
 
     BentoPage {
@@ -1896,7 +1903,7 @@ fun BentoIndicatorsScreen(
         })
         if (!settingsOpen) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                BentoMono("${chart.symbol.ifBlank { "OANDA:XAUUSD" }} · ${chart.interval.ifBlank { "2" }} · ", color = b.inkDim)
+                BentoMono("${chart?.symbol.orEmpty().ifBlank { "No chart" }} · ${chart?.interval.orEmpty()} · Pane ${paneIndex + 1} · ", color = b.inkDim)
                 BentoMono("${attached.size} on chart", color = b.accent)
             }
         }

@@ -22,6 +22,7 @@ import {
   button, chip, clear, el, field, fmt, classicIcon as icon, icon as themedIcon, iconButton as sharedIconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
+import { createIndicatorListState } from '../indicator-list-state.js';
 import { createColorPicker } from '../color-picker.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
@@ -54,16 +55,15 @@ export default async function marketsView(ctx, container, feature) {
   // phone stores them. One global set made hiding an overlay on EURUSD also hide
   // it on XAUUSD, and switching tabs brought everything back.
   const hiddenByScope = new Map();
-  const scopeKey = (pane) => `${pane?.symbol || ''}|${pane?.interval || ''}`;
-  const hiddenFor = (pane) => hiddenByScope.get(scopeKey(pane)) || new Set();
-  const setHiddenFor = (pane, id, hidden) => {
-    const key = scopeKey(pane);
+  const scopeKey = (pane, index = 0) => `${index}|${pane?.symbol || ''}|${pane?.interval || ''}`;
+  const hiddenFor = (pane, index = 0) => hiddenByScope.get(scopeKey(pane, index)) || new Set();
+  const setHiddenFor = (pane, id, hidden, index = 0) => {
+    const key = scopeKey(pane, index);
     const next = new Set(hiddenByScope.get(key) || []);
     if (hidden) next.add(id); else next.delete(id);
     if (next.size) hiddenByScope.set(key, next); else hiddenByScope.delete(key);
     return next;
   };
-  const expandedDashboards = new Set();
   const dashboardInputs = new Map();
   let activeIndicators = [];
   let primaryIndicatorResults = [];
@@ -71,9 +71,8 @@ export default async function marketsView(ctx, container, feature) {
   // collapsed/expanded, active lists and dashboard expansions must not leak
   // across panes (the bug was one global boolean + one global active list).
   const activeByPane = new Map(); // index -> attached[]
-  const indicatorListOpenByPane = new Map(); // index -> boolean
+  const indicatorListOpenByPane = createIndicatorListState(); // index -> persisted boolean
   const expandedByPane = new Map(); // index -> Set<id>
-  const indicatorListOpen = false;
   // The menu itself comes from the phone (GET /api/markets/panes → layouts); this
   // copy is only the fallback until the first payload lands.
   let paneLayouts = [
@@ -493,13 +492,14 @@ export default async function marketsView(ctx, container, feature) {
   const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
   off.push(() => instrumentControl?.dispose());
   const indicatorButton = iconButton('function', { title: 'Indicators', onClick: async () => {
-    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target: { ...focusedSnapshot(), paneIndex: focusedPane }, onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
+    const target = { ...focusedSnapshot(), paneIndex: focusedPane };
+    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target, onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
     if (indicatorDialog) return;
     let closed = false;
     indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
     try {
       const module = await import('./indicators.js');
-      const dispose = await module.default(ctx, indicatorRoot, ctx.features.find((f) => f.id === 'indicators') || {});
+      const dispose = await module.default({ ...ctx, chartTarget: target }, indicatorRoot, ctx.features.find((f) => f.id === 'indicators') || {});
       if (closed) dispose?.(); else indicatorDispose = dispose;
     } catch (error) { if (!closed) render(indicatorRoot, state({ title: 'Could not load indicators', text: error.message, tone: 'error' })); }
   } });
@@ -2073,8 +2073,8 @@ export default async function marketsView(ctx, container, feature) {
 
   function paintIndicatorResults(target, results, pane = snapshot, paneIndex = 0) {
     const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
-    const hidden = hiddenFor(pane);
-    const expandedSet = expandedByPane.get(paneIndex) ?? expandedDashboards;
+    const hidden = hiddenFor(pane, paneIndex);
+    const expandedSet = expandedByPane.get(paneIndex) ?? new Set();
     for (const { item, result } of results) {
       if (!result || result.overlay === false || hidden.has(item.id)) continue;
       for (const key of Object.keys(merged).filter(key => key !== 'tables')) merged[key].push(...(result[key] || []));
@@ -2109,9 +2109,9 @@ export default async function marketsView(ctx, container, feature) {
     ];
     for (const target of targets) {
       const { index, list, pane, results } = target;
-      const hidden = hiddenFor(pane);
+      const hidden = hiddenFor(pane, index);
       const items = activeByPane.get(index) ?? activeIndicators;
-      const expandedSet = expandedByPane.get(index) ?? expandedDashboards;
+      const expandedSet = expandedByPane.get(index) ?? new Set();
       const isOpen = indicatorListOpenByPane.get(index) ?? false;
       if (!items.length) { render(list); list.hidden = true; continue; }
       list.hidden = false;
@@ -2130,17 +2130,16 @@ export default async function marketsView(ctx, container, feature) {
           el('span', { class: 'chart-active-indicators__name', title: item.title || 'Indicator', text: item.title || 'Indicator' }),
           el('button', { type: 'button', 'aria-label': `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
             class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
-            'aria-pressed': String(visible), onClick: () => toggleIndicator(pane, item, visible) },
+            'aria-pressed': String(visible), onClick: () => toggleIndicator(pane, item, visible, index) },
             icon(visible ? 'eye' : 'eyeOff', 15)),
           el('button', { type: 'button', class: 'chart-active-indicators__action', title: 'Indicator settings', 'aria-label': `Settings for ${item.title || 'indicator'}`, onClick: () => openIndicatorSettings(item, pane, index) }, icon('sliders', 15)),
           hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
             'aria-expanded': String(expandedSet.has(item.id)),
             'aria-label': `${expandedSet.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
             title: `${expandedSet.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
-              const set = expandedByPane.get(index) ?? new Set(expandedDashboards);
+              const set = expandedByPane.get(index) ?? new Set();
               if (set.has(item.id)) set.delete(item.id); else set.add(item.id);
               expandedByPane.set(index, set);
-              if (set.has(item.id)) expandedDashboards.add(item.id); else expandedDashboards.delete(item.id);
               // Expansion must also request the script's detailed rows; merely
               // showing the already-collapsed table leaves the OB section empty.
               insightGeneration += 1;
@@ -2156,8 +2155,8 @@ export default async function marketsView(ctx, container, feature) {
    * straight away so the eye feels immediate; the write is what makes the choice
    * survive leaving the tab, and it is the same store the phone's own list uses.
    */
-  async function toggleIndicator(pane, item, hidden) {
-    setHiddenFor(pane, item.id, hidden);
+  async function toggleIndicator(pane, item, hidden, index) {
+    setHiddenFor(pane, item.id, hidden, index);
     repaintIndicatorResults();
     renderIndicatorList();
     if (!pane?.symbol || !pane?.interval) return;
@@ -2167,7 +2166,7 @@ export default async function marketsView(ctx, container, feature) {
       });
     } catch (error) {
       // Put the eye back: an unsaved hide would silently return on the next load.
-      setHiddenFor(pane, item.id, !hidden);
+      setHiddenFor(pane, item.id, !hidden, index);
       repaintIndicatorResults();
       renderIndicatorList();
       toast(error.message, { tone: 'error', title: 'Indicators' });
@@ -2262,13 +2261,13 @@ export default async function marketsView(ctx, container, feature) {
       for (const paneTarget of allPanes) {
         const { index, snapshot: paneSnap } = paneTarget;
         try {
-          const payload = await api.get(`/api/indicators/chart${query({ symbol: paneSnap.symbol, interval: paneSnap.interval })}`);
+          const payload = await api.get(`/api/indicators/chart${query({ symbol: paneSnap.symbol, interval: paneSnap.interval, paneIndex: index })}`);
           if (disposed || version !== insightGeneration) return;
           const attached = (payload.attached || []).filter(item => item.visible !== false);
           activeByPane.set(index, attached);
           if (index === 0) activeIndicators = attached;
           if (Array.isArray(payload.hidden)) {
-            const key = scopeKey(paneSnap);
+            const key = scopeKey(paneSnap, index);
             if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
             else hiddenByScope.delete(key);
           }
@@ -2280,7 +2279,7 @@ export default async function marketsView(ctx, container, feature) {
         const pane = target.snapshot;
         const items = activeByPane.get(target.index) || [];
         const results = [];
-        const expandedSet = expandedByPane.get(target.index) ?? expandedDashboards;
+        const expandedSet = expandedByPane.get(target.index) ?? new Set();
         for (const item of items) {
           const settings = { ...(item.settings || {}) };
           const dashboardInput = dashboardInputs.get(item.id);
@@ -2414,9 +2413,9 @@ export default async function marketsView(ctx, container, feature) {
    */
   async function hydratePaneHidden(index, pane) {
     if (!pane?.symbol || !pane?.interval) return;
-    const key = scopeKey(pane);
+    const key = scopeKey(pane, index);
     try {
-      const payload = await api.get(`/api/indicators/chart${query({ symbol: pane.symbol, interval: pane.interval })}`);
+      const payload = await api.get(`/api/indicators/chart${query({ symbol: pane.symbol, interval: pane.interval, paneIndex: index })}`);
       if (disposed || !paneCharts.has(index)) return;
       if (!Array.isArray(payload.hidden)) return;
       if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));

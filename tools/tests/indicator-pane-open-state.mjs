@@ -51,7 +51,8 @@ const payload = () => ({
   panes: layout === 'single' ? onePane : fourPanes,
 });
 
-const ctx = { features: [], bus: { on: () => () => {} } };
+const listeners = new Map();
+const ctx = { features: [], bus: { on: (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); } } };
 api.get = async (path) => {
   if (path === '/api/markets/panes') return payload();
   if (path.startsWith('/api/indicators/chart')) return { attached: [{ id: 'ob', title: 'Order Block', visible: true }] };
@@ -117,5 +118,38 @@ for (const list of lists()) {
   assert(list.querySelector('[aria-label="Expand indicators"]'), 'every pane can still be expanded');
 }
 
-dispose();
-console.log('OK — a new pane waits collapsed instead of flashing an open indicators panel');
+// Each pane remembers its own preference, even after the timeframe changes,
+// the layout destroys and recreates a pane, and the view is mounted again.
+lists()[0].querySelector('[aria-label="Expand indicators"]').click();
+lists()[2].querySelector('[aria-label="Expand indicators"]').click();
+assert(lists()[1].classList.contains('is-collapsed'), 'other panes remain independent');
+listeners.get('chart.update')({ interval:'5', candles:bars });
+listeners.get('panes.update')({ index:2, interval:'15', candles:bars });
+await new Promise(resolve => setTimeout(resolve, 700));
+assert(!lists()[0].classList.contains('is-collapsed'), 'primary survives timeframe change');
+assert(!lists()[2].classList.contains('is-collapsed'), 'other pane survives timeframe change');
+async function chooseLayout(label) {
+  layoutButton.click(); await new Promise(resolve => setTimeout(resolve, 40));
+  const option = [...document.querySelectorAll('.chart-layout-item')].find(node => node.textContent.includes(label));
+  assert(option, `layout ${label}`); option.click(); await new Promise(resolve => setTimeout(resolve, 800));
+}
+await chooseLayout('One chart');
+assert(!lists()[0].classList.contains('is-collapsed'), 'primary survives single layout');
+await chooseLayout('Four');
+assert(!lists()[0].classList.contains('is-collapsed'));
+assert(!lists()[2].classList.contains('is-collapsed'), 'removed pane restores its own preference');
+assert(lists()[1].classList.contains('is-collapsed'));
+dispose(); host.replaceChildren();
+const disposeAgain = await markets(ctx, host, {});
+await new Promise(resolve => setTimeout(resolve, 900));
+assert(!lists()[0].classList.contains('is-collapsed'), 'navigation restores primary state');
+assert(!lists()[2].classList.contains('is-collapsed'), 'navigation restores pane state');
+assert(lists()[1].classList.contains('is-collapsed'));
+lists()[0].querySelector('[aria-label="Collapse indicators"]').click();
+disposeAgain(); host.replaceChildren();
+const disposeThird = await markets(ctx, host, {});
+await new Promise(resolve => setTimeout(resolve, 900));
+assert(lists()[0].classList.contains('is-collapsed'), 'closed state is also persisted');
+assert(!lists()[2].classList.contains('is-collapsed'), 'closing primary does not change another pane');
+disposeThird();
+console.log('OK — indicator list state survives timeframe, layout changes and navigation per pane');

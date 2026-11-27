@@ -6,11 +6,17 @@ const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://chart.test'
 for (const key of ['window','document','navigator']) Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 window.requestAnimationFrame = fn => window.setTimeout(fn, 1); window.cancelAnimationFrame = id => window.clearTimeout(id);
-window.HTMLCanvasElement.prototype.getContext = () => new Proxy({ measureText: text => ({width:String(text).length * 6}) }, {get: (target,key) => target[key] || (() => {}), set:(target,key,value) => (target[key]=value,true)});
+let paints = [];
+window.HTMLCanvasElement.prototype.getContext = () => new Proxy({
+  measureText: text => ({width:String(text).length * 6}),
+  strokeRect: (...args) => paints.push(['rect', ...args]),
+  fillText: (...args) => paints.push(['text', ...args]),
+}, {get: (target,key) => target[key] || (() => {}), set:(target,key,value) => (target[key]=value,true)});
 const { createChart } = await import('../../app/src/main/assets/remote/js/chart.js');
 const root = document.createElement('div'); root.className = 'chart';
-Object.defineProperties(root,{clientWidth:{value:800},clientHeight:{value:400}});
-root.getBoundingClientRect = () => ({left:0,top:0,width:800,height:400,right:800,bottom:400});
+let w = 800, h = 400;
+Object.defineProperties(root,{clientWidth:{get:()=>w},clientHeight:{get:()=>h}});
+root.getBoundingClientRect = () => ({left:0,top:0,width:w,height:h,right:w,bottom:h});
 document.body.append(root);
 const bars = Array.from({length:100},(_,i) => ({t:1700000000000+i*60000,o:100,c:100,h:110,l:90,v:0}));
 let changes = [];
@@ -31,11 +37,43 @@ add.click();
 const input = root.querySelector('.chart-attached-note textarea');
 assert(input,'the plus opens an inline editor');
 input.value = 'بررسی روند';
+root.querySelector('[aria-label="Vertical text position"]').value = 'middle';
+root.querySelector('[aria-label="Horizontal text position"]').value = 'center';
 root.querySelector('.chart-attached-note').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
 assert.equal(changes.at(-1)[0].note, 'بررسی روند');
+assert.equal(changes.at(-1)[0].notePosition, 'middle-center');
 assert.equal(root.querySelector('.chart-attached-note'),null);
 chart.undo();
 assert(!changes.at(-1)[0].note,'note edit is undoable');
+// The label stays centered on its rectangle in both orientations; the Persian
+// and English lines use the same drawing-relative anchor instead of viewport pixels.
+const rect = {...line, id:'box', tool:'rect', note:'آزمایش\nTest', notePosition:'middle-center'};
+async function rectangleFrame() {
+  paints = []; window.dispatchEvent(new window.Event('resize'));
+  await new Promise(resolve => setTimeout(resolve,30));
+  const box = paints.filter(p => p[0] === 'rect').at(-1);
+  const text = paints.filter(p => p[0] === 'text' && p[1] === 'آزمایش').at(-1);
+  assert(box && text, 'rectangle and Persian text were painted');
+  const textWidth = 'آزمایش'.length * 6;
+  assert(Math.abs((text[2] + textWidth/2) - (box[1] + box[3]/2)) < 0.01, 'label remains horizontally centered on rectangle');
+  assert(paints.some(p => p[0] === 'text' && p[1] === 'Test'), 'multiline labels are drawn as separate lines');
+}
+chart.setDrawings([rect]); await rectangleFrame();
+w = 400; h = 800; await rectangleFrame();
+w = 800; h = 400; window.dispatchEvent(new window.Event('resize'));
+await new Promise(resolve => setTimeout(resolve,30));
+chart.setDrawings([line]); await new Promise(resolve => setTimeout(resolve,30));
+const touchAt = chart.drawingPoint('line');
+for (const type of ['pointerdown', 'pointerup']) {
+  const event = new window.MouseEvent(type, {clientX:touchAt.x, clientY:touchAt.y, bubbles:true, button:0});
+  Object.defineProperties(event, {pointerType:{value:'touch'}, pointerId:{value:1}});
+  canvas.dispatchEvent(event);
+}
+assert.equal(add.hidden, false, 'a touch tap exposes the note action without hover');
+add.click();
+root.querySelector('.chart-attached-note textarea').value = 'discarded';
+root.querySelector('.chart-attached-note button[type=button]').click();
+assert.equal(chart.getDrawings()[0].note || '', '', 'cancel preserves the original note');
 chart.setDrawings([{...line,id:'brush',tool:'brush',points:[{t:bars[65].t,p:100},{t:bars[85].t,p:104}]}]);
 await new Promise(resolve => setTimeout(resolve,20));
 move(point);

@@ -82,6 +82,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     private var candles: List<Candle> = emptyList()
     private var expandedDashboards: Set<String> = emptySet()
     private val cache = HashMap<String, String>()
+    private var paneIndex: Int = 0
     private var recomputeJob: Job? = null
     private var recomputePending = false
     private var collectJob: Job? = null
@@ -93,12 +94,14 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun bindChart(newSymbol: String, newInterval: String) {
+    fun bindChart(newSymbol: String, newInterval: String, newPaneIndex: Int = 0) {
         if (newSymbol.isBlank() || newInterval.isBlank()) {
             unbind()
             return
         }
-        if (newSymbol == symbol && newInterval == interval) return
+        if (newSymbol == symbol && newInterval == interval && newPaneIndex == paneIndex) return
+        require(newPaneIndex in 0..8)
+        paneIndex = newPaneIndex
         symbol = newSymbol
         interval = newInterval
         collectJob?.cancel()
@@ -113,9 +116,9 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         collectJob = viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 store.seedBuiltIns()
-                store.prepareScope(newSymbol, newInterval)
+                store.prepareScope(newSymbol, newInterval, newPaneIndex)
             }
-            store.observeChart(newSymbol, newInterval).collect { items ->
+            store.observeChart(newSymbol, newInterval, newPaneIndex).collect { items ->
                 _attached.value = items
                 refreshHidden()
                 scheduleRecompute()
@@ -250,7 +253,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun attach(script: IndicatorScriptEntity) = viewModelScope.launch {
         if (symbol.isBlank()) return@launch
-        withContext(Dispatchers.IO) { store.attach(script, symbol, interval) }
+        withContext(Dispatchers.IO) { store.attach(script, symbol, interval, paneIndex = paneIndex) }
         _status.value = "${script.name} added"
     }
 
@@ -266,6 +269,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                 scriptId = script?.id,
                 symbol = symbol,
                 interval = interval,
+                paneIndex = paneIndex,
             )
         }
         _status.value = "Added to chart"

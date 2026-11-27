@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { createIndicatorListState } from '../../app/src/main/assets/remote/js/indicator-list-state.js';
+let data = '{bad json';
+const storage = { getItem: () => data, setItem: (_key, value) => { data = value; } };
+let state = createIndicatorListState(storage);
+assert.equal(state.get(0), false);
+state.set(0, true); state.set(2, true); state.set(0, false);
+state = createIndicatorListState(storage);
+assert.equal(state.get(0), false); assert.equal(state.get(2), true); assert.equal(state.get(1), false);
+state.set(9, true); assert.equal(state.get(9), false);
+data = '{"0":"false","1":true,"99":true,"02":true}';
+state = createIndicatorListState(storage);
+assert.equal(state.get(0), false); assert.equal(state.get(1), true); assert.equal(state.get(2), false);
+const denied = createIndicatorListState({ getItem() { throw Error('denied'); }, setItem() { throw Error('denied'); } });
+denied.set(0, true); assert.equal(denied.get(0), true);
+console.log('OK — indicator list preferences handle corrupt and unavailable storage');

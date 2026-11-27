@@ -43,7 +43,9 @@ export default async function indicatorsView(ctx) {
     const [chartPayload, libraryPayload, compat] = await Promise.all([
       getChart().catch(() => ({})), getLibrary(), getCompatibility(),
     ]);
-    const nextTarget = { symbol: ctx.chartTarget?.symbol || chartPayload.symbol || '', interval: ctx.chartTarget?.interval || chartPayload.interval || '' };
+    const nextTarget = ctx.chartTarget
+      ? { symbol: ctx.chartTarget.symbol || '', interval: ctx.chartTarget.interval || '', paneIndex }
+      : { symbol: chartPayload.symbol || '', interval: chartPayload.interval || '', paneIndex };
     const payload = nextTarget.symbol ? await getAttached(nextTarget) : {};
     if (disposed || ticket !== reloadGeneration) return;
     target = nextTarget;

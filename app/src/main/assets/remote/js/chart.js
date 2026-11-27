@@ -315,7 +315,7 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   noteButton.setAttribute('aria-label', 'Add or edit drawing note');
   noteButton.title = 'Add or edit note'; noteButton.textContent = '+'; noteButton.hidden = true;
   root.append(noteButton);
-  let noteTarget = null, noteTimer = null, attachedEditor = null;
+  let noteTarget = null, noteTimer = null, attachedEditor = null, attachedTarget = null;
   function hideNote() { window.clearTimeout(noteTimer); noteButton.hidden = true; noteTarget = null; }
   function delayHideNote() { window.clearTimeout(noteTimer); noteTimer = window.setTimeout(hideNote, 300); }
   function noteAnchor(d) {
@@ -324,22 +324,23 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     const x1 = xOfTime(d.t1), x2 = xOfTime(d.t2), y1 = yAt(d.p1), y2 = yAt(d.p2);
     if (![x1, x2, y1, y2].every(Number.isFinite)) return null;
     const [vertical = 'top', horizontal = 'left'] = String(d.notePosition || 'top-left').split('-');
-    const left = d.tool === 'h' ? plot.left : Math.min(x1, x2);
-    const right = d.tool === 'h' ? plot.right : Math.max(x1, x2);
-    const top = d.tool === 'v' ? plot.top : Math.min(y1, y2);
-    const bottom = d.tool === 'v' ? plot.bottom : Math.max(y1, y2);
+    const left = d.tool === 'h' ? x1 : Math.min(x1, x2);
+    const right = d.tool === 'h' ? x1 : Math.max(x1, x2);
+    const top = d.tool === 'v' ? y1 : Math.min(y1, y2);
+    const bottom = d.tool === 'v' ? y1 : Math.max(y1, y2);
     let x = horizontal === 'center' ? (left + right) / 2 : horizontal === 'right' ? right : left;
     if (d.tool === 'v') x = x1 + (horizontal === 'left' ? -8 : horizontal === 'right' ? 8 : 0);
     const y = vertical === 'top' ? top - 6 : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4;
-    if (x < plot.left - 20 || x > plot.right + 20 || y < plot.top - 20 || y > plot.bottom + 20) return null;
     return { x: clamp(x, 14, Math.max(14, root.clientWidth - 14)), y: clamp(y, 14, Math.max(14, root.clientHeight - 14)) };
   }
-  function showNote(d) {
+  function showNote(d, point = null) {
     if (!d || !noteTools.has(d.tool) || attachedEditor) { delayHideNote(); return; }
     const anchor = noteAnchor(d);
     if (!anchor) { delayHideNote(); return; }
     window.clearTimeout(noteTimer); noteTarget = d.id;
-    noteButton.style.left = `${anchor.x}px`; noteButton.style.top = `${anchor.y}px`;
+    const at = point || anchor;
+    noteButton.style.left = `${clamp(at.x + 18, 14, Math.max(14, root.clientWidth - 14))}px`;
+    noteButton.style.top = `${clamp(at.y - 18, 14, Math.max(14, root.clientHeight - 14))}px`;
     noteButton.hidden = false;
   }
   noteButton.addEventListener('pointerenter', () => window.clearTimeout(noteTimer));
@@ -352,26 +353,46 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     editor.setAttribute('aria-label', 'Drawing note');
     const input = document.createElement('textarea'); input.maxLength = 160; input.value = target.note || '';
     input.placeholder = 'Add a note…'; input.setAttribute('aria-label', 'Drawing note text'); input.dir = 'auto';
+    const position = document.createElement('div'); position.className = 'chart-attached-note__position';
+    const [currentVertical = 'top', currentHorizontal = 'left'] = String(target.notePosition || 'top-left').split('-');
+    const makeChoice = (name, values, value) => {
+      const label = document.createElement('label'); label.textContent = name;
+      const select = document.createElement('select'); select.setAttribute('aria-label', `${name} text position`);
+      for (const item of values) { const option = document.createElement('option'); option.value = item; option.textContent = item[0].toUpperCase() + item.slice(1); select.append(option); }
+      select.value = value; label.append(select); position.append(label); return select;
+    };
+    const vertical = makeChoice('Vertical', ['top', 'middle', 'bottom'], currentVertical);
+    const horizontal = makeChoice('Horizontal', ['left', 'center', 'right'], currentHorizontal);
     const actions = document.createElement('div'); actions.className = 'chart-attached-note__actions';
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
     const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Save';
-    actions.append(cancel, save); editor.append(input, actions);
-    editor.style.left = `${clamp(parseFloat(noteButton.style.left), 8, Math.max(8, root.clientWidth - 230))}px`;
-    editor.style.top = `${clamp(parseFloat(noteButton.style.top) + 16, 8, Math.max(8, root.clientHeight - 130))}px`;
-    root.append(editor); attachedEditor = editor; noteButton.hidden = true;
-    const close = () => { editor.remove(); attachedEditor = null; hideNote(); canvas.focus({ preventScroll: true }); };
+    actions.append(cancel, save); editor.append(input, position, actions);
+    root.append(editor); attachedEditor = editor; attachedTarget = target.id; noteButton.hidden = true;
+    moveAttachedEditor();
+    const close = () => { editor.remove(); attachedEditor = null; attachedTarget = null; hideNote(); canvas.focus({ preventScroll: true }); };
     editor.addEventListener('pointerdown', (e) => e.stopPropagation());
     editor.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } });
     cancel.addEventListener('click', close);
     editor.addEventListener('submit', (e) => {
       e.preventDefault(); const current = drawings.find(item => item.id === target.id);
       const note = input.value.trim().slice(0, 160);
-      if (current && current.note !== note) { pushHistory(); drawings = drawings.map(item => item.id === target.id ? { ...item, note } : item); notifySelection(); emitDrawings(); }
+      const notePosition = `${vertical.value}-${horizontal.value}`;
+      if (current && (current.note !== note || (current.notePosition || 'top-left') !== notePosition)) { pushHistory(); drawings = drawings.map(item => item.id === target.id ? { ...item, note, notePosition } : item); notifySelection(); emitDrawings(); }
       close();
     });
     input.focus();
   });
-  root.addEventListener('pointerleave', delayHideNote);
+  function moveAttachedEditor() {
+    if (!attachedEditor) return;
+    const target = drawings.find(item => item.id === attachedTarget);
+    const anchor = target && noteAnchor(target);
+    if (!anchor) return;
+    const width = attachedEditor.offsetWidth || Math.min(260, root.clientWidth - 16);
+    const height = attachedEditor.offsetHeight || 200;
+    attachedEditor.style.left = `${clamp(anchor.x + 12, 8, Math.max(8, root.clientWidth - width - 8))}px`;
+    attachedEditor.style.top = `${clamp(anchor.y + 12, 8, Math.max(8, root.clientHeight - height - 8))}px`;
+  }
+  root.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') delayHideNote(); });
   let selectedIds = new Set();
   let multiSelectMode = false;
   let editDraft = null;
@@ -1327,7 +1348,7 @@ function buildDrawing(kind, a, b) {
     }
     if (!geometry) { schedule(); return; }
     if (!gesture) {
-      if (tool === 'none' && event.pointerType !== 'touch') showNote(hitTest(p.x, p.y));
+      if (tool === 'none' && event.pointerType !== 'touch') showNote(hitTest(p.x, p.y), p);
       else hideNote();
       if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
         const anchor = pointOf(p.x, p.y);
@@ -1403,6 +1424,13 @@ function buildDrawing(kind, a, b) {
     if (event.button !== undefined && event.button !== 0) return;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
+    // Touch has no hover. A tap on a supported drawing exposes the same note
+    // action; a drag or pinch must never open it.
+    if (event.pointerType === 'touch' && !gesture?.moved && !pinch && (gesture?.mode === 'edit' || gesture?.mode === 'pick')) {
+      const id = gesture.pressed || gesture.originals?.[0]?.id;
+      const target = drawings.find(item => item.id === id);
+      if (target) showNote(target, localPoint(event));
+    }
     // The press that placed a note is over: the caret belongs in its editor.
     if (textSession?.awaitingRelease) textEditor.focus();
     if (gesture?.mode === 'edit' && editDraft) {
@@ -1904,6 +1932,7 @@ function buildDrawing(kind, a, b) {
     }
     clampOffset();
     geometry = makeGeometry(width, height);
+    if (attachedEditor && !forcedRatio) moveAttachedEditor();
     // The note's editor stays beside its anchor through a zoom or a resize.
     if (textSession && !forcedRatio) {
       const at = textAnchor(textSession.draft);
@@ -2434,19 +2463,36 @@ function buildDrawing(kind, a, b) {
       ctx.stroke();
       ctx.setLineDash([]);
       if (d.note && noteTools.has(d.tool)) {
-        ctx.font = '12px "JetBrains Mono", monospace';
+        ctx.save();
+        ctx.font = '13px "Vazirmatn", "Inter", sans-serif';
+        ctx.fillStyle = d.color || style.axisText;
+        ctx.globalAlpha = 1;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
         const [vertical = 'top', horizontal = 'left'] = String(d.notePosition || 'top-left').split('-');
-        const left = d.tool === 'h' ? plot.left : Math.min(x1, x2);
-        const right = d.tool === 'h' ? plot.right : Math.max(x1, x2);
-        const top = d.tool === 'v' ? plot.top : Math.min(y1, y2);
-        const bottom = d.tool === 'v' ? plot.bottom : Math.max(y1, y2);
-        const width = ctx.measureText(d.note).width;
+        // Infinite lines use their own time/price anchor, not the viewport edge.
+        // Resizing or rotating the screen must not move a label relative to its drawing.
+        const left = d.tool === 'h' ? x1 : Math.min(x1, x2);
+        const right = d.tool === 'h' ? x1 : Math.max(x1, x2);
+        const top = d.tool === 'v' ? y1 : Math.min(y1, y2);
+        const bottom = d.tool === 'v' ? y1 : Math.max(y1, y2);
+        const lines = String(d.note).split(/\r?\n/);
+        const lineHeight = 17, height = lines.length * lineHeight;
+        const width = Math.max(...lines.map(line => ctx.measureText(line).width));
+        const box = d.tool === 'rect' || d.tool === 'ellipse';
         let noteX = horizontal === 'center' ? (left + right - width) / 2
           : horizontal === 'right' ? right - width - 4 : left + 4;
-        if (d.tool === 'v') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
-        const noteY = vertical === 'top' ? top - 6
-          : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4;
-        ctx.fillText(d.note, noteX, noteY);
+        if (d.tool === 'v' || d.tool === 'h') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
+        const noteY = box
+          ? (vertical === 'top' ? top + 15 : vertical === 'bottom' ? bottom - height + 12 : (top + bottom - height) / 2 + 12)
+          : (vertical === 'top' ? top - 6 - (height - lineHeight) : vertical === 'bottom' ? bottom + 14 : (top + bottom - height) / 2 + 12);
+        for (let i = 0; i < lines.length; i++) {
+          // Canvas direction shapes Persian text while x remains a physical left edge.
+          ctx.direction = /[\u0590-\u08ff]/.test(lines[i]) ? 'rtl' : 'ltr';
+          const lineX = horizontal === 'center' ? noteX + (width - ctx.measureText(lines[i]).width) / 2
+            : horizontal === 'right' ? noteX + width - ctx.measureText(lines[i]).width : noteX;
+          ctx.fillText(lines[i], lineX, noteY + i * lineHeight);
+        }
+        ctx.restore();
       }
     });
     const chosen = all.filter(d => selectedIds.has(d.id));

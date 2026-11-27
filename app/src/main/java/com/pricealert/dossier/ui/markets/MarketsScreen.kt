@@ -587,7 +587,7 @@ fun BentoChartWorkspace(
     viewModel: MarketsViewModel,
     modifier: Modifier = Modifier,
     onFullscreenChange: (Boolean) -> Unit = {},
-    onIndicators: () -> Unit = {},
+    onIndicators: (Int) -> Unit = {},
     onOpenChartStyle: () -> Unit = {},
     initialFullscreen: Boolean = false,
 ) {
@@ -644,7 +644,7 @@ fun BentoChartWorkspace(
                         viewModel.selectPane(focusedPane, selectedMarket.symbol, chosen)
                     }
                 },
-                onIndicators = onIndicators,
+                onIndicators = { onIndicators(focusedPane) },
                 onOpenChartStyle = onOpenChartStyle,
                 onFullscreenChange = onFullscreenChange,
                 actions = viewModel.chartActions,
@@ -771,13 +771,18 @@ private fun rememberPaneIndicators(index: Int, snapshot: ChartSnapshot): PaneInd
     val attached by vm.attached.collectAsStateCompat()
     val runtimes by vm.runtimes.collectAsStateCompat()
     val hidden by vm.hidden.collectAsStateCompat()
-    var listExpanded by remember(index) { mutableStateOf(false) }
+    // A pane's display preference is independent of symbol/timeframe and must
+    // survive navigation, rotation and removal/recreation by a smaller layout.
+    val context = LocalContext.current.applicationContext
+    val listPreferences = remember(context) { context.getSharedPreferences("chart_indicator_list", Context.MODE_PRIVATE) }
+    val listKey = "pane_$index"
+    var listExpanded by remember(listPreferences, index) { mutableStateOf(listPreferences.getBoolean(listKey, false)) }
     var expandedTables by remember(index) { mutableStateOf<Set<String>>(emptySet()) }
     val symbol = snapshot.symbol
     val interval = snapshot.interval
     LaunchedEffect(vm, symbol, interval, snapshot.candles) {
         if (symbol.isNotBlank() && interval.isNotBlank()) {
-            vm.bindChart(symbol, interval)
+            vm.bindChart(symbol, interval, index)
             vm.setCandles(snapshot.candles)
         }
     }
@@ -805,7 +810,10 @@ private fun rememberPaneIndicators(index: Int, snapshot: ChartSnapshot): PaneInd
         tableIds = tableIds,
         expandedTables = expandedTables,
         listExpanded = listExpanded,
-        onListExpanded = { listExpanded = it },
+        onListExpanded = { expanded ->
+            listExpanded = expanded
+            listPreferences.edit().putBoolean(listKey, expanded).apply()
+        },
         onVisibility = { id -> vm.setHidden(id, id !in hidden) },
         onTable = { id ->
             val expand = id !in expandedTables

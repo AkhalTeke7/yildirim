@@ -31,13 +31,13 @@ class IndicatorStore(
 
     fun observeLibrary(): Flow<List<IndicatorScriptEntity>> = scriptDao.observeAll().map(OrderBlockCompatibility::library)
 
-    fun observeChart(symbol: String, interval: String): Flow<List<ChartIndicatorEntity>> =
-        attachDao.observeFor(symbol, SHARED_INTERVAL).map(::presentChart)
+    fun observeChart(symbol: String, interval: String, paneIndex: Int = 0): Flow<List<ChartIndicatorEntity>> =
+        attachDao.observeFor(symbol, paneScope(paneIndex)).map(::presentChart)
 
     suspend fun libraryOnce(): List<IndicatorScriptEntity> = OrderBlockCompatibility.library(scriptDao.allOnce())
 
-    suspend fun chartOnce(symbol: String, interval: String): List<ChartIndicatorEntity> =
-        prepareScope(symbol, interval).let { presentChart(attachDao.listFor(symbol, SHARED_INTERVAL)) }
+    suspend fun chartOnce(symbol: String, interval: String, paneIndex: Int = 0): List<ChartIndicatorEntity> =
+        prepareScope(symbol, interval, paneIndex).let { presentChart(attachDao.listFor(symbol, paneScope(paneIndex))) }
 
     /** Original snapshots stay intact; known original v5 executes the repaired v5 copy. */
     private val repairedOrderBlock: String by lazy {
@@ -132,22 +132,38 @@ class IndicatorStore(
      * retained as a backup. The migration is idempotent even if interrupted before
      * the preference is committed, and keeps distinct code/settings snapshots.
      */
-    suspend fun prepareScope(symbol: String, interval: String) {
+    suspend fun prepareScope(symbol: String, interval: String, paneIndex: Int = 0) {
         if (symbol.isBlank()) return
+        val scope = paneScope(paneIndex)
         scopeMutex.withLock {
             val prefs = context.getSharedPreferences("indicator_scopes", Context.MODE_PRIVATE)
-            if (prefs.getBoolean(symbol, false)) return@withLock
-            val all = attachDao.allOnce().filter { it.symbol == symbol }
-            val copies = scopeCopiesNeeded(
-                all.filter { it.interval != SHARED_INTERVAL },
-                all.filter { it.interval == SHARED_INTERVAL },
-                interval,
-            )
-            var order = (all.filter { it.interval == SHARED_INTERVAL }.maxOfOrNull { it.sortOrder } ?: 0)
-            copies.forEach { item ->
-                attachDao.upsert(item.copy(id = UUID.randomUUID().toString(), interval = SHARED_INTERVAL, sortOrder = ++order))
+            if (!prefs.getBoolean(symbol, false)) {
+                val all = attachDao.allOnce().filter { it.symbol == symbol }
+                val shared = all.filter { it.interval == SHARED_INTERVAL }
+                // Pane scopes are not old timeframe snapshots and must never be
+                // merged back into the original shared list on a later migration.
+                val legacy = all.filter { it.interval != SHARED_INTERVAL && !it.interval.startsWith(PANE_PREFIX) }
+                val copies = scopeCopiesNeeded(legacy, shared, interval)
+                var order = shared.maxOfOrNull { it.sortOrder } ?: 0
+                copies.forEach { item ->
+                    attachDao.upsert(item.copy(id = UUID.randomUUID().toString(), interval = SHARED_INTERVAL, sortOrder = ++order))
+                }
+                check(prefs.edit().putBoolean(symbol, true).commit()) { "Could not save indicator scope" }
             }
-            check(prefs.edit().putBoolean(symbol, true).commit()) { "Could not save indicator scope" }
+            if (paneIndex == 0) return@withLock
+            val paneKey = "pane:$paneIndex:$symbol"
+            if (prefs.getBoolean(paneKey, false)) return@withLock
+            // Initialise a pane once from the existing primary chart, preserving
+            // old setups. New attachment IDs make later edits/removals independent.
+            // Match before copying so a crash before the flag cannot duplicate rows.
+            val source = presentChart(attachDao.listFor(symbol, SHARED_INTERVAL))
+            val existing = attachDao.listFor(symbol, scope)
+            val copies = scopeCopiesNeeded(source, existing, SHARED_INTERVAL)
+            var order = existing.maxOfOrNull { it.sortOrder } ?: 0
+            copies.forEach { item ->
+                attachDao.upsert(item.copy(id = UUID.randomUUID().toString(), interval = scope, sortOrder = ++order))
+            }
+            check(prefs.edit().putBoolean(paneKey, true).commit()) { "Could not save indicator pane scope" }
         }
     }
 
@@ -184,6 +200,7 @@ class IndicatorStore(
         symbol: String,
         interval: String,
         settings: Map<String, String> = emptyMap(),
+        paneIndex: Int = 0,
     ): ChartIndicatorEntity = attachCode(
         code = script.code,
         title = script.name,
@@ -191,6 +208,7 @@ class IndicatorStore(
         symbol = symbol,
         interval = interval,
         settings = settings,
+        paneIndex = paneIndex,
     )
 
     suspend fun attachCode(
@@ -200,9 +218,11 @@ class IndicatorStore(
         symbol: String,
         interval: String,
         settings: Map<String, String> = emptyMap(),
+        paneIndex: Int = 0,
     ): ChartIndicatorEntity {
-        prepareScope(symbol, interval)
-        val existing = attachDao.listFor(symbol, SHARED_INTERVAL)
+        val scope = paneScope(paneIndex)
+        prepareScope(symbol, interval, paneIndex)
+        val existing = attachDao.listFor(symbol, scope)
         if (isManagedOrderBlock(code)) {
             presentChart(existing).firstOrNull { isManagedOrderBlock(it.code) }?.let { return it }
         }
@@ -210,7 +230,7 @@ class IndicatorStore(
             id = UUID.randomUUID().toString(),
             scriptId = scriptId,
             symbol = symbol,
-            interval = SHARED_INTERVAL,
+            interval = scope,
             title = title,
             code = code,
             settingsJson = IndicatorSettings.encode(settings),
@@ -225,10 +245,10 @@ class IndicatorStore(
 
     suspend fun detach(id: String) {
         val selected = attachDao.byId(id)
-        if (selected != null && selected.interval == SHARED_INTERVAL && isManagedOrderBlock(selected.code)) {
+        if (selected != null && (selected.interval == SHARED_INTERVAL || selected.interval.startsWith(PANE_PREFIX)) && isManagedOrderBlock(selected.code)) {
             // When the user removes the single presented indicator, prevent its
             // hidden duplicates reappearing. Keep those snapshots as backups.
-            val others = attachDao.listFor(selected.symbol, SHARED_INTERVAL).filter { it.id != id && isManagedOrderBlock(it.code) }
+            val others = attachDao.listFor(selected.symbol, selected.interval).filter { it.id != id && isManagedOrderBlock(it.code) }
             if (others.isNotEmpty()) {
                 val prefs = context.getSharedPreferences("indicator_order_block_display", Context.MODE_PRIVATE)
                 val edit = prefs.edit()
@@ -256,6 +276,13 @@ class IndicatorStore(
 
     companion object {
         private const val SHARED_INTERVAL = "*"
+        private const val PANE_PREFIX = "*pane:"
+        fun paneScope(paneIndex: Int): String {
+            require(paneIndex in 0..8) { "Invalid chart pane" }
+            return if (paneIndex == 0) SHARED_INTERVAL else "$PANE_PREFIX$paneIndex"
+        }
+        fun paneIndexForScope(scope: String): Int =
+            scope.removePrefix(PANE_PREFIX).toIntOrNull()?.takeIf { scope.startsWith(PANE_PREFIX) && it in 1..8 } ?: 0
         private const val RETIRED_OB_ID = "builtin-ict_order_block"
     }
 

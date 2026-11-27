@@ -3364,7 +3364,7 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 /* API paths are case-sensitive; do not inherit the decorative uppercase mono style. */
 .b-capability__path { text-transform: none; letter-spacing: .02em; overflow-wrap: anywhere; }
 
-/* Close: crisp pink rounded-square button nestled concentrically inside a true
+/* Close: theme-matched rounded-square button nestled concentrically inside a true
    transparent concave top-right cutout on every floating sheet, drawer, picker,
    and text-editor card. Every arc meets straight edges tangentially
    (B - r_btn >= ear) with 1px solid-side overlaps so zoom stays seam-free. */
@@ -3608,6 +3608,15 @@ html[data-bento-ui='bento'] .chart-text-editor {
   overscroll-behavior: contain;
   padding: 0 20px 20px;
 }
+/* Resolve close-button palette tokens at :root so every Bento theme (Night,
+   Day, Dawn, Navy, Custom) tints the corner close automatically and keeps it
+   insulated from the shared Classic chart's local --accent override. */
+:root {
+  --b-close-bg: var(--accent);
+  --b-close-ink: var(--on-accent);
+  --b-close-bg-hover: color-mix(in srgb, var(--accent) 88%, var(--on-accent));
+  --b-close-bg-active: color-mix(in srgb, var(--accent) 78%, var(--on-accent));
+}
 .color-picker-layer--bento .color-picker-close {
   position: absolute;
   top: 0;
@@ -3619,14 +3628,15 @@ html[data-bento-ui='bento'] .chart-text-editor {
   padding: 0;
   border: 0;
   border-radius: var(--cutout-btn-r);
-  background: #ff9db8;
-  color: #111216;
+  background: var(--b-close-bg);
+  color: var(--b-close-ink);
   cursor: pointer;
   transition: background .16s ease;
 }
 .color-picker-layer--bento .color-picker-close > svg { width: 56%; height: 56%; display: block; }
-.color-picker-layer--bento .color-picker-close:hover { background: #ff8aad; }
-.color-picker-layer--bento .color-picker-close:active { background: #f57aa0; }
+.color-picker-layer--bento .color-picker-close:hover { background: var(--b-close-bg-hover); }
+.color-picker-layer--bento .color-picker-close:active { background: var(--b-close-bg-active); }
+.color-picker-layer--bento .color-picker-close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (max-width: 430px) {
   .color-picker-layer--bento .color-picker-dialog { padding: 0; }
   .color-picker-layer--bento .color-picker-head { padding: 16px calc(var(--cutout-n) + var(--cutout-ear) + 6px) 12px 16px; }
@@ -3644,15 +3654,15 @@ html[data-bento-ui='bento'] .chart-text-editor {
   padding: 0;
   border: 0;
   border-radius: var(--cutout-btn-r, 15px);
-  background: #ff9db8;
-  color: #111216;
+  background: var(--b-close-bg);
+  color: var(--b-close-ink);
   transition: background .16s ease;
   transform: none;
 }
 .b-circle.b-corner-close > svg { width: 56%; height: 56%; display: block; transform: none; }
-.b-circle.b-corner-close:hover { background: #ff8aad; transform: none; }
-.b-circle.b-corner-close:active { background: #f57aa0; }
-.b-circle.b-corner-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.b-circle.b-corner-close:hover { background: var(--b-close-bg-hover); transform: none; }
+.b-circle.b-corner-close:active { background: var(--b-close-bg-active); }
+.b-circle.b-corner-close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .b-sheet__head > .b-corner-close { position: absolute; top: 0; right: 0; }
 .b-dossier-top > .b-corner-close { align-self: start; }
 @media (prefers-reduced-motion: reduce) {
@@ -3661,11 +3671,11 @@ html[data-bento-ui='bento'] .chart-text-editor {
   html[data-bento-ui='bento'] .chart-text-editor__close { transition: none; }
 }
 
-.b-share-sheet .b-sheet__head .b-corner-close { background: #ff9db8; border: 0; color: #111216; }
-.b-share-sheet .b-sheet__head .b-corner-close:hover { background: #ff8aad; }
+.b-share-sheet .b-sheet__head .b-corner-close { background: var(--b-close-bg); border: 0; color: var(--b-close-ink); }
+.b-share-sheet .b-sheet__head .b-corner-close:hover { background: var(--b-close-bg-hover); }
 
 /* The chart's in-place text editor is shared with Classic; style only its Bento
-   concavely notched corner and pink close control here without affecting Classic. */
+   concavely notched corner and theme-matched close control without affecting Classic. */
 html[data-bento-ui='bento'] .chart-text-editor {
   --cutout-bg: var(--toolbar-bg);
   --cutout-btn: 36px;
@@ -3692,13 +3702,14 @@ html[data-bento-ui='bento'] .chart-text-editor__close {
   padding: 0;
   border: 0;
   border-radius: var(--cutout-btn-r);
-  background: #ff9db8;
-  color: #111216;
+  background: var(--b-close-bg);
+  color: var(--b-close-ink);
   transition: background .16s ease;
 }
 html[data-bento-ui='bento'] .chart-text-editor__close > svg { width: 56%; height: 56%; display: block; transform: none; }
-html[data-bento-ui='bento'] .chart-text-editor__close:hover { background: #ff8aad; color: #111216; }
-html[data-bento-ui='bento'] .chart-text-editor__close:active { background: #f57aa0; color: #111216; }
+html[data-bento-ui='bento'] .chart-text-editor__close:hover { background: var(--b-close-bg-hover); color: var(--b-close-ink); }
+html[data-bento-ui='bento'] .chart-text-editor__close:active { background: var(--b-close-bg-active); color: var(--b-close-ink); }
+html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* A session can be identified from either its ring, card or time strip. */
 .b-clock__center { pointer-events: none; }
 .b-session-arc { cursor: pointer; pointer-events: visibleStroke; transition: filter .22s ease, stroke-width .22s ease, opacity .22s ease; }

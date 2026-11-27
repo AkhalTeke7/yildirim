@@ -1047,7 +1047,7 @@ class BentoCornerCutoutShape(
     }
 }
 
-/** Close affordance: crisp pink rounded-square button with a pure stroke X. */
+/** Close affordance: theme-matched rounded-square button with a pure stroke X. */
 @Composable
 fun BentoCornerClose(
     onClick: () -> Unit,
@@ -1056,11 +1056,12 @@ fun BentoCornerClose(
     size: Dp = 46.dp,
     cornerRadius: Dp = 15.dp,
 ) {
+    val b = Dossier.bento
     Box(
         modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(0xFFFF9DB8))
+            .background(b.accent)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -1068,7 +1069,7 @@ fun BentoCornerClose(
         BentoGlyph(
             "close",
             size = size * 0.56f,
-            tint = Color(0xFF111216),
+            tint = b.onAccent,
             decorated = false,
             plain = true,
         )

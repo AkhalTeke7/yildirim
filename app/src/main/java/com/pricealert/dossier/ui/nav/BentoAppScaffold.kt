@@ -128,6 +128,14 @@ fun BentoAppScaffold(
                     composable("chart-style/candles") { BentoRouteBody("chart-style/candles", settings, appViewModel, viewModels, nav) }
                     composable("indicators") { BentoRouteBody("indicators", settings, appViewModel, viewModels, nav) }
                     composable("indicators/settings") { BentoRouteBody("indicators/settings", settings, appViewModel, viewModels, nav) }
+                    composable("indicators/pane/{pane}") { entry ->
+                        val pane = entry.arguments?.getString("pane")?.toIntOrNull()?.coerceIn(0, 8) ?: 0
+                        BentoRouteBody("indicators/pane/$pane", settings, appViewModel, viewModels, nav)
+                    }
+                    composable("indicators/pane/{pane}/settings") { entry ->
+                        val pane = entry.arguments?.getString("pane")?.toIntOrNull()?.coerceIn(0, 8) ?: 0
+                        BentoRouteBody("indicators/pane/$pane/settings", settings, appViewModel, viewModels, nav)
+                    }
                     composable("checklist") { BentoRouteBody("checklist", settings, appViewModel, viewModels, nav) }
                     composable("sessions") { BentoRouteBody("sessions", settings, appViewModel, viewModels, nav) }
                     composable("news") { BentoRouteBody("news", settings, appViewModel, viewModels, nav) }

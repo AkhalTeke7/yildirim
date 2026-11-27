@@ -32,11 +32,15 @@ search = bar().querySelector('input'); search.value = ''; search.dispatchEvent(n
 let select = bar().querySelector('[aria-label="Outcome"]'); select.value = 'LOSS'; select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 assert.equal(journalView.node.querySelectorAll('.b-journal-card').length, 1);
 assert(journalView.node.querySelector('.b-journal-card').textContent.includes('Silver'));
-assert(journalView.node.querySelector('[aria-label="Direction"]') && journalView.node.querySelector('[aria-label="Sort"]'), 'existing controls remain');
+assert.deepEqual([...journalView.node.querySelectorAll('.b-journal-filter-area__extra select')].map(el => el.getAttribute('aria-label')), ['Direction', 'Sort']);
+select = journalView.node.querySelector('[aria-label="Direction"]'); select.value = 'Short'; select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+assert.equal(journalView.node.querySelectorAll('.b-journal-card').length, 1);
+assert.equal(journalView.node.querySelector('[aria-label="Direction"]').value, 'Short');
 journalView.dispose(); journalView.node.remove();
 const { default: analysis } = await import('../../app/src/main/assets/remote/js/bento/views/analysis.js');
 const av = await analysis(ctx); document.body.append(av.node);
 assert.equal(av.node.querySelectorAll('.b-filter-bar select').length, 3);
+assert(!av.node.querySelector('[aria-label="Back"]'), 'analysis has no back button');
 assert.equal(av.node.querySelector('[role="tab"][aria-selected="true"]').textContent, 'Overview');
 av.node.querySelector('[data-focus-key="tab-calendar"]').click();
 assert.equal(av.node.querySelector('[role="tab"][aria-selected="true"]').textContent, 'Calendar');

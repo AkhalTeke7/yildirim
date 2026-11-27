@@ -50,14 +50,17 @@ export function createEquityChart(model, onOpen) {
   const heading = el('div', { class: 'b-equity__heading' }, el('span', { text: 'Cumulative realised P&L' }), el('span', { text: 'Select a point for trade details' }));
   const plot = el('div', { class: 'b-equity__plot' });
   const chart = svgEl('svg', { class: 'b-equity__svg', role: 'group', 'aria-label': 'Cumulative realised P and L by trade' });
-  const tip = el('div', { class: 'b-equity__tooltip', hidden: true });
+  const tip = el('div', { class: 'b-equity__tooltip', 'aria-hidden': 'true' });
+  tip.inert = true;
   plot.append(chart, tip);
   const axis = el('div', { class: 'b-equity__dates', 'aria-hidden': 'true' });
   const root = el('div', { class: 'b-equity' }, heading, plot, axis);
-  let active = -1, coords = [], markers = [], guide = null, observer = null, disposed = false;
+  let active = -1, coords = [], markers = [], guide = null, observer = null, disposed = false, hideTimer = null;
   const grouped = date => days.get(date) || [];
   const activate = (index) => {
     if (index < 0 || index >= points.length) return;
+    clearTimeout(hideTimer);
+    if (active === index && tip.classList.contains('is-visible')) return;
     active = index;
     markers.forEach((m, i) => {
       m.classList.toggle('is-active', i === index);
@@ -78,7 +81,9 @@ export function createEquityChart(model, onOpen) {
         el('strong', { text: p.value === null ? '—' : formatRealisedPnl(p.trade) }))),
       ...(daily.length > shown.length ? [el('div', { class: 'b-equity__more', text: `+${daily.length - shown.length} more` })] : []),
       el('div', { class: 'b-equity__tooltip-foot' }, el('span', { text: `DAY ${pct(dailyTotal)}` }), el('span', { text: `TOTAL ${pct(last.cumulative)}` })));
-    tip.hidden = false;
+    tip.inert = false;
+    tip.setAttribute('aria-hidden', 'false');
+    tip.classList.add('is-visible');
     // Place horizontally if possible, otherwise above/below the point with a
     // scrollable constrained panel; it never covers the selected marker.
     const width = plot.clientWidth || 600, height = plot.clientHeight || 270;
@@ -102,6 +107,23 @@ export function createEquityChart(model, onOpen) {
     }
   };
   const open = index => { if (points[index]) onOpen(points[index].trade, points[index].rank); };
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (plot.contains(document.activeElement) || tip.matches(':hover')) return;
+      tip.classList.remove('is-visible');
+      tip.setAttribute('aria-hidden', 'true');
+      tip.inert = true;
+      guide?.setAttribute('visibility', 'hidden');
+      markers.forEach((m, i) => {
+        m.classList.remove('is-active');
+        const mark = m.lastElementChild;
+        if (mark.tagName.toLowerCase() === 'circle') mark.setAttribute('r', '5');
+        else { mark.setAttribute('x', coords[i].x-4); mark.setAttribute('y', coords[i].y-4); mark.setAttribute('width', '8'); mark.setAttribute('height', '8'); }
+      });
+      active = -1;
+    }, 180);
+  }
   function draw(width, height) {
     if (disposed || !width || !height) return;
     const focusedIndex = markers.indexOf(document.activeElement);
@@ -121,6 +143,8 @@ export function createEquityChart(model, onOpen) {
       const mark = kind === 'loss' ? svgEl('rect', { x: px-4, y: py-4, width: 8, height: 8, rx: 1 }) : svgEl('circle', { cx: px, cy: py, r: 5 });
       const group = svgEl('g', { class: `b-equity__point is-${kind}`, tabindex: '0', role: 'button', 'aria-label': `${p.date || 'Date unavailable'}, ${p.trade.pair || 'trade'}, ${p.outcome}, ${p.value === null ? 'no result' : formatRealisedPnl(p.trade)}. Open trade.` },
         svgEl('circle', { cx:px, cy:py, r:14, class:'b-equity__hit' }), mark);
+      group.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') activate(i); });
+      group.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleHide(); });
       group.addEventListener('focus', () => activate(i));
       group.addEventListener('click', event => { event.stopPropagation(); activate(i); open(i); });
       group.addEventListener('keydown', event => {
@@ -136,26 +160,22 @@ export function createEquityChart(model, onOpen) {
     const indices = [...new Set([0, Math.round((points.length-1)/3), Math.round((points.length-1)*2/3), points.length-1])];
     axis.replaceChildren(...indices.map(i => el('span', { text: points[i].date ? points[i].date.slice(5) : '—' })));
     if (focusedIndex >= 0) markers[focusedIndex]?.focus();
-    else if (active >= 0) activate(active);
+    else if (active >= 0) { const previous = active; active = -1; activate(previous); }
   }
   if (!points.length) {
     plot.append(el('p', { class:'b-equity__empty', text:'No trades match these filters yet.' }));
     chart.hidden = true;
   } else {
     draw(600, 270);
-    const nearest = event => {
-      const rect = chart.getBoundingClientRect();
-      if (!rect.width || !coords.length) return -1;
-      const x = (event.clientX - rect.left) * (plot.clientWidth || rect.width) / rect.width;
-      let best = 0;
-      for (let i = 1; i < coords.length; i++) if (Math.abs(coords[i].x - x) < Math.abs(coords[best].x - x)) best = i;
-      return best;
-    };
-    chart.addEventListener('pointermove', event => { if (event.pointerType !== 'touch') activate(nearest(event)); });
-    chart.addEventListener('click', event => { activate(nearest(event)); });
-    plot.addEventListener('pointerleave', () => { if (!plot.contains(document.activeElement)) { tip.hidden = true; guide?.setAttribute('visibility','hidden'); markers.forEach((m, i) => { m.classList.remove('is-active'); const mark = m.lastElementChild; if (mark.tagName.toLowerCase() === 'circle') mark.setAttribute('r', '5'); else { mark.setAttribute('x', coords[i].x-4); mark.setAttribute('y', coords[i].y-4); mark.setAttribute('width', '8'); mark.setAttribute('height', '8'); } }); active = -1; } });
+    // The hit circles around markers are the only hover targets; blank plot
+    // space must not select the nearest point. A brief grace period lets the
+    // pointer cross the gap to the interactive trade panel.
+    tip.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+    tip.addEventListener('pointerleave', scheduleHide);
+    plot.addEventListener('pointerleave', scheduleHide);
+    plot.addEventListener('focusout', () => scheduleHide());
     if (typeof ResizeObserver === 'function') { observer = new ResizeObserver(([entry]) => draw(entry.contentRect.width, entry.contentRect.height)); observer.observe(plot); }
     else queueMicrotask(() => { if (plot.clientWidth && plot.clientHeight) draw(plot.clientWidth, plot.clientHeight); });
   }
-  return { node: root, dispose() { disposed = true; observer?.disconnect(); } };
+  return { node: root, dispose() { disposed = true; clearTimeout(hideTimer); observer?.disconnect(); } };
 }

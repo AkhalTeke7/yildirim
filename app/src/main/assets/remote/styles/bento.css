@@ -3326,3 +3326,26 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 /* Fields have a 220px flex basis for horizontal field rows. In the new-trade
    cards they are stacked vertically, so that basis must not become their height. */
 .b-new-trade-sheet .b-send-card > .b-field { flex: 0 0 auto; }
+
+/* Journal filters and folder strip share the compact desktop control language. */
+.b-journal-filter-area__extra { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.b-journal-menu__tabs { scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.b-journal-menu__tabs::-webkit-scrollbar { display: none; }
+.b-journal-menu__tabs:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+.b-journal-menu__tab { scroll-snap-align: start; }
+.b-journal-card__result-half { background: var(--accent); color: var(--on-accent); }
+.b-journal-card--win .b-journal-card__result-half { background: #b9e828; color: #10291f; }
+.b-journal-card--loss .b-journal-card__result-half { background: #ff9d8e; color: #10291f; }
+.b-journal-card--open .b-journal-card__direction-half,
+.b-journal-card--be .b-journal-card__direction-half,
+.b-journal-card--analysis .b-journal-card__direction-half { background: rgba(15, 13, 45, .62); }
+
+/* SVG is measured at its rendered dimensions by ResizeObserver, not raster-scaled. */
+.b-analysis-hero--equity { max-width: none; }
+.b-equity__plot { height: 320px; }
+.b-equity__tooltip { visibility: hidden; opacity: 0; transform: translateY(5px); pointer-events: none; transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms; }
+.b-equity__tooltip.is-visible { visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto; transition: opacity 180ms ease, transform 180ms ease, visibility 0s; }
+@media (max-width: 799px) { .b-equity__plot { height: 260px; } }
+@media (prefers-reduced-motion: reduce) { .b-equity__tooltip, .b-equity__tooltip.is-visible { transition: none; } }
+@media (max-width: 540px) { .b-journal-filter-area__extra .b-filter-bar__select:last-child { grid-column: auto; } }
+.b-journal-menu__tabs.has-more { mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }

@@ -1,7 +1,7 @@
 import { journalImageUrl } from '../dossier.js';
 import { finiteNumber, formatRealisedPnl, isDecidedTrade, realisedPnl, tradeOutcome } from '../../journal-values.js';
 import { region, renderWorkspace } from '../desktop.js';
-import { journalFilterBar } from '../journal-filter-bar.js';
+import { journalFilterBar, journalFilterSelect } from '../journal-filter-bar.js';
 /**
  * Journal — Bento tiles, Classic's dossier behaviour.
  *
@@ -19,7 +19,7 @@ import {
 import { openTradeDetailSheet, openTradeEditorSheet } from '../flows.js';
 import {
   btn, chip, continuous, donut, el, heroResult, hint, icon, input, label, mono, motif,
-  openSheet, render, scrollRow, select, tile, titleRow,
+  openSheet, render, scrollRow, tile, titleRow,
 } from '../kit.js';
 
 const SEARCH_FIELDS = ['pair', 'note', 'tag', 'tags', 'strategy', 'strategies', 'out', 'outcome', 'dir', 'direction', 'date'];
@@ -75,12 +75,6 @@ function download(name, text) {
 }
 
 const INITIAL_CARDS = 5;
-
-const FILTER_ICONS = { Pair: 'markets', Outcome: 'tick', Direction: 'posup', Strategy: 'tag', Sort: 'sort' };
-
-function journalSelect(name, options, value, onChange) {
-  return select(options, value, onChange, { ariaLabel: name, icon: FILTER_ICONS[name] });
-}
 
 export default async function journalView(ctx) {
   const page = el('div', { class: 'b-stack b-journal-page' });
@@ -210,7 +204,7 @@ export default async function journalView(ctx) {
     const directionText = String(trade.direction || '—');
     const directionGlyph = directionText.toLowerCase() === 'short' ? 'trendDown'
       : directionText.toLowerCase() === 'long' ? 'trendUp' : null;
-    const pairedResult = (result === 'WIN' || result === 'LOSS') && Boolean(directionGlyph);
+    const pairedResult = Boolean(directionGlyph);
     const directionIcon = el('span', { class: 'b-journal-card__direction b-chip b-chip--active b-chip--sm' },
       directionGlyph ? icon(directionGlyph, 13, { shape: 'diamond' }) : null, el('span', { text: directionText }));
     const strategies = strategyNames(trade);
@@ -275,6 +269,8 @@ export default async function journalView(ctx) {
   }
 
   function paint() {
+    const oldTabs = page.querySelector('.b-journal-menu__tabs');
+    const folderScroll = oldTabs?.scrollLeft ?? 0;
     const active = document.activeElement;
     const focusedSearch = page.querySelector('.b-filter-bar__search-input');
     const restoreSearch = focusedSearch === active ? [focusedSearch.selectionStart, focusedSearch.selectionEnd] : null;
@@ -296,7 +292,7 @@ export default async function journalView(ctx) {
       region('heading', titleRow('Trade dossiers')),
       region('menu', tile({ wide: true, class: 'b-journal-menu' },
         el('div', { class: 'b-journal-menu__folder-row' },
-          el('div', { class: 'b-journal-menu__tabs', role: 'group', 'aria-label': 'Journal folder' },
+          el('div', { class: 'b-journal-menu__tabs', role: 'group', tabindex: '0', 'aria-label': 'Journal folders, scroll horizontally' },
             ...[{ id: 'all', name: 'All' }, ...data.folders].map((entry) => el('button', {
               type: 'button', class: `b-journal-menu__tab${journal === entry.id ? ' is-active' : ''}`,
               'aria-pressed': String(journal === entry.id), text: entry.name,
@@ -324,12 +320,32 @@ export default async function journalView(ctx) {
           { label: 'Outcome', options: [{ id: '', label: 'All outcomes' }, ...['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'].map(o => ({ id: o, label: o }))], value: outcome, onChange: v => { outcome = v; refine(); } },
           { label: 'Strategy', options: [{ id: '', label: 'All strategies' }, ...[...new Set([...data.strategies.map(s => s.name), ...data.trades.flatMap(strategyNames)])].filter(Boolean).map(name => ({ id: name, label: name }))], value: strategy, onChange: v => { strategy = v; refine(); } },
         ] }),
-        el('div', { class: 'b-journal-filter-area__extra' },
-          journalSelect('Direction', [{ id: '', label: 'All directions' }, ...['Long', 'Short', 'Analysis'].map(d => ({ id: d, label: d }))], direction, v => { direction = v; refine(); }),
-          journalSelect('Sort', [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort, v => { sort = v; refine(); })))),
+        el('div', { class: 'b-filter-bar b-journal-filter-area__extra' },
+          journalFilterSelect({ label: 'Direction', options: [{ id: '', label: 'All directions' }, ...['Long', 'Short', 'Analysis'].map(d => ({ id: d, label: d }))], value: direction, onChange: v => { direction = v; refine(); } }),
+          journalFilterSelect({ label: 'Sort', options: [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], value: sort, onChange: v => { sort = v; refine(); } })))),
       region('dossiers', rows.length ? el('div', { class: 'b-list b-journal-list' },
         ...shownRows.map(dossierCard), moreTile)
         : tile({ wide: true, pad: 'lg' }, label('No dossiers match'), hint('Clear a filter or file the first one.'))));
+    const newTabs = page.querySelector('.b-journal-menu__tabs');
+    if (newTabs) {
+      newTabs.scrollLeft = folderScroll;
+      const updateScrollHint = () => {
+        newTabs.classList.toggle('has-more', newTabs.scrollLeft + newTabs.clientWidth < newTabs.scrollWidth - 1);
+      };
+      newTabs.addEventListener('scroll', updateScrollHint, { passive: true });
+      newTabs.addEventListener('keydown', event => {
+        if (event.target !== newTabs || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        newTabs.scrollBy({ left: event.key === 'ArrowRight' ? 100 : -100, behavior: 'smooth' });
+      });
+      newTabs.addEventListener('wheel', event => {
+        if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+        const before = newTabs.scrollLeft;
+        newTabs.scrollLeft += event.deltaY;
+        if (newTabs.scrollLeft !== before) event.preventDefault();
+      }, { passive: false });
+      updateScrollHint();
+    }
     if (restoreSearch) {
       const field = page.querySelector('.b-filter-bar__search-input');
       field?.focus(); field?.setSelectionRange(...restoreSearch);

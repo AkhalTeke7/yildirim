@@ -1207,6 +1207,7 @@ private fun MarketCard(
     }
 
 
+    var drawingMenuOpen by remember(drawingKey) { mutableStateOf(false) }
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
     var duplicateSelectionIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
@@ -1258,6 +1259,7 @@ private fun MarketCard(
         }
     }
     val selectDrawing: (String?) -> Unit = { id ->
+        if (id == null || id != selectedDrawingId) drawingMenuOpen = false
         duplicateSelectionIds = null
         placementSelectionId = null
         if (id == null) { selectedDrawingId = null; selectedDrawingIds = emptySet() }
@@ -1338,6 +1340,7 @@ private fun MarketCard(
         }
     }
     val addDrawing: (ChartDrawing) -> Unit = { added ->
+        drawingMenuOpen = false
         if (isPosition(added.tool)) placementSelectionId = added.id
         onDrawings(drawingKey) { current -> current + added }
     }
@@ -1721,6 +1724,7 @@ private fun MarketCard(
                     selectedDrawingId = selectedDrawingId,
                     selectedDrawingIds = selectedDrawingIds,
                     onSelectDrawing = selectDrawing,
+                    onDrawingMenuRequested = { drawingMenuOpen = true },
                     onToggleSelection = toggleSelection,
                     onUpdateDrawing = updateDrawing,
                     onUpdateDrawingGroup = updateDrawingGroup,
@@ -1790,13 +1794,14 @@ private fun MarketCard(
                 QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
                     indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
                     Modifier.align(Alignment.TopStart).padding(start = if (toolsOpen) 62.dp else 10.dp, top = 26.dp))
-                if (selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
-                    MultipleDrawingToolbar(selectedDrawings, chartSize, precision = marketMeta.fixed, onGroup = groupSelected, onUngroup = ungroupSelected,
+                if (drawingMenuOpen && selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
+                    MultipleDrawingToolbar(selectedDrawings, chartSize, precision = marketMeta.fixed, onClose = { drawingMenuOpen = false }, onGroup = groupSelected, onUngroup = ungroupSelected,
                         onDuplicate = duplicateSelection, onDelete = deleteSelection, onColor = groupColor, onFill = groupFill,
                         onWidth = groupWidth, onOpacity = groupOpacity,
                         onDash = groupDash, onChannelWidth = groupChannelWidth)
-                } else if (selectedDrawing != null && tool == DrawingTool.NONE) {
+                } else if (drawingMenuOpen && selectedDrawing != null && tool == DrawingTool.NONE) {
                     FloatingDrawingToolbar(selectedDrawing, chartSize,
+                        onClose = { drawingMenuOpen = false },
                         precision = marketMeta.fixed,
                         fallbackColor = chartSkin.axisText,
                         onColor = { drawingColorId = selectedDrawing.id },
@@ -1940,6 +1945,9 @@ private fun MarketCard(
             selectedDrawingId = selectedDrawingId,
             selectedDrawingIds = selectedDrawingIds,
             onSelectDrawing = selectDrawing,
+            drawingMenuOpen = drawingMenuOpen,
+            onDrawingMenuRequested = { drawingMenuOpen = true },
+            onCloseDrawingMenu = { drawingMenuOpen = false },
             onToggleSelection = toggleSelection,
             onUpdateDrawing = updateDrawing,
             onUpdateDrawingGroup = updateDrawingGroup,
@@ -2179,6 +2187,7 @@ private fun DrawingMenuCard(
     title: String,
     subtitle: String,
     dragContentDescription: String,
+    onClose: () -> Unit,
     items: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -2240,6 +2249,10 @@ private fun DrawingMenuCard(
             ) {
                 Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
             }
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClose)
+                .semantics { contentDescription = "Close drawing menu" }, contentAlignment = Alignment.Center) {
+                LineIcon("close", size = 18.dp, tint = palette.bone)
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
         Column(
@@ -2285,7 +2298,24 @@ private fun DrawingMenuItem(
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
+            val webIcon = when (label) {
+                "Fill opacity" -> "droplet"
+                "Width" -> "lineWeight"
+                "Line style", "Mid line" -> "lineStyle"
+                "Channel width" -> "channelWidth"
+                "Edit position levels" -> "sliders"
+                "Edit note", "Text position" -> "text"
+                "Alert from box", "New price alert" -> "alert"
+                "Duplicate", "Duplicate all" -> "copy"
+                "Group" -> "group"
+                "Ungroup" -> "ungroup"
+                "Lock position" -> "lock"
+                "Unlock position" -> "unlock"
+                "Delete" -> "trash"
+                else -> null
+            }
+            if (webIcon != null) LineIcon(webIcon, size = 18.dp, tint = iconTint ?: ink)
+            else Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Text(label, modifier = Modifier.weight(1f), maxLines = 1,
                 fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)
@@ -2428,6 +2458,7 @@ private fun WheelChoice(
 private fun FloatingDrawingToolbar(
     drawing: ChartDrawing,
     bounds: IntSize,
+    onClose: () -> Unit,
     precision: Int,
     fallbackColor: Color,
     onColor: () -> Unit,
@@ -2467,6 +2498,7 @@ private fun FloatingDrawingToolbar(
         title = drawing.tool.label.uppercase(),
         subtitle = drawingMenuSubtitle(drawing, precision),
         dragContentDescription = "Drag drawing menu",
+        onClose = onClose,
     ) {
         if (onAlert != null) {
             DrawingMenuItem(
@@ -2480,7 +2512,7 @@ private fun FloatingDrawingToolbar(
             DrawingMenuItem(Icons.Filled.CropSquare, "Fill color", iconTint = fillColor, onClick = onFillColor)
             DrawingMenuItem(
                 Icons.Filled.Opacity, "Fill opacity", trailing = "${(opacity * 100).roundToInt()}%", onClick = { onOpacity(null) },
-                options = listOf("0%", "10%", "15%", "30%", "50%", "75%", "100%"),
+                options = listOf("0%", "10%", "15%", "16%", "30%", "50%", "75%", "100%"),
                 selectedOption = "${(opacity * 100).roundToInt()}%", onOptionSelected = onOpacity,
             )
         }
@@ -2489,7 +2521,7 @@ private fun FloatingDrawingToolbar(
             options = listOf("1px", "1.6px", "2px", "2.4px", "3.2px", "4px", "6px"),
             selectedOption = widthLabel, onOptionSelected = onWidth,
         )
-        DrawingMenuItem(
+        if (drawing.tool != DrawingTool.ELLIPSE) DrawingMenuItem(
             Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawing.dash), onClick = { onDash(null) },
             options = listOf("SOLID", "DASHED", "DOTTED"), selectedOption = dashPickerLabel(drawing.dash), onOptionSelected = onDash,
         )
@@ -2514,12 +2546,15 @@ private fun FloatingDrawingToolbar(
         if (isPosition(drawing.tool) && !drawing.locked) {
             DrawingMenuItem(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
         }
-        DrawingMenuItem(Icons.Filled.Edit, "Edit note", onClick = onEditText)
-        DrawingMenuItem(
-            Icons.Filled.Edit, "Text position", trailing = notePositionLabel(drawing.notePosition), onClick = { onNotePosition(null) },
-            options = NOTE_POSITION_OPTIONS,
-            selectedOption = notePositionLabel(drawing.notePosition), onOptionSelected = onNotePosition,
-        )
+        if (drawing.tool in setOf(DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.HLINE,
+                DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)) {
+            DrawingMenuItem(Icons.Filled.Edit, "Edit note", onClick = onEditText)
+            DrawingMenuItem(
+                Icons.Filled.Edit, "Text position", trailing = notePositionLabel(drawing.notePosition), onClick = { onNotePosition(null) },
+                options = NOTE_POSITION_OPTIONS,
+                selectedOption = notePositionLabel(drawing.notePosition), onOptionSelected = onNotePosition,
+            )
+        }
         DrawingMenuItem(Icons.Filled.ContentCopy, "Duplicate", onClick = onDuplicate)
         if (drawing.groupId.isNotBlank()) {
             DrawingMenuItem(Icons.Filled.LinkOff, "Ungroup", onClick = onUngroup)
@@ -2538,7 +2573,7 @@ private fun FloatingDrawingToolbar(
 /** Actions for a set of selected drawings, framed by the same floating menu card. */
 @Composable
 private fun MultipleDrawingToolbar(
-    drawings: List<ChartDrawing>, bounds: IntSize, precision: Int,
+    drawings: List<ChartDrawing>, bounds: IntSize, precision: Int, onClose: () -> Unit,
     onGroup: () -> Unit, onUngroup: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
     onColor: () -> Unit, onFill: () -> Unit, onWidth: (String?) -> Unit, onOpacity: (String?) -> Unit,
     onDash: (String?) -> Unit, onChannelWidth: (String?) -> Unit,
@@ -2556,8 +2591,9 @@ private fun MultipleDrawingToolbar(
         title = "${drawings.size} SELECTED",
         subtitle = subtitle,
         dragContentDescription = "Drag selection menu",
+        onClose = onClose,
     ) {
-        DrawingMenuItem(Icons.Filled.Palette, "Color", onClick = onColor)
+        DrawingMenuItem(Icons.Filled.Palette, "Line color", onClick = onColor)
         val widthLabel = widthPickerLabel(drawings.first().width ?: 2f)
         DrawingMenuItem(
             Icons.Filled.LineWeight, "Width", trailing = widthLabel, onClick = { onWidth(null) },
@@ -2571,11 +2607,11 @@ private fun MultipleDrawingToolbar(
             val opacityLabel = "${(fillOpacity * 100).roundToInt()}%"
             DrawingMenuItem(
                 Icons.Filled.Opacity, "Fill opacity", trailing = opacityLabel, onClick = { onOpacity(null) },
-                options = listOf("0%", "10%", "15%", "30%", "50%", "75%", "100%"),
+                options = listOf("0%", "10%", "15%", "16%", "30%", "50%", "75%", "100%"),
                 selectedOption = opacityLabel, onOptionSelected = onOpacity,
             )
         }
-        DrawingMenuItem(
+        if (drawings.any { it.tool != DrawingTool.ELLIPSE }) DrawingMenuItem(
             Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawings.first().dash), onClick = { onDash(null) },
             options = listOf("SOLID", "DASHED", "DOTTED"),
             selectedOption = dashPickerLabel(drawings.first().dash), onOptionSelected = onDash,
@@ -3024,6 +3060,9 @@ private fun FullscreenChartDialog(
     selectedDrawingId: String?,
     selectedDrawingIds: Set<String>,
     onSelectDrawing: (String?) -> Unit,
+    drawingMenuOpen: Boolean,
+    onDrawingMenuRequested: (String) -> Unit,
+    onCloseDrawingMenu: () -> Unit,
     onToggleSelection: (String) -> Unit,
     onUpdateDrawing: (ChartDrawing) -> Unit,
     onUpdateDrawingGroup: (List<ChartDrawing>) -> Unit,
@@ -3155,11 +3194,15 @@ private fun FullscreenChartDialog(
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 window.setBackgroundDrawable(ColorDrawable(bgArgb))
-                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                // NO_LIMITS can make the window's frame extend past the physical
+                // display on some devices, leaving its centred content short at an
+                // edge. Edge-to-edge + cutout mode already provide the full display.
+                window.clearFlags(
+                    WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                )
                 @Suppress("DEPRECATION")
                 window.addFlags(
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
                         WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
                 )
@@ -3211,20 +3254,22 @@ private fun FullscreenChartDialog(
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             }
-            // Hide system bars as soon as the dialog window acquires window focus
-            // (Android's InsetsController ignores `hide()` before window focus), and
-            // re-hide whenever focus returns after a transient edge swipe.
+            // Dialog.show() and Compose's dialog layout can reset window sizing
+            // after the initial composition. Reassert the physical display frame
+            // once the window is attached, rather than relying on the pre-show size.
+            fun fillDisplayAndHideBars() {
+                configureFullscreenWindow()
+                window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                goImmersive()
+            }
             goImmersive()
             val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-                if (hasFocus) goImmersive()
+                if (hasFocus) fillDisplayAndHideBars()
             }
             val decorView = window?.decorView
             decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(windowFocusListener)
-            // A rotation makes Android show the bars again for a moment. Re-hide
-            // them *once*, on the next configuration, without re-writing window
-            // attributes or layoutParams.
-            val rehide = Runnable { goImmersive() }
-            decorView?.postDelayed(rehide, 120L)
+            val rehide = Runnable { fillDisplayAndHideBars() }
+            decorView?.post(rehide)
             onDispose {
                 if (window != null && decorView != null) {
                     decorView.removeCallbacks(rehide)
@@ -3299,6 +3344,7 @@ private fun FullscreenChartDialog(
                             selectedDrawingId = selectedDrawingId,
                             selectedDrawingIds = selectedDrawingIds,
                             onSelectDrawing = onSelectDrawing,
+                            onDrawingMenuRequested = onDrawingMenuRequested,
                             onToggleSelection = onToggleSelection,
                             onUpdateDrawing = onUpdateDrawing,
                             onUpdateDrawingGroup = onUpdateDrawingGroup,
@@ -3321,14 +3367,14 @@ private fun FullscreenChartDialog(
                             indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
                             Modifier.align(Alignment.TopStart).padding(start = if (toolsOpen) 66.dp else 10.dp, top = 26.dp))
                         val selected = drawings.filter { it.id in selectedDrawingIds }
-                        if (selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
-                            MultipleDrawingToolbar(selected, chartSize, precision = precision, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
+                        if (drawingMenuOpen && selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
+                            MultipleDrawingToolbar(selected, chartSize, precision = precision, onClose = onCloseDrawingMenu, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
                                 onDuplicate = onDuplicateSelection, onDelete = onDeleteSelection, onColor = onGroupColor,
                                 onFill = onGroupFill, onWidth = onGroupWidth, onOpacity = onGroupOpacity,
                                 onDash = onGroupDash, onChannelWidth = onGroupChannelWidth)
                         } else drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
-                            if (localTool == DrawingTool.NONE && !alertArmed) {
-                                FloatingDrawingToolbar(selected, chartSize, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
+                            if (drawingMenuOpen && localTool == DrawingTool.NONE && !alertArmed) {
+                                FloatingDrawingToolbar(selected, chartSize, onClose = onCloseDrawingMenu, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
                                     onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected, it) }, onWidth = { onWidth(selected, it) },
                                     onTargetColor = { onEditTargetColor(selected) }, onStopColor = { onEditStopColor(selected) },
                                     onDash = { onDash(selected, it) }, onMidLine = { onMidLine(selected, it) }, onChannelWidth = { onChannelWidth(selected, it) }, onNotePosition = { onNotePosition(selected, it) }, onEditText = { onEditText(selected) },

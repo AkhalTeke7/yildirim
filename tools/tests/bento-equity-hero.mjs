@@ -28,8 +28,14 @@ svg.getBoundingClientRect = () => ({left:0,width:600}); observed.resize(600,270)
 assert.equal(svg.querySelectorAll('.b-equity__point').length,7);
 assert.equal(svg.querySelectorAll('.b-equity__point.is-loss rect').length,2);
 assert.equal(svg.querySelectorAll('.b-equity__point.is-neutral').length,2);
-const last=svg.querySelectorAll('.b-equity__point')[6]; last.focus();
-assert.equal(tip.hidden,false); assert(tip.textContent.includes('2026-11-19')); assert(tip.textContent.includes('6 trades'));
+assert(!tip.classList.contains('is-visible'));
+svg.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 100 }));
+assert(!tip.classList.contains('is-visible'), 'blank plot must not activate a point');
+const last=svg.querySelectorAll('.b-equity__point')[6];
+last.dispatchEvent(new window.MouseEvent('pointerenter'));
+assert(tip.classList.contains('is-visible'), 'hovering a marker activates it');
+last.focus();
+assert(tip.classList.contains('is-visible')); assert.equal(tip.getAttribute('aria-hidden'), 'false'); assert(tip.textContent.includes('2026-11-19')); assert(tip.textContent.includes('6 trades'));
 assert(tip.textContent.includes('+1 more')); assert(tip.textContent.includes('Pair 7')); assert(tip.textContent.includes('DAY +0.00%')); assert(tip.textContent.includes('TOTAL +3.00%'));
 assert(Number.parseFloat(tip.style.left) + 270 < 590, 'tooltip flips away from right edge');
 assert(last.querySelector('rect').getAttribute('width') === '12');

@@ -22,10 +22,6 @@ for (const [index, [outcome, direction]] of cases.entries()) {
   const card = [...view.node.querySelectorAll('.b-journal-card')].find(node => node.textContent.includes(`Pair ${index}`));
   assert(card, `card ${index} exists`);
   const group = card.querySelector('.b-journal-card__result-direction');
-  if (outcome === 'OPEN') {
-    assert(!group && card.querySelector('.b-journal-card__direction'), 'open cards retain their existing presentation');
-    continue;
-  }
   assert.equal(group.querySelector('.b-journal-card__result-half').textContent, outcome);
   const side = group.querySelector('.b-journal-card__direction-half');
   assert(side.classList.contains(`is-${direction.toLowerCase()}`));
@@ -40,4 +36,4 @@ for (const color of ['#b9e828', '#ff9d8e', '#0c3026', '#c4f03a']) assert(css.inc
 const native = readFileSync(new URL('../../app/src/main/java/com/pricealert/dossier/ui/journal/JournalBentoPresentation.kt', import.meta.url), 'utf8');
 assert.match(native, /if \(\(outcome == "WIN" \|\| outcome == "LOSS"\) && \(short \|\| long\)\)/);
 assert.match(native, /JournalResultDirection\(outcome, short\)/);
-console.log('OK — four result/direction combinations and undecided fallback');
+console.log('OK — decided and open result/direction combinations');

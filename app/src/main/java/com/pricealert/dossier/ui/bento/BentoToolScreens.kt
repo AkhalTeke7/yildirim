@@ -96,6 +96,8 @@ import com.pricealert.dossier.data.checklist.ChecklistState
 import com.pricealert.dossier.data.checklist.PreTradeChecklist
 import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
+import com.pricealert.dossier.data.db.JournalFolderEntity
+import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.pine.PineInputKind
 import com.pricealert.dossier.pine.PineInputSpec
@@ -107,15 +109,20 @@ import com.pricealert.dossier.ui.checklist.ChecklistViewModel
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
 import com.pricealert.dossier.ui.journal.DECIDED_OUTCOMES
+import com.pricealert.dossier.ui.journal.ImageLightbox
+import com.pricealert.dossier.ui.journal.JournalBentoDossier
 import com.pricealert.dossier.ui.journal.JournalFilters
+import com.pricealert.dossier.ui.journal.JournalShareDialog
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.journal.analyzeJournal
 import com.pricealert.dossier.ui.journal.journalMatchesSearch
 import com.pricealert.dossier.ui.journal.journalOutcome
 import com.pricealert.dossier.ui.journal.journalPnl
+import com.pricealert.dossier.ui.journal.journalRankLabel
 import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.journal.journalTradeDate
 import com.pricealert.dossier.ui.journal.journalWinRate
+import com.pricealert.dossier.ui.common.DossierConfirmDialog
 import com.pricealert.dossier.ui.markets.BENTO_CANDLE_THEME
 import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
 import com.pricealert.dossier.ui.markets.DEFAULT_CANDLE_BEAR
@@ -163,6 +170,7 @@ fun BentoAnalysisScreen(
     route: String,
     onNavigate: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val allTrades by viewModel.trades.collectAsState()
     val filters by viewModel.filters.collectAsState()
     val strategyEntities by viewModel.strategies.collectAsState()
@@ -172,6 +180,13 @@ fun BentoAnalysisScreen(
     var workspaceSheet by remember { mutableStateOf(false) }
     var pickedCalendarDay by remember { mutableStateOf<Int?>(null) }
     var month by remember { mutableStateOf(YearMonth.now()) }
+    // The web's equity hero: one selected point at a time, and the dossier that
+    // the point (or a row in its day panel) opens.
+    var equityPick by remember { mutableIntStateOf(-1) }
+    var dossierTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    var dossierImage by remember { mutableStateOf<String?>(null) }
+    var dossierShare by remember { mutableStateOf<TradeEntity?>(null) }
+    var dossierDelete by remember { mutableStateOf<TradeEntity?>(null) }
 
     val trades = remember(allTrades, scope, filters, rangeDays) {
         allTrades.asSequence()
@@ -203,7 +218,12 @@ fun BentoAnalysisScreen(
     val decidedTrades = stats.wins + stats.losses
     val winRatePercent = journalWinRate(stats.wins, stats.losses)
     val winRate = winRatePercent?.toFloat() ?: 0f
-    val equity = stats.equity.map { it.toFloat() }
+    // The curve the hero draws is the journal itself, one selectable point per
+    // record — not a bare list of running totals. Ranks come from every trade so
+    // a filtered view still prints the dossier's own number.
+    val equity = remember(trades, allTrades) { bentoEquityModel(trades, allTrades) }
+    val folders by viewModel.folders.collectAsState()
+    val onOpenEquityTrade: (BentoEquityPoint) -> Unit = { point -> dossierTrade = point.trade }
     val calendarDays = stats.daily.values.filter { it.date.startsWith(month.toString()) }.map { day ->
         BentoCalendarDay(day.date.takeLast(2).toIntOrNull() ?: 1, day.pnl, day.count)
     }
@@ -232,39 +252,26 @@ fun BentoAnalysisScreen(
 
         when (tab) {
             "overview" -> {
-                // 03_J1 Violet Hero Card
+                // 03_J1 Violet Hero Card — the web's equity hero: net result,
+                // the per-outcome rows and the cumulative realised P&L curve,
+                // where every point is a dossier you can open.
                 BentoTileCard(wide = true, tone = BentoTone.VIOLET, hero = true, art = "ab", pad = BentoPad.LARGE) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BentoLabel(if (rangeDays == 0) "Net result · all time" else "Net result · ${rangeDays}D")
-                        Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(b.accent)
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
-                        ) {
-                            BentoMono("${trades.size} trades", color = b.onAccent)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            "${if (stats.net >= 0) "+" else ""}${"%.2f".format(stats.net)}",
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 46.sp,
-                            letterSpacing = (-1.8).sp,
-                            color = b.accent,
-                        )
-                        Text(
-                            "%",
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = b.onViolet,
-                            modifier = Modifier.padding(bottom = 7.dp, start = 2.dp),
-                        )
-                    }
-                    BentoRealisedCurve(equity)
+                    BentoEquityHero(
+                        model = equity,
+                        rangeLabel = if (rangeDays == 0) "Net result · all time" else "Net result · ${rangeDays}D",
+                        selectedIndex = equityPick.takeIf { it in equity.points.indices },
+                        onSelect = { index ->
+                            // A second tap on the same point opens it, exactly as
+                            // the web's marker click does; the first tap prints
+                            // that day's trades.
+                            if (equityPick == index) {
+                                equity.points.getOrNull(index)?.let { onOpenEquityTrade(it) }
+                            } else {
+                                equityPick = index
+                            }
+                        },
+                        onOpenTrade = { onOpenEquityTrade(it) },
+                    )
                 }
                 // 03_J1 2x2 KPI Grid
                 BentoGrid {
@@ -664,6 +671,57 @@ fun BentoAnalysisScreen(
         BentoSheet("Analysis controls", "Trading journal", { workspaceSheet = false }) {
             BentoCapabilityWorkspace("analysis")
         }
+    }
+
+    // The dossier a selected point (or a row of its day panel) opens — the same
+    // overlay the journal list uses, so a trade is opened, read and edited in one
+    // place whether it was reached from the list or from the curve.
+    dossierTrade?.let { trade ->
+        val folderName = folders.firstOrNull { it.id == trade.journal }?.name ?: trade.journal.ifBlank { "Live" }
+        JournalBentoDossier(
+            trade = trade,
+            rankLabel = journalRankLabel(equity.points.firstOrNull { it.trade.id == trade.id }?.rank),
+            folderName = folderName,
+            onDismiss = { dossierTrade = null },
+            onViewImage = { dossierImage = it },
+            onShare = { dossierShare = trade },
+            onDuplicate = { viewModel.duplicateTrade(trade); dossierTrade = null },
+            onEdit = {
+                dossierTrade = null
+                viewModel.requestEdit(trade.id)
+                onNavigate("journal")
+            },
+            onDelete = { dossierDelete = trade },
+        )
+    }
+    dossierImage?.let { src ->
+        ImageLightbox(
+            src = src,
+            onDismiss = { dossierImage = null },
+            onOpenSource = {
+                if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(src)),
+                        )
+                    }
+                }
+            },
+        )
+    }
+    dossierShare?.let { trade -> JournalShareDialog(trade = trade, onDismiss = { dossierShare = null }) }
+    dossierDelete?.let { trade ->
+        DossierConfirmDialog(
+            title = "Delete dossier",
+            message = "Delete ${trade.pair.ifBlank { "this dossier" }}? This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                viewModel.deleteTrade(trade)
+                if (dossierTrade?.id == trade.id) dossierTrade = null
+                dossierDelete = null
+            },
+            onDismiss = { dossierDelete = null },
+        )
     }
 }
 

@@ -85,7 +85,8 @@ const fetchTimeframeCandles = async (interval) => {
   const payload = await (await fetch(`${BASE}/api/markets/candles?symbol=XAUUSD&interval=${interval}`)).json();
   return payload.candles;
 };
-const ctx = { toast: () => {}, chartSheets: true };
+const toasts = [];
+const ctx = { toast: (message) => toasts.push(String(message)), chartSheets: true };
 const sheet = openSendToJournalSheet(ctx, {
   chart: fakeChart, snapshot,
   timeframeOptions: tfOptions, fetchTimeframeCandles,
@@ -128,5 +129,66 @@ assert.equal(entry.images.length, 2, 'snapshot + 1 timeframe capture');
 assert(captions[0] === '5M' && captions[1] === '30M', 'snapshot slot 0, 30M slot 1');
 assert.deepEqual(entry.images.map((i) => i.slot), [0, 1], 'dense slots');
 assert(entry.images.every((img) => String(img.src).startsWith('data:image/png')), 'PNGs only');
-console.log('OK — Bento ALSO CAPTURE files snapshot + 30M with tools drawn');
+assert(!toasts.some((line) => /could not be rendered/.test(line)), 'a warm feed renders every pick');
+
+// -------------------------------------------- a cold feed is retried, not dropped
+// `/api/markets/candles` answers 503 while a freshly opened feed is still filling
+// in. That single miss is what the toast used to report as "1 timeframe could not
+// be rendered", so the capture retries the pick once before giving up.
+const calls = [];
+const flakyFetch = async (interval) => {
+  const attempt = calls.filter((value) => value === interval).length + 1;
+  calls.push(interval);
+  if (attempt === 1) throw new Error('feed not warm yet');
+  const payload = await (await fetch(`${BASE}/api/markets/candles?symbol=XAUUSD&interval=${interval}`)).json();
+  return payload.candles;
+};
+const second = openSendToJournalSheet(ctx, {
+  chart: fakeChart, snapshot,
+  timeframeOptions: tfOptions, fetchTimeframeCandles: flakyFetch,
+});
+const secondChip = [...second.panel.querySelectorAll('.b-chip, button')]
+  .find((n) => n.textContent.trim() === '30M');
+assert(secondChip, 'the 30M chip renders in the second sheet');
+secondChip.click();
+await wait(80);
+const secondPin = [...second.panel.querySelectorAll('button')]
+  .find((b) => b.textContent.trim() === 'Pin to journal');
+assert(secondPin, 'the second sheet has its save button');
+secondPin.click();
+const retryStarted = Date.now();
+while (posted.length < 2 && Date.now() - retryStarted < 15000) await wait(100);
+assert.equal(posted.length, 2, 'the second entry posted');
+assert.equal(calls.filter((value) => value === '30').length, 2, 'the cold 30M feed was fetched twice');
+assert.equal(posted[1].images.length, 2, 'the retry still filed snapshot + 30M');
+assert.equal(posted[1].images[1].caption, '30M', 'the retried pick kept its label');
+assert(
+  !toasts.some((line) => /could not be rendered/.test(line)),
+  'a recovered timeframe must not be reported as missing',
+);
+// ------------------------------------------- a timeframe that never arrives is named
+const third = openSendToJournalSheet(ctx, {
+  chart: fakeChart, snapshot,
+  timeframeOptions: tfOptions,
+  fetchTimeframeCandles: async () => { throw new Error('no feed for this pair'); },
+});
+const thirdChip = [...third.panel.querySelectorAll('.b-chip, button')]
+  .find((n) => n.textContent.trim() === '15M');
+assert(thirdChip, 'the 15M chip renders in the third sheet');
+thirdChip.click();
+await wait(80);
+const thirdPin = [...third.panel.querySelectorAll('button')]
+  .find((b) => b.textContent.trim() === 'Pin to journal');
+thirdPin.click();
+const thirdStarted = Date.now();
+while (posted.length < 3 && Date.now() - thirdStarted < 15000) await wait(100);
+assert.equal(posted.length, 3, 'the third entry posted');
+assert.equal(posted[2].images.length, 1, 'only the snapshot could be drawn');
+const shortfallToast = toasts.at(-1);
+assert(
+  /1 timeframe could not be rendered/.test(shortfallToast) && /\(15M\)/.test(shortfallToast),
+  `the toast names the missing timeframe, saw: ${shortfallToast}`,
+);
+console.log('  toasts:', JSON.stringify(toasts));
+console.log('OK — Bento ALSO CAPTURE files snapshot + 30M with tools drawn, retries a cold feed and names a lost one');
 process.exit(0);

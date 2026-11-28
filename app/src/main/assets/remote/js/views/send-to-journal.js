@@ -300,6 +300,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
           // The automatic timeframe pictures: rendered offscreen right now, with
           // the chart's tools over them. They share the five-extra slot budget.
           let tfImages = [];
+          const skippedTimeframes = [];
           if (tfPicked.size && typeof fetchTimeframeCandles === 'function') {
             status.textContent = `Rendering ${tfPicked.size} timeframe${tfPicked.size > 1 ? 's' : ''}…`;
             tfImages = await captureTimeframeImages({
@@ -307,6 +308,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
               snapshot,
               picked: timeframeOptions.filter((option) => tfPicked.has(option.interval)),
               fetchCandles: fetchTimeframeCandles,
+              onSkipped: (label) => skippedTimeframes.push(label),
             });
           }
           const payload = {
@@ -352,8 +354,9 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
           };
           const saved = await api.post('/api/journal/trades', payload);
           dialog.close();
-          const shortfall = tfPicked.size - tfImages.length;
-          toast(`Pinned to journal · ${stamp}${shortfall > 0 ? ` · ${shortfall} timeframe${shortfall > 1 ? 's' : ''} could not be rendered` : ''}`, { tone: 'ok' });
+          const shortfall = skippedTimeframes.length || (tfPicked.size - tfImages.length);
+          const missing = skippedTimeframes.length ? ` (${skippedTimeframes.join(', ')})` : '';
+          toast(`Pinned to journal · ${stamp}${shortfall > 0 ? ` · ${shortfall} timeframe${shortfall > 1 ? 's' : ''} could not be rendered${missing}` : ''}`, { tone: 'ok' });
           onSaved?.(saved);
         } catch (error) {
           status.textContent = error.message || 'Could not file the entry';

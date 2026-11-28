@@ -117,7 +117,10 @@ class HostnameAdvertiser(
                     // finished probing, so it cannot answer JmDNS's own probe and
                     // force a rename. Some Android builds drop JmDNS replies even
                     // while the service announcement reports READY.
-                    aResponder.start(next.name, next.port)
+                    // Only the address this server is actually reached on is
+                    // published: a name that also answers with the hotspot or a
+                    // carrier address makes the browser try a dead one first.
+                    aResponder.start(next.name, next.port, next.address)
                     onChange(HostnameAdvertisement(next.name, next.port, HostnameState.READY))
                 }
             }

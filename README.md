@@ -532,6 +532,17 @@ alone is not enough: naming a service instance does not name the host.
   and pair that browser origin once; existing device revocations are untouched.
 * `CHANGE_WIFI_MULTICAST_STATE` is a normal (non-runtime-dialog) permission. Its
   multicast lock is held only while the name is advertised and released on stop.
+* The name answers with **one** address: the one the pane, the QR code and the
+  API advertise. Hotel Wi-Fi, a hotspot, USB tethering and the carrier's own
+  interface can all give the phone a private IPv4 at once; publishing them all
+  made a browser try a dead address before the reachable one, which is why
+  `yildirim.local` felt slower than the plain IP. The A-record fallback
+  (`LocalMdnsResponder`) now answers only that address, sets the cache-flush bit
+  so a stale address cannot linger beside it, sends its unsolicited announcement
+  with no question section (the old packet had `QDCOUNT = 0` *and* a question,
+  which caches read as a broken answer), and answers `AAAA` with an authoritative
+  empty answer so a dual-stack browser does not wait out an IPv6 timeout before
+  using the IPv4 record.
 
 ### Security
 

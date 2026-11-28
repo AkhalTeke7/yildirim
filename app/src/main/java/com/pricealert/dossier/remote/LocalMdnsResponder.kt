@@ -19,6 +19,21 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the mDNS group on every up/multicast interface, and answers A/ANY queries for
  * the configured name with the phone's current local IPv4 addresses. It is a
  * fallback, not a replacement for the direct-IP URL.
+ *
+ * Two details decide whether `x.local` feels as fast as the bare address:
+ *
+ *  - **One address, the advertised one.** The responder used to answer with every
+ *    private IPv4 the phone held — Wi-Fi, the phone's own hotspot, USB tethering
+ *    and a carrier `rmnet` address behind NAT. A browser that resolved the name
+ *    then tried those addresses in record order, and each unreachable one cost a
+ *    connection timeout before the working one was tried. Only the address the
+ *    server and the UI actually advertise is answered now, so the first answer
+ *    is the reachable one.
+ *  - **An answer for every query family.** A dual-stack resolver asks A and AAAA
+ *    together and waits for both; a name that never answers AAAA makes it wait
+ *    out the timeout or retry. The phone publishes no IPv6 address (the listener
+ *    is IPv4), so the AAAA answer is the authoritative empty one and the A record
+ *    is used immediately.
  */
 class LocalMdnsResponder {
     private val running = AtomicBoolean(false)
@@ -27,10 +42,15 @@ class LocalMdnsResponder {
     @Volatile private var hostName: String = ""
     @Volatile private var addresses: List<Inet4Address> = emptyList()
 
-    fun start(name: String, port: Int) {
+    /**
+     * [address] is the address the server advertises (the one the pane, the QR code
+     * and the API show). It is the only A record published; the interface scan is
+     * used only when the caller has no address yet.
+     */
+    fun start(name: String, port: Int, address: String = "") {
         stop()
         val host = RemoteHostname.host(name).lowercase(java.util.Locale.ROOT)
-        val ipv4 = LocalNetworkAddresses.ipv4()
+        val ipv4 = LocalNetworkAddresses.of(address)
         if (ipv4.isEmpty()) return
         hostName = host
         addresses = ipv4
@@ -103,14 +123,23 @@ class LocalMdnsResponder {
         val host = hostName
         val ips = addresses
         if (host.isBlank() || ips.isEmpty()) return null
-        val question = encodeName(host) + byteArrayOf(0, 1, 0, 1)
+        // An unsolicited announcement has no question section: QDCOUNT is 0 and
+        // the answers start right after the header. Echoing the name with
+        // QDCOUNT left at 0 made the first answer bytes look like a question to
+        // every cache on the network, which is why some clients kept waiting for
+        // a record they had already been sent.
         val header = ByteArray(12)
         header[2] = 0x84.toByte() // QR + AA
         header[7] = ips.size.toByte()
         val answers = ips.fold(ByteArray(0)) { acc, ip ->
-            acc + byteArrayOf(0xC0.toByte(), 0x0C, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4) + ip.address
+            // 0x80 0x01 is the class with the cache-flush bit: this A record is
+            // unique to this host, so a stale address must not linger next to it.
+            // Name compression cannot point at 0x0C here: with no question
+            // section, offset 12 is the first answer. The full name is written.
+            acc + encodeName(host) +
+                byteArrayOf(0, 1, 0x80.toByte(), 1, 0, 0, 0, 120, 0, 4) + ip.address
         }
-        return header + question + answers
+        return header + answers
     }
 
     private fun buildResponse(query: ByteArray): ByteArray? {
@@ -136,8 +165,12 @@ class LocalMdnsResponder {
         offset += 4
         val name = labels.joinToString(".").lowercase(java.util.Locale.ROOT)
         if (name != hostName) return null
-        if (qtype != 1 && qtype != 255) return null
         if ((qclass and 0x7FFF) != 1) return null
+        // AAAA: this host publishes no IPv6 address, so answer "no such record"
+        // authoritatively instead of staying silent — that is what lets a
+        // dual-stack browser use the A record without waiting for a timeout.
+        if (qtype == 28) return emptyAnswer(query, offset)
+        if (qtype != 1 && qtype != 255) return null
         val ips = addresses
         if (ips.isEmpty()) return null
         val header = query.copyOfRange(0, 12)
@@ -151,9 +184,23 @@ class LocalMdnsResponder {
         header[11] = 0
         val question = query.copyOfRange(12, offset)
         val answers = ips.fold(ByteArray(0)) { acc, ip ->
-            acc + byteArrayOf(0xC0.toByte(), 0x0C, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4) + ip.address
+            acc + byteArrayOf(0xC0.toByte(), 0x0C, 0, 1, 0x80.toByte(), 1, 0, 0, 0, 120, 0, 4) + ip.address
         }
         return header + question + answers
+    }
+
+    /** Authoritative "record does not exist": the question echoed, zero answers. */
+    private fun emptyAnswer(query: ByteArray, questionEnd: Int): ByteArray {
+        val header = query.copyOfRange(0, 12)
+        header[2] = 0x84.toByte() // QR + AA
+        header[3] = 0x00
+        header[6] = 0 // ANCOUNT
+        header[7] = 0
+        header[8] = 0 // NSCOUNT
+        header[9] = 0
+        header[10] = 0 // ARCOUNT
+        header[11] = 0
+        return header + query.copyOfRange(12, questionEnd)
     }
 
     private fun encodeName(name: String): ByteArray {
@@ -175,6 +222,21 @@ class LocalMdnsResponder {
 
 /** Local IPv4 addresses without needing a Context inside the responder. */
 private object LocalNetworkAddresses {
+
+    /**
+     * The single advertised address, or the interface scan when it is unknown.
+     *
+     * Anything that is not a plain IPv4 literal (a host name, an IPv6 address, an
+     * empty string) falls back to the scan rather than publishing a bogus record.
+     */
+    fun of(address: String): List<Inet4Address> {
+        val trimmed = address.trim()
+        if (trimmed.isEmpty()) return ipv4()
+        val parsed = runCatching { InetAddress.getByName(trimmed) }.getOrNull()
+        if (parsed is Inet4Address && trimmed.count { it == '.' } == 3) return listOf(parsed)
+        return ipv4()
+    }
+
     fun ipv4(): List<Inet4Address> = runCatching {
         NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             .filter { it.isUp && !it.isLoopback }

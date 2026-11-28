@@ -9,6 +9,71 @@ import { SHEET, SHEET_NAMES } from './icon-sheet.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
+/**
+ * The menu mark — one artwork, drawn by the handset and the browser alike.
+ *
+ * It is not a line glyph on a badge: the design is a sixteen-lobed seal in the
+ * accent with three ink bars printed across it, so the drawing carries its own
+ * shape, its own fill and its own two colours. The seal lives on the artwork's
+ * own 64-unit box (240 points, four-fold symmetric); the bars are the same 64
+ * box, five units wide, round-capped, the third one shorter — the "menu" of the
+ * supplied icon, not three equal lines.
+ *
+ * Colours are the theme's tokens, never the literal hexes: `--accent` is the
+ * lime in Night and Day, and takes the theme's own action colour in Dawn and
+ * Navy, where a fixed lime would be the one thing on the page that ignores the
+ * palette. `--on-accent` is the ink that is legible on it by construction.
+ */
+const MENU_SEAL =
+  'M 32.00 1.90 L 32.79 1.97 L 33.56 2.17 L 34.32 2.49 L 35.06 2.92 L 35.76 3.45 L 36.43 4.05 L 37.06 4.69 L 37.66 5.37 L 38.23 6.04 L 38.78 6.69 L 39.32 7.30 '+
+  'L 39.85 7.85 L 40.39 8.32 L 40.94 8.70 L 41.53 9.00 L 42.15 9.20 L 42.82 9.32 L 43.53 9.37 L 44.29 9.36 L 45.10 9.31 L 45.95 9.24 L 46.83 9.16 L 47.73 9.11 '+
+  'L 48.64 9.10 L 49.53 9.15 L 50.40 9.28 L 51.23 9.49 L 51.99 9.80 L 52.68 10.21 L 53.28 10.72 L 53.79 11.32 L 54.20 12.01 L 54.51 12.77 L 54.72 13.60 L 54.85 14.47 '+
+  'L 54.90 15.36 L 54.89 16.27 L 54.84 17.17 L 54.76 18.05 L 54.69 18.90 L 54.64 19.71 L 54.63 20.47 L 54.68 21.18 L 54.80 21.85 L 55.00 22.47 L 55.30 23.06 L 55.68 23.61 '+
+  'L 56.15 24.15 L 56.70 24.68 L 57.31 25.22 L 57.96 25.77 L 58.63 26.34 L 59.31 26.94 L 59.95 27.57 L 60.55 28.24 L 61.08 28.94 L 61.51 29.68 L 61.83 30.44 L 62.03 31.21 '+
+  'L 62.10 32.00 L 62.03 32.79 L 61.83 33.56 L 61.51 34.32 L 61.08 35.06 L 60.55 35.76 L 59.95 36.43 L 59.31 37.06 L 58.63 37.66 L 57.96 38.23 L 57.31 38.78 L 56.70 39.32 '+
+  'L 56.15 39.85 L 55.68 40.39 L 55.30 40.94 L 55.00 41.53 L 54.80 42.15 L 54.68 42.82 L 54.63 43.53 L 54.64 44.29 L 54.69 45.10 L 54.76 45.95 L 54.84 46.83 L 54.89 47.73 '+
+  'L 54.90 48.64 L 54.85 49.53 L 54.72 50.40 L 54.51 51.23 L 54.20 51.99 L 53.79 52.68 L 53.28 53.28 L 52.68 53.79 L 51.99 54.20 L 51.23 54.51 L 50.40 54.72 L 49.53 54.85 '+
+  'L 48.64 54.90 L 47.73 54.89 L 46.83 54.84 L 45.95 54.76 L 45.10 54.69 L 44.29 54.64 L 43.53 54.63 L 42.82 54.68 L 42.15 54.80 L 41.53 55.00 L 40.94 55.30 L 40.39 55.68 '+
+  'L 39.85 56.15 L 39.32 56.70 L 38.78 57.31 L 38.23 57.96 L 37.66 58.63 L 37.06 59.31 L 36.43 59.95 L 35.76 60.55 L 35.06 61.08 L 34.32 61.51 L 33.56 61.83 L 32.79 62.03 '+
+  'L 32.00 62.10 L 31.21 62.03 L 30.44 61.83 L 29.68 61.51 L 28.94 61.08 L 28.24 60.55 L 27.57 59.95 L 26.94 59.31 L 26.34 58.63 L 25.77 57.96 L 25.22 57.31 L 24.68 56.70 '+
+  'L 24.15 56.15 L 23.61 55.68 L 23.06 55.30 L 22.47 55.00 L 21.85 54.80 L 21.18 54.68 L 20.47 54.63 L 19.71 54.64 L 18.90 54.69 L 18.05 54.76 L 17.17 54.84 L 16.27 54.89 '+
+  'L 15.36 54.90 L 14.47 54.85 L 13.60 54.72 L 12.77 54.51 L 12.01 54.20 L 11.32 53.79 L 10.72 53.28 L 10.21 52.68 L 9.80 51.99 L 9.49 51.23 L 9.28 50.40 L 9.15 49.53 '+
+  'L 9.10 48.64 L 9.11 47.73 L 9.16 46.83 L 9.24 45.95 L 9.31 45.10 L 9.36 44.29 L 9.37 43.53 L 9.32 42.82 L 9.20 42.15 L 9.00 41.53 L 8.70 40.94 L 8.32 40.39 '+
+  'L 7.85 39.85 L 7.30 39.32 L 6.69 38.78 L 6.04 38.23 L 5.37 37.66 L 4.69 37.06 L 4.05 36.43 L 3.45 35.76 L 2.92 35.06 L 2.49 34.32 L 2.17 33.56 L 1.97 32.79 '+
+  'L 1.90 32.00 L 1.97 31.21 L 2.17 30.44 L 2.49 29.68 L 2.92 28.94 L 3.45 28.24 L 4.05 27.57 L 4.69 26.94 L 5.37 26.34 L 6.04 25.77 L 6.69 25.22 L 7.30 24.68 '+
+  'L 7.85 24.15 L 8.32 23.61 L 8.70 23.06 L 9.00 22.47 L 9.20 21.85 L 9.32 21.18 L 9.37 20.47 L 9.36 19.71 L 9.31 18.90 L 9.24 18.05 L 9.16 17.17 L 9.11 16.27 '+
+  'L 9.10 15.36 L 9.15 14.47 L 9.28 13.60 L 9.49 12.77 L 9.80 12.01 L 10.21 11.32 L 10.72 10.72 L 11.32 10.21 L 12.01 9.80 L 12.77 9.49 L 13.60 9.28 L 14.47 9.15 '+
+  'L 15.36 9.10 L 16.27 9.11 L 17.17 9.16 L 18.05 9.24 L 18.90 9.31 L 19.71 9.36 L 20.47 9.37 L 21.18 9.32 L 21.85 9.20 L 22.47 9.00 L 23.06 8.70 L 23.61 8.32 '+
+  'L 24.15 7.85 L 24.68 7.30 L 25.22 6.69 L 25.77 6.04 L 26.34 5.37 L 26.94 4.69 L 27.57 4.05 L 28.24 3.45 L 28.94 2.92 L 29.68 2.49 L 30.44 2.17 L 31.21 1.97 ';
+const MENU_BARS = 'M20 23h24M20 32h24M20 41h15';
+/** The box both halves are drawn in. */
+const MENU_BOX = 64;
+
+/**
+ * The menu button's drawing: seal first, then the bars on top of it.
+ * `size` is the whole mark, seal included — the seal is the icon.
+ */
+export function menuMark(size = 26) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${MENU_BOX} ${MENU_BOX}`);
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'b-menu-mark');
+  const seal = document.createElementNS(NS, 'path');
+  seal.setAttribute('d', MENU_SEAL);
+  seal.setAttribute('fill', 'var(--accent)');
+  const bars = document.createElementNS(NS, 'path');
+  bars.setAttribute('d', MENU_BARS);
+  bars.setAttribute('fill', 'none');
+  bars.setAttribute('stroke', 'var(--on-accent)');
+  bars.setAttribute('stroke-width', '5');
+  bars.setAttribute('stroke-linecap', 'round');
+  svg.append(seal, bars);
+  return svg;
+}
+
 const PATHS = {
   menu: ['M4 7h16M4 12h16M4 17h16'],
   bolt: ['M13 3 6 13h5l-1 8 8-11h-5z'],
@@ -197,6 +262,10 @@ const ALIASES = {
  * caller knows better than the name does.
  */
 export function icon(name, size = 18, { bare = false, plain = false, state = null, shape = null, tone = null, quiet = false } = {}) {
+  // The menu is its own mark, not a glyph inside a badge: the seal already is
+  // the badge, and it carries two inks. Every menu button gets this drawing,
+  // whatever size or state it asks for.
+  if (name === 'menu') return menuMark(size);
   // One lookup, one drawing. The sheet's drawing wins, then the kit's own line,
   // then the alias table's drawing — and only a name none of them knows becomes
   // the generic mark. Nothing silently collapses into the same icon any more.

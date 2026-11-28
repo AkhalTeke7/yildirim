@@ -93,7 +93,7 @@ export const clockNow = () => new Date().toLocaleTimeString('en-GB', { hour: '2-
 
 export function brand(subtitle, onMenu) {
   return el('header', { class: 'b-brand' },
-    el('button', { class: 'b-menu', type: 'button', 'aria-label': 'Open the menu', onClick: onMenu }, icon('menu', 20)),
+    el('button', { class: 'b-menu', type: 'button', 'aria-label': 'Open the menu', onClick: onMenu }, icon('menu', 28)),
     appIcon(48),
     el('div', { class: 'b-grow' },
       el('div', { class: 'b-brand__name', text: 'Yildirim' }),

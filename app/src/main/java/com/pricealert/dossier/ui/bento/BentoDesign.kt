@@ -1115,7 +1115,10 @@ fun BentoCircleButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        BentoGlyph(icon, size = size * 0.37f, tint = fg)
+        // The menu mark is a seal that fills its own box, so it is drawn at the
+        // size a line glyph would need a backing badge for, not at the glyph's
+        // smaller inset.
+        BentoGlyph(icon, size = size * (if (icon == "menu") 0.52f else 0.37f), tint = fg)
     }
 }
 

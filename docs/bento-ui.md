@@ -84,6 +84,24 @@ badge inside a tool rail, a segmented control or a `b-tools` row in the palette'
 resting flower, and `BentoGlyph(quiet = true)` does the same on the phone. That is
 the sheet's own "quiet" row — a toolbar is a column of marks, not a swatch board.
 
+**The menu is its own mark.** One drawing, supplied for the menu button: a
+sixteen-lobed seal — a 240-point, four-fold-symmetric outline on its own 64-unit
+box — filled with the palette's `accent` and printed with three ink bars (five
+units of that box, round caps, the third one shorter). It is not a line glyph on
+a badge: the seal *is* the badge, so `icon('menu', …)` and `BentoGlyph("menu")`
+return it before the sheet's silhouette is consulted. The outline is one string
+in each kit (`MENU_SEAL` in `js/bento/icons.js`, `MENU_SEAL_D` in
+`BentoGlyphs.kt`), and the colours are tokens — the lime of Night and Day, the
+theme's own action colour in Dawn and Navy — never the artwork's literal hexes.
+The circle button gives the seal the room a badge would have taken
+(`0.52f` of the circle against a line glyph's `0.37f`), and the web header draws
+it at 28 px, the desktop header at 22. Classic keeps its own three lines.
+
+`tools/tests/check-menu-mark.py` compares the two outlines after normalising
+whitespace, pins the bars, the tokens and both button sizes, and runs
+`tools/tests/menu-mark.mjs`, which measures the rendered seal (240 points,
+symmetric, inside the box).
+
 **The mark is large.** The sheet prints a pictogram, not a stamp: the 24-unit
 glyph is scaled 2.9 and centred, so it fills 70 % of the badge instead of the
 middle half — the phone's `BentoGlyph` fills `0.70f` of the same box. Sizing is

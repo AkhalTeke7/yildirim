@@ -79,7 +79,9 @@ class EventsApi(private val http: OkHttpClient) {
         // Two attempts at 40 seconds each could hold a screen for 80 s. A
         // calendar week is a small JSON document: 20 s is generous, and a dead
         // host now fails while the user is still looking at the spinner.
-        http.newBuilder()
+        // Block-bodied on purpose: the loop above needs a `catch` per host, which
+        // an expression body cannot carry.
+        return http.newBuilder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .build()

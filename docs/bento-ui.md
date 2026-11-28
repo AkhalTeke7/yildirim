@@ -211,6 +211,27 @@ ornament takes its own corner, size and tilt from the seeded draw, so equal-heig
 rows never line up. `tools/tests/bento-news-art.mjs` (run by
 `check-bento-news-art.py`) proves the coverage and the placement.
 
+## The calendar is the phone's calendar
+
+The web News workspace is `BentoNewsScreen` element for element, at handset and
+desktop widths alike. The violet card is numbered `01 // WEEK` and carries the
+Monday–Sunday range, a status line reading `<n> events · <tz> · up to date`
+(`saved copy · saved <MMM d HH:mm>` when it is showing the cache), and seven
+day pills — a mono day name over the bold day number, the chosen one filled with
+the accent. Under it sit the two pill filters from the phone: `bell IMP MEDIUM+
+<n> ⌄` and `globe All countries ⌄`, both opening a bottom sheet instead of an
+inline select. The feed is one day at a time under `02 // EEE · MMM d`, with the
+`TODAY` chip and the day's count; each card prints the big local time over its
+`HH:mm UTC` line, the impact bars and the country chip, the bold title, the
+`period · unit` hint, and the three inset `ACTUAL / FORECAST / PREVIOUS` boxes
+that draw `—` for a blank. High-impact releases are plum; the rest rotate
+`navy → teal → violet → plum`. Desktop adds only the inspector beside the feed —
+the cards never turn into table rows. The 65-second request cap, the
+Monday-keyed week cache, the plum "Calendar unreachable" card with Retry / This
+week, and `/api/news/countries` are unchanged;
+`tools/tests/bento-news-layout.mjs` (run by `check-bento-news-layout.py`) drives
+all of it at both widths.
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the
@@ -307,7 +328,7 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | Indicators *(chart-scoped; not in the menu)* | `BentoIndicatorsScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import. Reached from the chart's indicators chip | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
 | Checklist | `BentoChecklistScreen` + controls: ticks, reset, plan, add/rename/remove/restore | `views/checklist.js`: ticks, plan, reset, restore defaults, group/item editor | `GET/PUT /api/checklist` |
 | Sessions | `BentoSessionsScreen` + controls: clock, overlap, session rows, note | `views/sessions.js`: 24-hour clock, overlap, session tiles | `/api/sessions`, `MarketSessions` |
-| News | `BentoNewsScreen` + controls: week nav, impact/country filters, refresh, day detail | `views/news.js`: 65-second request, week cache, stale notice, importance/country filters, day sheet | `/api/news/events`, `/api/news/countries` |
+| News | `BentoNewsScreen`: `01 // WEEK` card + seven day pills, `IMP`/`All countries` pill sheets, `02 // EEE · MMM d` header with TODAY, cards with local/UTC clock and three value boxes | `views/news.js`: the same anatomy, 65-second request, week cache, stale notice, impact/country sheets, event detail | `/api/news/events`, `/api/news/countries` |
 | AI | `BentoAiScreen` + controls: skills, thread, AI-motion deck, proposals, new chat, provider keys | `views/ai.js`: skills, threads, the AI-motion deck, proposals, provider save/test/activate/remove, skills | `/api/ai/*`, `/ws` stream events |
 | Settings | `BentoSettingsScreen` + controls: themes, bots, providers, skills, hidden instruments, UI style | `views/settings.js`: phone theme, Bento theme, bots, providers, skills, hidden instruments, connection, UI style | `/api/settings`, `/api/ai/providers`, `/api/ai/skills`, `/api/markets/hidden` |
 | Inbox | `BentoInboxScreen` + controls: unread, clear, mark read, article, notification permission, receipts | `views/inbox.js`: unread, clear, mark read, article sheet, CTA routing, share | `/api/inbox`, `/api/inbox/read`, `inbox-article.js` |
@@ -586,7 +607,7 @@ disposed routes, and one shared pair of media listeners handles live resize.
 | Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
 | Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |
-| News | Week/feed and filter/selection columns flow independently, including loading/error notices. |
+| News | The phone's column — week card, pill filters, day feed — with the selected release sticky beside it; cards keep the phone anatomy, never a table row. |
 | AI | Desktop conversation scrolls independently with skills/provider context and composer kept visible; handset uses a compact skill strip and bounded thread. |
 | Indicators | New-script action follows library, independently of editor height; usable 300px editor minimum. |
 | Server | Devices and live sessions flow independently of address/QR; no 440px empty device card. |

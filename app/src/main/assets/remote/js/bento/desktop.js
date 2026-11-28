@@ -12,7 +12,7 @@ const workspaceOrders = new WeakMap();
 const COLUMN_PLANS = {
   journal: { min: 721, columns: { navigation: ['menu'], content: ['dossiers'] } },
   server: { min: 1024, columns: { connection: ['address', 'pairing', 'info'], clients: ['devices', 'sessions'] } },
-  news: { min: 1024, columns: { calendar: ['week', 'notice', 'events'], context: ['filters', 'selection'] } },
+  news: { min: 1024, columns: { calendar: ['week', 'filters', 'notice', 'events'], context: ['selection'] } },
   indicators: { min: 1024, columns: { introduction: ['crumb', 'intro', 'issues'], library: ['tabs', 'search', 'attachments', 'library', 'add', 'actions'], editor: ['editor'] } },
   'chart-style': { min: 1024, columns: { introduction: ['crumb', 'heading', 'intro', 'preview', 'tabs'], appearance: ['skins', 'candles'], background: ['background'] } },
 };

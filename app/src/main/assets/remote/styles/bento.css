@@ -2690,32 +2690,105 @@ body { font-size: 16px; }
 .b-realised-curve__svg { width: 100%; height: 120px; overflow: visible; color: var(--on-violet); }
 .b-realised-curve > .b-hint { margin: 0; font-size: 11px; }
 /* Field badges are sized by their frame, not just the SVG's width attribute. */
-.b-analysis-filter .b-field__badge, .b-workspace--news .b-region--filters .b-field__badge { width: 29px; height: 29px; }
-.b-analysis-filter .b-field__chev, .b-workspace--news .b-region--filters .b-field__chev { width: 24px; height: 24px; }
-.b-analysis-filter .b-field, .b-workspace--news .b-region--filters .b-field { min-height: 66px; padding: 10px; gap: 9px; }
+.b-analysis-filter .b-field__badge { width: 29px; height: 29px; }
+.b-analysis-filter .b-field__chev { width: 24px; height: 24px; }
+.b-analysis-filter .b-field { min-height: 66px; padding: 10px; gap: 9px; }
 .b-journal-search-tile .b-field--search .b-field__badge { width: 34px; height: 34px; }
 .b-journal-search-tile .b-field--search { min-height: 66px; gap: 12px; }
 
-/* News filters use the same compact controls as the phone; the native select
-   remains the hit target, with the visual chevron centered inside its frame. */
-.b-workspace--news .b-region--filters .b-news-filters { padding: 16px; }
-.b-workspace--news .b-region--filters .b-news-filters > .b-row { gap: 8px; }
-.b-workspace--news .b-region--filters .b-news-filter { flex: 1 1 140px; min-width: 0; min-height: 52px;
-  gap: 8px; padding: 6px 10px; border-radius: 999px; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__badge { width: 26px; height: 26px; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__chev { display: grid; place-items: center; overflow: hidden;
-  width: 20px; height: 20px; flex: none; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__chev > svg { display: block; width: 100%; height: 100%; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__value { min-width: 0; font-size: 13px; }
+/* The weekly calendar is the phone's `BentoNewsScreen` at every width: violet
+   `01 // WEEK` card with seven day pills, two pill filters, a `02 // EEE · MMM d`
+   header, and event cards whose three inset boxes print `—` for a blank. */
+.b-row--tight { gap: 8px; }
 
-/* Importance bars and card copy mirror the Bento phone's economic-event rows. */
-.b-news-event__copy { display: grid; gap: 5px; min-width: 0; }
-.b-news-event__name { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.b-news-event__name > strong { min-width: 0; margin-top: 0; }
+.b-news-week-card { display: grid; gap: 4px; }
+.b-news-week__kicker { color: color-mix(in srgb, var(--on-violet) 70%, transparent);
+  font: 600 9.5px/1 'JetBrains Mono', monospace; letter-spacing: .18em; }
+.b-news-week__range { display: block; margin-top: 2px; color: var(--on-violet);
+  font: 700 clamp(24px, 7.4vw, 30px)/1.05 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
+.b-news-week__status { margin: 0; color: color-mix(in srgb, var(--on-violet) 78%, transparent); font-size: 11.5px; }
+.b-news-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 2px; }
+.b-news-week__day { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0;
+  padding: 8px 0; border: 0; border-radius: 16px; background: rgba(0, 0, 0, .2);
+  color: var(--on-violet); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.b-news-week__dow { font: 600 8.5px/1 'JetBrains Mono', monospace; letter-spacing: .04em;
+  color: color-mix(in srgb, var(--on-violet) 72%, transparent); }
+.b-news-week__num { font: 700 14px/1 'Space Grotesk', sans-serif; }
+.b-news-week__day.is-active { background: var(--accent); color: var(--on-accent); }
+.b-news-week__day.is-active .b-news-week__dow { color: var(--on-accent); }
+
+.b-news-pills { display: flex; gap: 9px; min-width: 0; }
+.b-news-pill { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 11px 8px;
+  border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface);
+  color: var(--ink); cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+.b-news-pill--impact { flex: 1.25 1 0; }
+.b-news-pill--country { flex: 1 1 0; }
+.b-news-pill__icon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
+.b-news-pill__icon > svg { display: block; width: 14px; height: 14px; }
+.b-news-pill__kicker { flex: none; color: var(--ink-dim); font: 600 9.5px 'JetBrains Mono', monospace;
+  letter-spacing: .1em; }
+.b-news-pill__value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 11.5px 'Inter', sans-serif; }
+.b-news-pill--country .b-news-pill__value { font-weight: 600; }
+.b-news-pill__count { flex: none; color: var(--accent); font: 700 10.5px 'JetBrains Mono', monospace; }
+.b-news-pill__chev { display: grid; place-items: center; flex: none; width: 14px; height: 14px; color: var(--ink-dim); }
+.b-news-pill__chev > svg { display: block; width: 13px; height: 13px; }
+
+.b-news-day-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 2px 0; }
+.b-news-day-head > .b-mono { color: var(--ink-dim); font: 600 10px 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.b-news-day-head__count { color: var(--ink-soft); font: 600 11px 'JetBrains Mono', monospace; }
+.b-news-today { padding: 4px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent); font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .14em; }
+
+.b-news-event { display: grid; gap: 8px; text-align: left; }
+/* Decorative art is the card's first child; the copy stays above it. */
+.b-news-week-card > :not(.b-tile__art):not(.b-motif),
+.b-news-event > :not(.b-tile__art):not(.b-motif),
+.b-news-error > :not(.b-tile__art):not(.b-motif) { position: relative; z-index: 1; }
+.b-news-event__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.b-news-event__clock { display: grid; gap: 2px; min-width: 0; }
+.b-news-event__time { font: 700 26px/1 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
+.b-news-event__utc { color: color-mix(in srgb, currentColor 65%, transparent);
+  font: 600 9.5px 'JetBrains Mono', monospace; letter-spacing: .1em; }
+.b-news-event__marks { display: flex; align-items: center; gap: 10px; flex: none; }
+.b-news-event__country { padding: 5px 10px; border-radius: 10px; background: rgba(0, 0, 0, .25);
+  font: 600 10px 'JetBrains Mono', monospace; letter-spacing: .1em; }
+.b-news-event__title { margin: 0; font: 700 18px/1.16 'Space Grotesk', sans-serif; letter-spacing: -.02em; }
+.b-news-event__period { margin: 0; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 11px; }
+.b-news-event__values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.b-news-event__value { display: grid; gap: 3px; min-width: 0; padding: 8px 10px;
+  border-radius: 14px; background: rgba(0, 0, 0, .24); }
+.b-news-event__value-key { color: color-mix(in srgb, currentColor 62%, transparent);
+  font: 600 8.5px 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.b-news-event__value-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 12px 'JetBrains Mono', monospace; }
+
 .b-news-impact { display: inline-flex; flex: none; align-items: flex-end; gap: 2.5px; height: 14px;
   color: var(--impact-active, var(--accent)); }
 .b-news-impact > i { display: block; width: 3.5px; border-radius: 2px; background: color-mix(in srgb, currentColor 22%, transparent); }
 .b-news-impact > i.is-on { background: currentColor; }
+
+.b-news-error { display: grid; gap: 12px; }
+.b-news-error__head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.b-news-error__mark { display: grid; place-items: center; flex: none; width: 42px; height: 42px;
+  border-radius: 50%; background: color-mix(in srgb, var(--rose) 22%, transparent); color: var(--rose); }
+.b-news-error__copy { display: grid; gap: 4px; min-width: 0; }
+.b-news-error__title { font: 700 19px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.03em; }
+.b-news-error__hint { margin: 0; color: color-mix(in srgb, currentColor 74%, transparent); font-size: 11px; }
+.b-news-error__actions { display: flex; gap: 8px; }
+
+.b-news-detail__body { gap: 12px; }
+.b-news-detail__values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.b-news-detail__value { display: grid; gap: 4px; min-width: 0; }
+.b-news-detail__value-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 18px/1.1 'JetBrains Mono', monospace; }
+
+.b-news-sheet > .b-news-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 14px 2px; border: 0; border-bottom: 1px solid var(--hairline);
+  background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
+.b-news-sheet-row__label { font: 700 15px 'Space Grotesk', sans-serif; letter-spacing: -.02em; }
+.b-news-sheet-row__check { display: grid; place-items: center; color: var(--accent); }
+.b-news-sheet-row__check > svg { display: block; width: 18px; height: 18px; }
 
 /* A compact, touch-friendly HSV picker used instead of the browser's native popup. */
 .color-picker-layer--bento { position: fixed; inset: 0; z-index: 2400; display: grid; place-items: center; padding: 16px;

@@ -524,6 +524,13 @@ export default async function marketsView(ctx, container, feature) {
   // the floating control strip drawn over the candles; the module fills it.
   const replayOverlay = el('div', { class: 'chart-replay-host' });
   let replaying = false;
+  /**
+   * The provider code the running replay reveals (`XAUUSD`), and a stamp that
+   * makes the newest pane repaint win — `candlesAt` is async, so two ticks can
+   * have a request in flight at once and the older answer must not land last.
+   */
+  let replayCode = '';
+  let replayPanePaint = 0;
   function snapshotForJournal(replayFlag) {
     const rawSymbol = snapshot.liveSymbol || snapshot.symbol || '';
     const bare = String(rawSymbol).split(':').pop().toUpperCase();
@@ -586,8 +593,11 @@ export default async function marketsView(ctx, container, feature) {
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
         replaying = true;
+        replayCode = bareCode(payload?.symbol) || replayCode;
         snapshot = { ...snapshot, ...payload, liveSymbol };
         chart.update(snapshot);
+        // Every other cell follows the same moment, at its own timeframe.
+        paintReplayPanes();
         renderIntervals();
         renderHead();
       },
@@ -596,12 +606,21 @@ export default async function marketsView(ctx, container, feature) {
       /** Hand the chart back to the live feed when the replay closes. */
       exit: () => {
         replaying = false;
+        replayCode = '';
+        replayPanePaint += 1;
         historyDialog = null;
         replayOverlay.replaceChildren();
         chart.update(snapshot);
+        // A pane that was showing revealed history still holds those candles;
+        // drop them so the next live update repaints from the feed it belongs to.
+        for (const [index, entry] of paneCharts.entries()) {
+          delete entry.replaySnapshot;
+          entry.label.textContent = paneLabelText(entry.snapshot, index);
+        }
         // Ask the phone for the live chart again: applyChart resets the symbol,
         // interval, candles and drawings to what the feed actually holds.
         api.get('/api/markets/chart').then((fresh) => applyChart(fresh)).catch(() => {});
+        api.get('/api/markets/panes').then((fresh) => applyPanes(fresh)).catch(() => {});
       },
     };
     activeReplayHost = replayHost;
@@ -2327,6 +2346,55 @@ export default async function marketsView(ctx, container, feature) {
     return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
+  /** The bare code of a symbol (`OANDA:XAUUSD` -> `XAUUSD`). */
+  const bareCode = (symbol) => String(symbol || '').split(':').pop().replace(/^(?:HISTDATA|DUKASCOPY):/i, '').toUpperCase();
+
+  /** True when this pane shows the instrument the replay is revealing. */
+  function paneFollowsReplay(pane) {
+    if (!replaying || !replayCode) return false;
+    const code = bareCode(pane?.symbol || snapshot.liveSymbol || snapshot.symbol);
+    return !code || code === replayCode;
+  }
+
+  /**
+   * Extra panes follow the replay.
+   *
+   * Split view is several timeframes of one instrument, so the panes have to show
+   * the moment the replay is revealing — the replay's own tape aggregated to their
+   * own interval, ending at the revealed bar. They used to keep the live feed,
+   * which made a split chart with a replay read as one chart from 2009 and three
+   * from today, and a pane that had not loaded yet sat on "Requesting candles…"
+   * while the replay ran right next to it.
+   *
+   * The pane keeps its own symbol and interval: drawings are stored per
+   * `symbol|interval`, and the label says REPLAY so the cell is never confused
+   * with a live chart. The candles come from the replay's host, the same
+   * `candlesAt` the journal's timeframe capture uses.
+   */
+  async function paintReplayPanes() {
+    if (!replaying || typeof activeReplayHost?.candlesAt !== 'function') return;
+    const stamp = ++replayPanePaint;
+    const targets = [...paneCharts.entries()].filter(([, entry]) => paneFollowsReplay(entry.snapshot));
+    for (const [index, entry] of targets) {
+      const minutes = minutesForInterval(entry.snapshot?.interval || '1');
+      let candles = [];
+      try { candles = await activeReplayHost.candlesAt(minutes); } catch { candles = []; }
+      if (disposed || stamp !== replayPanePaint || !replaying || paneCharts.get(index) !== entry) continue;
+      if (!Array.isArray(candles) || candles.length === 0) continue;
+      entry.replaySnapshot = {
+        ...(entry.snapshot || {}),
+        candles,
+        replay: true,
+        loading: false,
+        failed: false,
+        status: 'Replay',
+        timeframeLabel: `${labelForMinutes(minutes)} REPLAY`,
+      };
+      entry.chart.update(entry.replaySnapshot);
+      entry.label.textContent = `${paneLabelText(entry.snapshot, index)} \u00b7 REPLAY`;
+    }
+  }
+
   // Per-pane drawing persistence so extra panes can be drawn on, not just pane 0.
   function paneDrawingKey(pane) { return `yildirim.webDrawings.${pane?.symbol || ''}|*`; }
   function persistDrawingsForPane(pane, list) {
@@ -2496,6 +2564,8 @@ export default async function marketsView(ctx, container, feature) {
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);
     }
+    // A layout opened during a replay gets the replay's moment, not the feed's.
+    if (replaying) paintReplayPanes();
     paintPaneFocus();
     if (focusedSnapshot().requestedBars) historySelect.value = String(focusedSnapshot().requestedBars);
     renderPairs();
@@ -2778,6 +2848,17 @@ export default async function marketsView(ctx, container, feature) {
     if (!data || !Number.isInteger(data.index) || data.index === 0) return;
     const entry = paneCharts.get(data.index);
     if (!entry) return;
+    // While a replay owns the card, a live pane update may change which
+    // instrument or timeframe the cell is on — but its candles belong to the
+    // replay, so the feed's tape is dropped and the cell is re-aggregated.
+    if (replaying && paneFollowsReplay({ ...entry.snapshot, ...data })) {
+      delete data.candles;
+      entry.snapshot = { ...entry.snapshot, ...data };
+      entry.label.textContent = paneLabelText(entry.snapshot, data.index);
+      paintReplayPanes();
+      scheduleInsights();
+      return;
+    }
     if ((data.symbol && data.symbol !== entry.snapshot?.symbol) || (data.interval && data.interval !== entry.snapshot?.interval)) {
       insightGeneration += 1; entry.indicatorResults = []; entry.chart.setInsights(null);
     }

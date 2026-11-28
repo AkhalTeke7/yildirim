@@ -223,7 +223,20 @@ check("?: return null" not in state.split("internal fun rememberChartReplay", 1)
 check("marketHasSeries" in state and "marketHasSeries" in overlay and "marketHasSeries" in bento_phone,
       "the prompts must say when the market itself has no Dukascopy series")
 
-# --------------------------------------------------------------- 7. store paths
+# ------------------------------- 7. shapes that do not survive a rename
+# Two real compile failures from the picker work, both invisible to every other
+# guard: a string that still interpolated the removed `symbol` parameter, and
+# `Dossier.corner(` in a new file that never imported the extension.
+for path, text in ((OVERLAY, overlay), (BENTO_PHONE, bento_phone)):
+    check(not re.search(r"\$symbol\b", text),
+          f"{path} interpolates `$symbol`, which is no longer a parameter of these prompts")
+for path in (PICKER_KT, OVERLAY, BENTO_PHONE):
+    text = read(path)
+    if "Dossier.corner(" in text:
+        check("import com.pricealert.dossier.ui.theme.corner" in text,
+              f"{path} calls Dossier.corner() without importing it")
+
+# --------------------------------------------------------------- 8. store paths
 for name in ("first", "last", "atOrAfter", "next", "range", "aggregate", "importDay", "downloaded", "deleteSymbol"):
     check(f"fun {name}(" in store, f"ReplayStore has no {name}(), a path the replay needs")
 

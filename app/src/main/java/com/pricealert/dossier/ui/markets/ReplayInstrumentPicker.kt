@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.corner
 
 /**
  * The instrument list, shared by the classic dialog and the Bento sheet.

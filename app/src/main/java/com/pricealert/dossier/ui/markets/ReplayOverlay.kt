@@ -240,7 +240,7 @@ internal fun ReplayStartDialog(
                 }, enabled = state.available && !state.downloading && !state.busy)
             }
             if (confirmDelete) {
-                Text("Delete every downloaded $symbol bar from this phone?", color = palette.bone, fontSize = 11.sp)
+                Text("Delete every downloaded ${state.symbol} bar from this phone?", color = palette.bone, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DossierButton("Confirm delete", { state.deleteHistory(scope); confirmDelete = false })
                     DossierButton("Cancel", { confirmDelete = false })

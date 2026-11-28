@@ -139,7 +139,7 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
                 enabled = !state.downloading && !state.busy)
         }
         if (confirmDelete) {
-            BentoHint("Delete every downloaded $symbol bar from this phone?")
+            BentoHint("Delete every downloaded ${state.symbol} bar from this phone?")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BentoPillButton("Cancel", { confirmDelete = false }, Modifier.weight(1f), BentoButtonVariant.GHOST,
                     enabled = !state.busy)

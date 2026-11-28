@@ -44,6 +44,27 @@ internal object DukascopyProtocol {
     const val ORIGIN = "https://datafeed.dukascopy.com"
     const val FEED = "$ORIGIN/datafeed"
 
+    /**
+     * An optional cache standing in front of the provider, or null for the provider.
+     *
+     * Only the host changes: the path a day is asked for is the provider's own
+     * (`/datafeed/EURUSD/2016/03/15/BID_candles_min_1.bi5`), so a mirror that keeps
+     * the path — a Cloudflare Worker in front of the feed, or this project's own
+     * `tools/mirror/` — is a one-line switch and cannot invent candles. Anything
+     * that is not an `https://` origin is ignored, so a typo fails over to the
+     * provider instead of breaking every download.
+     */
+    @Volatile
+    var mirrorFeed: String? = null
+
+    /** Where [dayUrl] actually points: [mirrorFeed] when it is set and usable. */
+    val feed: String
+        get() = mirrorFeed
+            ?.trim()
+            ?.trimEnd('/')
+            ?.takeIf { it.startsWith("https://") && it.length > "https://".length }
+            ?: FEED
+
     /** Bytes per M1 candle record, and the two fixed sizes used below. */
     const val RECORD_BYTES = 24
 

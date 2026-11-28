@@ -7,17 +7,20 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pricealert.dossier.data.ai.providerById
 import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.ui.i18n.AppLanguage
 import com.pricealert.dossier.ui.theme.ThemeMode
 import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "price_alert_settings")
 
-/** One locally-saved credential set per AI provider — keys never leave the phone. */
+/** One locally-saved credential set — keys never leave the phone. */
 data class ProviderConfig(
     val id: String,
     val apiKey: String = "",
@@ -25,6 +28,28 @@ data class ProviderConfig(
     val baseUrl: String = "",
     val active: Boolean = false,
 )
+
+/**
+ * A named credential. A provider can hold several — a personal key next to a
+ * work key, two accounts with different quotas — and each carries its own model,
+ * because that is what the key pays for. The name is what the list shows, so two
+ * OpenAI keys are told apart before either is used.
+ *
+ * [id] is stable (the provider id for the first key, then `openai-2`, `openai-3`
+ * …) and is what [AppSettings.activeKey] points at; [providerId] says which
+ * catalogue entry the credential speaks to.
+ */
+data class ProviderKey(
+    val id: String,
+    val providerId: String,
+    val name: String,
+    val apiKey: String = "",
+    val model: String = "",
+    val baseUrl: String = "",
+)
+
+fun ProviderKey.toConfig(): ProviderConfig =
+    ProviderConfig(id = providerId, apiKey = apiKey, model = model, baseUrl = baseUrl)
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
@@ -36,8 +61,10 @@ data class AppSettings(
     val themeFilled: String = "",
     val language: AppLanguage = AppLanguage.EN,
     val hiddenPairs: List<String> = emptyList(),
-    val activeProvider: String = "demo",
-    val providers: Map<String, ProviderConfig> = emptyMap(),
+    /** Every named credential, in the order they were added. */
+    val keys: List<ProviderKey> = emptyList(),
+    /** The credential chat uses: a [ProviderKey.id], or `demo` for the free channel. */
+    val activeKey: String = "demo",
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
     val baleBotToken: String = "",
@@ -71,7 +98,32 @@ data class AppSettings(
      * values so an unknown or retired id is simply skipped when read.
      */
     val pinnedDrawingTools: String = "",
-)
+) {
+    fun keyById(id: String): ProviderKey? = keys.firstOrNull { it.id == id }
+
+    fun keysFor(providerId: String): List<ProviderKey> = keys.filter { it.providerId == providerId }
+
+    /** The provider's first credential — what a one-key screen means by "the key". */
+    fun primaryKey(providerId: String): ProviderKey? = keysFor(providerId).firstOrNull()
+
+    /** The credential chat is using; null means the keyless demo channel. */
+    val activeKeyOrNull: ProviderKey? get() = keyById(activeKey)
+
+    /** The catalogue id behind [activeKey] — a key's provider, or `demo`. */
+    val activeProviderId: String
+        get() = activeKeyOrNull?.providerId ?: activeKey.ifBlank { "demo" }
+
+    /**
+     * The one-key view of the vault, for the screens that predate named keys:
+     * each provider's first credential. New screens read [keys] directly.
+     */
+    val providers: Map<String, ProviderConfig>
+        get() = keys.groupBy { it.providerId }
+            .mapValues { (_, list) -> list.first().toConfig() }
+
+    /** Kept for those same screens: the provider, not the credential, is active. */
+    val activeProvider: String get() = activeProviderId
+}
 
 class SettingsStore(private val context: Context) {
 
@@ -88,6 +140,8 @@ class SettingsStore(private val context: Context) {
         val BALE_TOKEN = stringPreferencesKey("bale_bot_token")
         val BALE_CHAT = stringPreferencesKey("bale_chat_id")
         val PROVIDERS = stringPreferencesKey("ai_providers_json")
+        val PROVIDER_KEYS = stringPreferencesKey("ai_provider_keys_json")
+        val ACTIVE_KEY = stringPreferencesKey("ai_active_key")
         val CANDLE_BULL = longPreferencesKey("candle_bull_color")
         val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
         val CANDLE_APPEARANCE = stringPreferencesKey("candle_appearance_json")
@@ -112,8 +166,8 @@ class SettingsStore(private val context: Context) {
             language = AppLanguage.fromTag(p[Keys.LANGUAGE]),
             hiddenPairs = p[Keys.HIDDEN_PAIRS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
-            activeProvider = p[Keys.ACTIVE_PROVIDER] ?: "demo",
-            providers = decodeProviders(p[Keys.PROVIDERS]),
+            keys = decodeKeys(p[Keys.PROVIDER_KEYS], p[Keys.PROVIDERS]),
+            activeKey = activeKeyOf(p[Keys.ACTIVE_KEY], p[Keys.ACTIVE_PROVIDER], p[Keys.PROVIDER_KEYS], p[Keys.PROVIDERS]),
             telegramBotToken = p[Keys.TELEGRAM_TOKEN].orEmpty(),
             telegramChatId = p[Keys.TELEGRAM_CHAT].orEmpty(),
             baleBotToken = p[Keys.BALE_TOKEN].orEmpty(),
@@ -246,10 +300,6 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun setActiveProvider(id: String) {
-        context.dataStore.edit { it[Keys.ACTIVE_PROVIDER] = id }
-    }
-
     suspend fun saveTelegram(token: String, chat: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.TELEGRAM_TOKEN] = token.trim()
@@ -278,54 +328,219 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun saveProvider(config: ProviderConfig, makeActive: Boolean) {
+    /**
+     * Saves a credential. Without [keyId] it updates the provider's first key, or
+     * creates one when the provider has none; [newKey] always creates one, which
+     * is how a second key for the same provider is added. Names are numbered
+     * here, so two OpenAI keys arrive as "OpenAI" and "OpenAI 2" and can be
+     * renamed afterwards.
+     */
+    suspend fun saveKey(
+        providerId: String,
+        apiKey: String,
+        model: String,
+        baseUrl: String,
+        keyId: String? = null,
+        name: String = "",
+        makeActive: Boolean = false,
+        newKey: Boolean = false,
+    ): ProviderKey? {
+        var saved: ProviderKey? = null
         context.dataStore.edit { prefs ->
-            val current = decodeProviders(prefs[Keys.PROVIDERS]).toMutableMap()
-            if (config.apiKey.isBlank() && config.baseUrl.isBlank() && config.model.isBlank()) {
-                current.remove(config.id)
-            } else {
-                current[config.id] = config
+            val current = decodeKeys(prefs[Keys.PROVIDER_KEYS], prefs[Keys.PROVIDERS]).toMutableList()
+            val existing = keyId?.let { id -> current.firstOrNull { it.id == id } }
+            val target = if (newKey || existing == null) null else existing
+            val next = when {
+                target != null -> target.copy(
+                    name = name.trim().ifBlank { target.name },
+                    apiKey = apiKey.ifBlank { target.apiKey },
+                    model = model.ifBlank { target.model },
+                    baseUrl = baseUrl.ifBlank { target.baseUrl },
+                )
+                else -> ProviderKey(
+                    id = autoKeyId(providerId, current),
+                    providerId = providerId,
+                    name = name.trim().ifBlank { autoKeyName(providerId, current) },
+                    apiKey = apiKey,
+                    model = model,
+                    baseUrl = baseUrl,
+                )
             }
-            prefs[Keys.PROVIDERS] = encodeProviders(current)
-            if (makeActive) prefs[Keys.ACTIVE_PROVIDER] = config.id
+            if (next.apiKey.isBlank() && next.baseUrl.isBlank() && next.model.isBlank()) {
+                // An empty save for a provider with nothing stored is a no-op, not
+                // a nameless ghost entry.
+                saved = null
+            } else {
+                val index = current.indexOfFirst { it.id == next.id }
+                if (index >= 0) current[index] = next else current.add(next)
+                prefs[Keys.PROVIDER_KEYS] = encodeKeys(current)
+                if (makeActive) prefs[Keys.ACTIVE_KEY] = next.id
+                saved = next
+            }
+        }
+        return saved
+    }
+
+    /**
+     * "OpenAI", then "OpenAI 2", "OpenAI 3" — numbered by the lowest free number,
+     * so deleting the second key and adding another reuses the name. The user can
+     * rename it afterwards; this is only what the list reads as to start with.
+     */
+    private fun autoKeyName(providerId: String, keys: List<ProviderKey>): String {
+        val base = providerById(providerId)?.name ?: providerId
+        val taken = keys.filter { it.providerId == providerId }.map { it.name }.toSet()
+        if (base !in taken) return base
+        var index = 2
+        while ("$base $index" in taken) index++
+        return "$base $index"
+    }
+
+    /** The provider id for its first key, then `openai-2`, `openai-3` … */
+    private fun autoKeyId(providerId: String, keys: List<ProviderKey>): String {
+        val taken = keys.map { it.id }.toSet()
+        if (providerId !in taken) return providerId
+        var index = 2
+        while ("$providerId-$index" in taken) index++
+        return "$providerId-$index"
+    }
+
+    suspend fun renameKey(keyId: String, name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = decodeKeys(prefs[Keys.PROVIDER_KEYS], prefs[Keys.PROVIDERS]).toMutableList()
+            val index = current.indexOfFirst { it.id == keyId }
+            if (index >= 0) {
+                current[index] = current[index].copy(name = clean)
+                prefs[Keys.PROVIDER_KEYS] = encodeKeys(current)
+            }
         }
     }
 
+    suspend fun removeKey(keyId: String) {
+        context.dataStore.edit { prefs ->
+            val current = decodeKeys(prefs[Keys.PROVIDER_KEYS], prefs[Keys.PROVIDERS]).toMutableList()
+            if (current.removeAll { it.id == keyId }) {
+                prefs[Keys.PROVIDER_KEYS] = encodeKeys(current)
+            }
+            // Explicitly `demo`, not an absent preference: the old
+            // `active_provider` still exists behind it and would win the fallback.
+            if (prefs[Keys.ACTIVE_KEY].orEmpty() == keyId) prefs[Keys.ACTIVE_KEY] = "demo"
+        }
+    }
+
+    suspend fun setActiveKey(keyId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_KEY] = keyId.trim().ifBlank { "demo" }
+        }
+    }
+
+    // ---- the one-key API the older screens and routes still speak ----------
+
+    /** Upserts the provider's first credential; `clear` semantics live in the routes. */
+    suspend fun saveProvider(config: ProviderConfig, makeActive: Boolean) {
+        val existing = currentKeys().firstOrNull { it.providerId == config.id }
+        if (config.apiKey.isBlank() && config.baseUrl.isBlank() && config.model.isBlank()) {
+            removeProvider(config.id)
+            return
+        }
+        saveKey(
+            providerId = config.id,
+            apiKey = config.apiKey,
+            model = config.model,
+            baseUrl = config.baseUrl,
+            keyId = existing?.id,
+            makeActive = makeActive,
+        )
+    }
+
+    /** Drops every credential of one provider. */
     suspend fun removeProvider(id: String) {
         context.dataStore.edit { prefs ->
-            val current = decodeProviders(prefs[Keys.PROVIDERS]).toMutableMap()
-            current.remove(id)
-            prefs[Keys.PROVIDERS] = encodeProviders(current)
-            if (prefs[Keys.ACTIVE_PROVIDER] == id) prefs[Keys.ACTIVE_PROVIDER] = "demo"
+            val current = decodeKeys(prefs[Keys.PROVIDER_KEYS], prefs[Keys.PROVIDERS])
+            val kept = current.filterNot { it.providerId == id || it.id == id }
+            if (kept.size != current.size) prefs[Keys.PROVIDER_KEYS] = encodeKeys(kept)
+            val active = prefs[Keys.ACTIVE_KEY] ?: prefs[Keys.ACTIVE_PROVIDER]
+            if (active == id || kept.none { it.id == active }) prefs[Keys.ACTIVE_KEY] = "demo"
         }
     }
 
-    private fun decodeProviders(raw: String?): Map<String, ProviderConfig> {
-        if (raw.isNullOrBlank()) return emptyMap()
+    /** Old callers name a provider; activation means its first credential. */
+    suspend fun setActiveProvider(id: String) {
+        val key = currentKeys().firstOrNull { it.providerId == id }
+            ?: currentKeys().firstOrNull { it.id == id }
+        setActiveKey(key?.id ?: if (id == "demo") "demo" else id)
+    }
+
+    private suspend fun currentKeys(): List<ProviderKey> = settings.first().keys
+
+    // ---- storage ------------------------------------------------------------
+
+    /**
+     * Named credentials, with the pre-name layout read as the first step of the
+     * migration: `ai_providers_json` held one config per provider, so each of
+     * those becomes that provider's first key (same id, catalogue name, same
+     * active flag). The first write stores the new list and the old object stops
+     * being read.
+     */
+    private fun decodeKeys(rawKeys: String?, rawLegacy: String?): List<ProviderKey> {
+        if (!rawKeys.isNullOrBlank()) {
+            return runCatching {
+                val array = JSONArray(rawKeys)
+                (0 until array.length()).mapNotNull { index ->
+                    val o = array.optJSONObject(index) ?: return@mapNotNull null
+                    val providerId = o.optString("providerId").ifBlank { return@mapNotNull null }
+                    ProviderKey(
+                        id = o.optString("id").ifBlank { providerId },
+                        providerId = providerId,
+                        name = o.optString("name").ifBlank { providerById(providerId)?.name ?: providerId },
+                        apiKey = o.optString("apiKey"),
+                        model = o.optString("model"),
+                        baseUrl = o.optString("baseUrl"),
+                    )
+                }
+            }.getOrDefault(emptyList())
+        }
+        if (rawLegacy.isNullOrBlank()) return emptyList()
         return runCatching {
-            val obj = JSONObject(raw)
-            obj.keys().asSequence().associateWith { key ->
-                val o = obj.getJSONObject(key)
-                ProviderConfig(
-                    id = key,
+            val obj = JSONObject(rawLegacy)
+            obj.keys().asSequence().mapNotNull { id ->
+                val o = runCatching { obj.getJSONObject(id) }.getOrNull() ?: return@mapNotNull null
+                val key = ProviderKey(
+                    id = id,
+                    providerId = id,
+                    name = providerById(id)?.name ?: id,
                     apiKey = o.optString("apiKey"),
                     model = o.optString("model"),
                     baseUrl = o.optString("baseUrl"),
-                    active = o.optBoolean("active"),
                 )
-            }
-        }.getOrDefault(emptyMap())
+                key.takeIf { it.apiKey.isNotBlank() || it.baseUrl.isNotBlank() || it.model.isNotBlank() }
+            }.toList()
+        }.getOrDefault(emptyList())
     }
 
-    private fun encodeProviders(map: Map<String, ProviderConfig>): String {
-        val obj = JSONObject()
-        map.forEach { (id, c) ->
-            obj.put(id, JSONObject()
-                .put("apiKey", c.apiKey)
-                .put("model", c.model)
-                .put("baseUrl", c.baseUrl)
-                .put("active", c.active))
+    /** `ai_active_key`, or the old `active_provider` pointing at the migrated list. */
+    private fun activeKeyOf(rawKey: String?, rawLegacyProvider: String?, rawKeys: String?, rawLegacy: String?): String {
+        if (!rawKey.isNullOrBlank()) return rawKey
+        val legacy = rawLegacyProvider.orEmpty().trim()
+        if (legacy.isEmpty() || legacy == "demo") return "demo"
+        val keys = decodeKeys(rawKeys, rawLegacy)
+        return keys.firstOrNull { it.id == legacy }?.id
+            ?: keys.firstOrNull { it.providerId == legacy }?.id
+            ?: legacy
+    }
+
+    private fun encodeKeys(keys: List<ProviderKey>): String {
+        val array = JSONArray()
+        keys.forEach { key ->
+            array.put(JSONObject()
+                .put("id", key.id)
+                .put("providerId", key.providerId)
+                .put("name", key.name)
+                .put("apiKey", key.apiKey)
+                .put("model", key.model)
+                .put("baseUrl", key.baseUrl))
         }
-        return obj.toString()
+        return array.toString()
     }
 }

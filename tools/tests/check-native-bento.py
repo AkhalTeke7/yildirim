@@ -146,7 +146,9 @@ assert "MarkdownContent(message.content)" in bento_tools, "native assistant repl
 assert 'composable("settings/ai/custom")' in bento_shell
 assert 'routeParts.getOrNull(1) == "custom"' in bento_settings
 assert 'PROVIDER_CATALOG.filter { it.id == "custom" }' in bento_settings
-assert 'savedConfig?.baseUrl' in bento_settings and 'BentoInput(baseUrlValue' in bento_settings
+# The editor's endpoint field reads the credential being edited (or the catalogue
+# default for a new key), so a second key keeps its own base URL.
+assert 'editingKey?.baseUrl' in bento_settings and 'BentoInput(baseUrlValue' in bento_settings
 # Same FeatureGate rules as Classic, on routes, drawer and bottom nav.
 assert "Gated(feature) { screen() }" in bento_shell
 assert "fun bentoGateFor(route: String): String?" in bento_document

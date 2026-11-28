@@ -1264,6 +1264,9 @@ private fun BentoSettingsControls(scope: BentoWorkspaceScope) {
     var providerKey by remember { mutableStateOf("") }
     var providerModel by remember { mutableStateOf("") }
     var providerId by remember { mutableStateOf(PROVIDER_CATALOG.firstOrNull()?.id ?: "demo") }
+    // Which named credential the sheet is writing; "" adds a new one.
+    var providerKeyId by remember { mutableStateOf("") }
+    var providerName by remember { mutableStateOf("") }
     flash?.let { BentoNotice(it) }
     BentoNotice(notice)
     BentoControlGroup("Appearance") {
@@ -1279,7 +1282,18 @@ private fun BentoSettingsControls(scope: BentoWorkspaceScope) {
     }
     BentoControlGroup("AI providers") {
         BentoActionChips(PROVIDER_CATALOG.map { catalog ->
-            catalog.id to { providerId = catalog.id; providerSheet = true }
+            val keys = settings.keysFor(catalog.id)
+            catalog.id to {
+                providerId = catalog.id
+                // Open the live key (or the first) so the sheet edits a real
+                // credential, not a blank that would overwrite it.
+                val key = keys.firstOrNull { it.id == settings.activeKey } ?: keys.firstOrNull()
+                providerKeyId = key?.id ?: ""
+                providerName = key?.name ?: ""
+                providerModel = key?.model ?: catalog.defaultModel
+                providerKey = ""
+                providerSheet = true
+            }
         })
         BentoHint("Active: ${settings.activeProvider}")
     }
@@ -1303,24 +1317,56 @@ private fun BentoSettingsControls(scope: BentoWorkspaceScope) {
     if (providerSheet) {
         val catalog = PROVIDER_CATALOG.firstOrNull { it.id == providerId }
         BentoSheet(catalog?.name ?: "Provider", "Settings & API Keys", { providerSheet = false }) {
+            if (catalog != null) {
+                val keys = settings.keysFor(catalog.id)
+                if (keys.isNotEmpty()) {
+                    // The stored credentials, by name — tapping one switches the
+                    // sheet to that key instead of writing over the first.
+                    BentoActionChips(keys.map { key ->
+                        (if (key.id == providerKeyId) "● ${key.name}" else key.name) to {
+                            providerKeyId = key.id
+                            providerName = key.name
+                            providerModel = key.model.ifBlank { catalog.defaultModel }
+                            providerKey = ""
+                        }
+                    } + ("+ New key" to {
+                        providerKeyId = ""
+                        providerName = ""
+                        providerModel = catalog.defaultModel
+                        providerKey = ""
+                    }))
+                    BentoHint(if (providerKeyId.isBlank()) "Adding a new key" else "Editing ${providerName}")
+                }
+            }
+            BentoInput(providerName, { providerName = it }, "Key name", placeholder = catalog?.name ?: "")
             BentoInput(providerKey, { providerKey = it }, "API key", placeholder = "Paste the API key")
             BentoInput(providerModel, { providerModel = it }, "Model", placeholder = catalog?.defaultModel ?: "")
             if (catalog != null) {
+                val targetId = providerKeyId.ifBlank { null }
                 BentoActionChips(listOf(
                     "Save" to {
-                        vm.saveProvider(catalog, providerKey, providerModel, "", false)
+                        vm.saveProvider(catalog, providerKey, providerModel, "", false, targetId, targetId == null, providerName)
                         notice = "Provider saved"
                     },
                     "Save & activate" to {
-                        vm.saveProvider(catalog, providerKey, providerModel, "", true)
+                        vm.saveProvider(catalog, providerKey, providerModel, "", true, targetId, targetId == null, providerName)
                         notice = "Provider activated"
                     },
                     "Test" to {
-                        vm.testProvider(catalog, providerKey, providerModel, "")
+                        vm.testProvider(catalog, providerKey, providerModel, "", targetId)
                         notice = "Provider test started"
                     },
-                    "Activate" to { vm.activateProvider(catalog); notice = "Provider activated" },
-                    "Remove" to { vm.removeProvider(catalog); notice = "Provider removed" },
+                    "Activate" to {
+                        val stored = settings.keysFor(catalog.id)
+                        val key = stored.firstOrNull { it.id == settings.activeKey } ?: stored.firstOrNull()
+                        if (key != null) vm.activateKey(key) else vm.activateProvider(catalog)
+                        notice = "Provider activated"
+                    },
+                    "Remove" to {
+                        val key = targetId?.let { id -> settings.keyById(id) }
+                        if (key != null) vm.removeKey(key) else vm.removeProvider(catalog)
+                        notice = "Provider removed"
+                    },
                 ))
             }
         }

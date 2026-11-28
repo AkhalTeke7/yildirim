@@ -304,6 +304,78 @@ across them:
 (`check-sessions-clock.py` runs it and pins the stylesheet and the phone's
 mirror).
 
+## A provider holds keys, not a key
+
+A provider used to own exactly one credential: `ai_providers_json` was an object
+keyed by provider id, one `ProviderConfig` each. A personal OpenAI key and a work
+one could not coexist, and there was no way to say which account was paying.
+
+The vault is a **list** now. `ProviderKey` carries a stable id, a provider id, a
+name, and its own key, model and endpoint — because the model is what the key
+pays for, not what the provider is. `ai_active_key` names the one credential chat
+uses; `GET /api/ai/providers` returns `activeKey` plus a `keys` array per
+provider, and the old fields (`hasKey`, `apiKey`, `model`, `active`) still
+describe the provider's **first** key so no older screen breaks. `AppSettings`
+does the same in Kotlin: `providers` and `activeProvider` are derived views over
+`keys` / `activeKeyOrNull`.
+
+Names are automatic — "OpenAI", then "OpenAI 2", "OpenAI 3" by the lowest free
+number — and editable afterwards (`POST /api/ai/providers/rename`). Ids follow
+the same rule: `openai`, `openai-2`, `openai-3`.
+
+The screens agree on one gesture:
+
+* saving a key **closes the editor and shows the list**, so the freshly named
+  credential is visible where it belongs;
+* the list is its own page — the Bento keys sheet, the Classic panel's indented
+  rows, the phone's `ProviderCard` key rows — and it offers "Add another key"
+  from there, which is how a second key gets added;
+* one key is live at a time, app-wide. Activating a key activates its provider.
+
+`POST /api/ai/providers` writes exactly one credential: `keyId` edits that key,
+`newKey: true` (with no `keyId`) adds another, and a blank `apiKey` keeps what is
+stored. `clear` no longer just blanks the field — it removes that key, or the
+provider's last credential, which is what it always meant. `DELETE
+/api/ai/providers/{id}` removes one key when `{id}` names a key and all of a
+provider's keys when it names a provider.
+
+The migration is the delicate part: `decodeKeys` still reads the old
+provider-keyed object when `ai_provider_keys_json` is absent, so every stored key
+survives as entry #1 with its provider's name, and `active_provider` maps onto
+the matching key. Nothing writes the old shape any more.
+
+`tools/tests/check-provider-keys.py` pins the storage shape, the migration, the
+route contract, the runtime resolution in `AiChatRunner`, and every surface:
+Bento web keys sheet, Classic panel, phone Settings pane, Bento phone AI pane,
+and both chat labels.
+
+## An answer's ink belongs to its bubble
+
+The AI answer is a tinted tile (`.b-ai-bubble`, the teal voice; the phone calls it
+`BentoAiAnswerTile` with `MarkdownTone(ink = onTeal)`). Every mark the answer
+renders — a quote, a table, a code plate, a link — has to take that tile's ink,
+because the page tokens were chosen for an untinted surface:
+
+| Mark | Before | After |
+| --- | --- | --- |
+| quote | `--ink-dim` text, `--accent` rule | the answer's ink at 88%, rule from the same ink |
+| link | fixed lime `#d8ff6a` | the answer's ink, underlined |
+| code plate | `--ghost` fill, bubble ink on top | its own dark plate with white text |
+| table borders | `--hairline` | a mix of the answer's ink |
+
+Why it mattered: "Risk note: this channel is a static sample, not market advice"
+was a `>` line at the end of the demo answer, and `--ink-dim` on the tile
+measures 1.8:1 (day), 2.2:1 (night), 2.2:1 (dawn) and 2.4:1 (navy) — invisible in
+every theme that ships, while the body text one row above it read fine. The
+bubble's own ink at 88% measures 5.2, 7.9, 6.4 and 6.4:1 on the same four.
+
+Two blocks in `bento.css` styled these marks with equal specificity and
+disagreed; one opinion is left, and it lives in the "AI Markdown lives on a
+coloured answer bubble" block. `tools/tests/ai-bubble-ink.mjs` renders the demo
+answer; `check-ai-bubble-ink.py` scans every `.b-ai-message .markdown` rule for
+page tokens, allows exactly one ink rule per mark, checks the phone's tone, and
+runs the render.
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the

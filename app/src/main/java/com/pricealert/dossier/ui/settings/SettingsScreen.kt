@@ -62,6 +62,7 @@ import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.ProviderConfig
+import com.pricealert.dossier.data.ProviderKey
 import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
 import com.pricealert.dossier.data.ai.ProviderCatalog
 import com.pricealert.dossier.data.ai.maskKey
@@ -86,6 +87,7 @@ import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
 import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -158,59 +160,108 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveProvider(catalog: ProviderCatalog, apiKey: String, model: String, baseUrl: String, makeActive: Boolean) =
-        viewModelScope.launch {
-            val keyError = if (apiKey.isNotBlank()) validateKey(apiKey) else null
-            if (keyError != null) {
-                _flash.value = keyError
-                return@launch
-            }
-            if (catalog.requiresBaseUrl && baseUrl.isBlank()) {
-                _flash.value = "Base URL is required for the custom endpoint"
-                return@launch
-            }
-            // A blank field means "keep the key already saved on this device".
-            val existingKey = settings.value.providers[catalog.id]?.apiKey.orEmpty()
-            val finalKey = apiKey.trim().ifBlank { existingKey }
-            if (finalKey.isBlank()) {
-                _flash.value = "Paste an API key before saving"
-                return@launch
-            }
+    /**
+     * Saves one named credential. [keyId] edits that key, a blank [keyId] with
+     * [newKey] adds another to the same provider, and no [keyId] at all writes the
+     * provider's first key. Blank fields keep what is already stored, exactly as
+     * before, so a masked value can never overwrite a real key.
+     */
+    fun saveProvider(
+        catalog: ProviderCatalog,
+        apiKey: String,
+        model: String,
+        baseUrl: String,
+        makeActive: Boolean,
+        keyId: String? = null,
+        newKey: Boolean = false,
+        name: String = "",
+    ) = viewModelScope.launch {
+        val existing = keyId?.let { id -> settings.value.keyById(id) }
+        val keyError = if (apiKey.isNotBlank()) validateKey(apiKey) else null
+        if (keyError != null) {
+            _flash.value = keyError
+            return@launch
+        }
+        if (catalog.requiresBaseUrl && baseUrl.isBlank() && existing == null) {
+            _flash.value = "Base URL is required for the custom endpoint"
+            return@launch
+        }
+        val finalKey = apiKey.trim().ifBlank { existing?.apiKey.orEmpty() }
+        if (finalKey.isBlank()) {
+            _flash.value = "Paste an API key before saving"
+            return@launch
+        }
+        val saved = container.settings.saveKey(
+            providerId = catalog.id,
+            apiKey = finalKey,
+            model = model.trim(),
+            baseUrl = baseUrl.trim().ifBlank { existing?.baseUrl ?: catalog.baseUrl },
+            keyId = keyId,
+            name = name,
+            makeActive = makeActive,
+            newKey = newKey && keyId == null,
+        )
+        // `saveKey` activates as it writes, so there is nothing more to do here.
+        if (saved == null) {
+            _flash.value = "Nothing to save — paste an API key"
+            return@launch
+        }
+        _flash.value = "${saved.name} saved on this device"
+    }
+
+    fun testProvider(
+        catalog: ProviderCatalog,
+        apiKey: String,
+        model: String,
+        baseUrl: String,
+        keyId: String? = null,
+    ) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            val existing = keyId?.let { id -> settings.value.keyById(id) }
             val config = ProviderConfig(
                 id = catalog.id,
-                apiKey = finalKey,
+                apiKey = apiKey.trim().ifBlank { existing?.apiKey.orEmpty() },
                 model = model.trim(),
-                baseUrl = baseUrl.trim(),
+                baseUrl = baseUrl.trim().ifBlank { existing?.baseUrl ?: catalog.baseUrl },
             )
-            container.settings.saveProvider(config, makeActive)
-            if (makeActive) container.settings.setActiveProvider(catalog.id)
-            _flash.value = "${catalog.name} saved on this device"
+            val result = container.aiEngine.testKey(catalog, config)
+            _flash.value = result.getOrElse { it.message ?: "Test failed" }
+        } finally {
+            _busy.value = false
         }
+    }
 
-    fun testProvider(catalog: ProviderCatalog, apiKey: String, model: String, baseUrl: String) =
-        viewModelScope.launch {
-            _busy.value = true
-            try {
-                val config = ProviderConfig(
-                    id = catalog.id,
-                    apiKey = apiKey.trim().ifBlank { settings.value.providers[catalog.id]?.apiKey.orEmpty() },
-                    model = model.trim(),
-                    baseUrl = baseUrl.trim(),
-                )
-                val result = container.aiEngine.testKey(catalog, config)
-                _flash.value = result.getOrElse { it.message ?: "Test failed" }
-            } finally {
-                _busy.value = false
-            }
+    fun renameKey(keyId: String, name: String) = viewModelScope.launch {
+        val clean = name.trim()
+        if (clean.isBlank()) {
+            _flash.value = "A key needs a name"
+            return@launch
         }
+        container.settings.renameKey(keyId, clean)
+        _flash.value = "Renamed to \"$clean\""
+    }
 
+    fun removeKey(key: ProviderKey) = viewModelScope.launch {
+        container.settings.removeKey(key.id)
+        _flash.value = "${key.name} removed"
+    }
+
+    fun activateKey(key: ProviderKey) = viewModelScope.launch {
+        container.settings.setActiveKey(key.id)
+        _flash.value = "${key.name} is now used in chat"
+    }
+
+    /** Drops every credential of one provider. */
     fun removeProvider(catalog: ProviderCatalog) = viewModelScope.launch {
         container.settings.removeProvider(catalog.id)
         _flash.value = "${catalog.name} removed"
     }
 
     fun activateProvider(catalog: ProviderCatalog) = viewModelScope.launch {
-        container.settings.setActiveProvider(catalog.id)
+        val key = container.settings.settings.first().primaryKey(catalog.id)
+        if (key != null) container.settings.setActiveKey(key.id)
+        else container.settings.setActiveProvider(catalog.id)
         _flash.value = "${catalog.name} is now used in chat"
     }
 
@@ -538,11 +589,11 @@ fun SettingsScreen(
         }
 
         item(key = "providers") {
-            val savedCount = settings.providers.values.count { it.apiKey.isNotBlank() }
+            val savedCount = settings.keys.count { it.apiKey.isNotBlank() }
             SettingsPaneCard(
                 pane = SettingsPane.PROVIDERS,
                 open = openPane == SettingsPane.PROVIDERS,
-                summary = "$savedCount of ${PROVIDER_CATALOG.size} with keys",
+                summary = if (savedCount == 1) "1 key stored" else "$savedCount keys stored",
                 onToggle = { openPane = if (openPane == SettingsPane.PROVIDERS) null else SettingsPane.PROVIDERS },
             ) {
                 Text(
@@ -560,18 +611,19 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 PROVIDER_CATALOG.forEach { catalog ->
-                    val saved = settings.providers[catalog.id]
                     ProviderCard(
                         catalog = catalog,
-                        saved = saved,
-                        isActive = settings.activeProvider.ifBlank { "demo" } == catalog.id,
+                        keys = settings.keysFor(catalog.id),
+                        activeKeyId = settings.activeKey,
                         busy = busy,
-                        onSave = { key, model, baseUrl, activate ->
-                            viewModel.saveProvider(catalog, key, model, baseUrl, activate)
+                        onSave = { keyId, newKey, name, key, model, baseUrl, activate ->
+                            viewModel.saveProvider(catalog, key, model, baseUrl, activate, keyId, newKey, name)
                         },
-                        onTest = { key, model, baseUrl ->
-                            viewModel.testProvider(catalog, key, model, baseUrl)
+                        onTest = { keyId, key, model, baseUrl ->
+                            viewModel.testProvider(catalog, key, model, baseUrl, keyId)
                         },
+                        onRemoveKey = { viewModel.removeKey(it) },
+                        onActivateKey = { viewModel.activateKey(it) },
                         onRemove = { viewModel.removeProvider(catalog) },
                         onActivate = { viewModel.activateProvider(catalog) },
                     )
@@ -731,21 +783,43 @@ private fun SettingsPaneCard(
 @Composable
 private fun ProviderCard(
     catalog: ProviderCatalog,
-    saved: ProviderConfig?,
-    isActive: Boolean,
+    keys: List<ProviderKey>,
+    activeKeyId: String,
     busy: Boolean,
-    onSave: (apiKey: String, model: String, baseUrl: String, activate: Boolean) -> Unit,
-    onTest: (apiKey: String, model: String, baseUrl: String) -> Unit,
+    onSave: (keyId: String?, newKey: Boolean, name: String, apiKey: String, model: String, baseUrl: String, activate: Boolean) -> Unit,
+    onTest: (keyId: String?, apiKey: String, model: String, baseUrl: String) -> Unit,
+    onRemoveKey: (ProviderKey) -> Unit,
+    onActivateKey: (ProviderKey) -> Unit,
     onRemove: () -> Unit,
     onActivate: () -> Unit,
 ) {
     val palette = Dossier.colors
-    var open by remember { mutableStateOf(false) }
+    var open by remember(catalog.id) { mutableStateOf(false) }
+    // null = no editor, "" = a new key, otherwise the id being edited.
+    var editorId by remember(catalog.id) { mutableStateOf<String?>(null) }
+    var name by remember(catalog.id) { mutableStateOf("") }
     var apiKey by remember(catalog.id) { mutableStateOf("") }
-    var model by remember(catalog.id) { mutableStateOf(saved?.model ?: catalog.defaultModel) }
-    var baseUrl by remember(catalog.id) { mutableStateOf(saved?.baseUrl ?: catalog.baseUrl) }
+    var model by remember(catalog.id) { mutableStateOf("") }
+    var baseUrl by remember(catalog.id) { mutableStateOf("") }
     var reveal by remember { mutableStateOf(false) }
-    val configured = catalog.keyless || !saved?.apiKey.isNullOrBlank()
+    val editing = keys.firstOrNull { it.id == editorId }
+    val configured = catalog.keyless || keys.any { it.apiKey.isNotBlank() }
+    val activeHere = keys.any { it.id == activeKeyId }
+
+    fun edit(key: ProviderKey?) {
+        editorId = key?.id ?: ""
+        name = key?.name ?: ""
+        apiKey = ""
+        model = key?.model?.ifBlank { catalog.defaultModel } ?: catalog.defaultModel
+        baseUrl = key?.baseUrl?.ifBlank { catalog.baseUrl } ?: catalog.baseUrl
+        reveal = false
+    }
+
+    // A saved new key changes the count; the editor closes and the list — with
+    // the fresh name on it — is what the card shows.
+    LaunchedEffect(keys.size, keys.map { it.name }) {
+        if (keys.isNotEmpty() && editorId == "") editorId = null
+    }
 
     DossierCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
@@ -774,7 +848,7 @@ private fun ProviderCard(
                         fontSize = 14.5.sp,
                         color = palette.bone,
                     )
-                    if (isActive) {
+                    if (activeHere) {
                         Spacer(Modifier.size(7.dp))
                         BentoIcon(Icons.Filled.CheckCircle, "Active", tint = palette.up, modifier = Modifier.size(14.dp))
                     }
@@ -784,8 +858,15 @@ private fun ProviderCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PulseDot(if (configured) palette.up else palette.dim, 7.dp)
                 Spacer(Modifier.size(6.dp))
+                // Two keys are a fact worth naming on the collapsed row: the
+                // count is what tells the user a second one is stored.
                 MonoLabel(
-                    if (configured) (saved?.apiKey?.let { maskKey(it) } ?: "Ready") else "No key",
+                    when {
+                        catalog.keyless -> "Ready"
+                        keys.isEmpty() -> "No key"
+                        keys.size == 1 -> maskKey(keys.first().apiKey) ?: "Ready"
+                        else -> "${keys.size} keys"
+                    },
                     palette.dim,
                 )
                 Spacer(Modifier.size(8.dp))
@@ -811,87 +892,192 @@ private fun ProviderCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    DossierTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = "API key",
-                        password = !reveal,
-                        placeholder = saved?.apiKey?.let { maskKey(it) ?: "Paste your ${catalog.name} API key" }
-                            ?: "Paste your ${catalog.name} API key",
-                        trailing = {
-                            IconButton(onClick = { reveal = !reveal }) {
-                                BentoIcon(
-                                    if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    null, tint = palette.muted,
-                                )
+                    // The keys themselves, each under its own name.
+                    if (keys.isEmpty()) {
+                        MonoLabel("No keys yet — add the first one below.", palette.dim)
+                    } else {
+                        keys.forEach { key ->
+                            val live = key.id == activeKeyId
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(Dossier.corner(8.dp))
+                                    .clickable { edit(key) }
+                                    .padding(vertical = 7.dp, horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PulseDot(if (live) palette.up else palette.dim, 6.dp)
+                                Spacer(Modifier.size(9.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        key.name,
+                                        fontFamily = Dossier.fonts.inter,
+                                        fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 12.5.sp,
+                                        color = palette.bone,
+                                    )
+                                    Text(
+                                        listOfNotNull(
+                                            maskKey(key.apiKey)?.takeIf { it.isNotBlank() },
+                                            key.model.ifBlank { catalog.defaultModel }.ifBlank { null },
+                                        ).joinToString(" · "),
+                                        fontFamily = Dossier.fonts.jetbrainsMono,
+                                        fontSize = 9.sp,
+                                        color = palette.dim,
+                                    )
+                                }
+                                if (live) {
+                                    BentoIcon(Icons.Filled.CheckCircle, "In use", tint = palette.up, modifier = Modifier.size(13.dp))
+                                } else {
+                                    DossierButton(
+                                        "Use",
+                                        onClick = { onActivateKey(key) },
+                                        variant = ButtonVariant.GHOST,
+                                        enabled = !busy && key.apiKey.isNotBlank(),
+                                    )
+                                }
+                                Spacer(Modifier.size(6.dp))
+                                IconButton(onClick = { onRemoveKey(key) }, enabled = !busy) {
+                                    BentoIcon(Icons.Filled.Delete, "Remove ${key.name}", tint = palette.muted, modifier = Modifier.size(15.dp))
+                                }
                             }
-                        },
-                    )
-                    if (catalog.requiresBaseUrl) {
-                        Spacer(Modifier.height(10.dp))
-                        DossierTextField(
-                            value = baseUrl,
-                            onValueChange = { baseUrl = it },
-                            label = "Base URL (OpenAI-compatible)",
-                            placeholder = "https://api.example.com/v1",
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    DossierTextField(
-                        value = model,
-                        onValueChange = { model = it },
-                        label = "Model",
-                        placeholder = catalog.defaultModel.ifBlank { "model name" },
-                    )
-                    if (catalog.freeModel.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        DossierButton(catalog.freeLabel, { model = catalog.freeModel; baseUrl = catalog.baseUrl }, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
-                    }
-                    Text(catalog.freeNote, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim, modifier = Modifier.padding(top = 8.dp))
-                    catalog.models.take(4).forEach { m ->
-                        Text(
-                            "· $m",
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 9.5.sp,
-                            color = palette.dim,
-                            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DossierButton(
-                            "Save key",
-                            onClick = { onSave(apiKey, model, baseUrl, true) },
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DossierButton(
-                            "Test",
-                            onClick = { onTest(apiKey, model, baseUrl) },
-                            variant = ButtonVariant.GHOST,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                        )
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DossierButton(
-                            "Use in chat",
-                            onClick = {
-                                if (apiKey.isNotBlank()) onSave(apiKey, model, baseUrl, true) else onActivate()
-                            },
+                            if (keys.isEmpty()) "Add a key" else "Add another key",
+                            onClick = { edit(null) },
                             variant = ButtonVariant.GHOST,
                             enabled = !busy,
                             modifier = Modifier.weight(1f),
                         )
-                        if (configured) {
+                        if (keys.isNotEmpty()) {
                             DossierButton(
-                                "Remove",
+                                "Remove all",
                                 onClick = onRemove,
                                 variant = ButtonVariant.RED,
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = editorId != null) {
+                        Column {
+                            Spacer(Modifier.height(14.dp))
+                            MonoLabel(
+                                if (editing != null) "Editing ${editing.name}" else "New ${catalog.name} key",
+                                palette.muted,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            DossierTextField(
+                                value = name,
+                                onValueChange = { name = it },
+                                label = "Key name",
+                                placeholder = catalog.name,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            DossierTextField(
+                                value = apiKey,
+                                onValueChange = { apiKey = it },
+                                label = "API key",
+                                password = !reveal,
+                                placeholder = editing?.apiKey?.let { maskKey(it) }
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: "Paste your ${catalog.name} API key",
+                                trailing = {
+                                    IconButton(onClick = { reveal = !reveal }) {
+                                        BentoIcon(
+                                            if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            null, tint = palette.muted,
+                                        )
+                                    }
+                                },
+                            )
+                            if (catalog.requiresBaseUrl) {
+                                Spacer(Modifier.height(10.dp))
+                                DossierTextField(
+                                    value = baseUrl,
+                                    onValueChange = { baseUrl = it },
+                                    label = "Base URL (OpenAI-compatible)",
+                                    placeholder = "https://api.example.com/v1",
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            DossierTextField(
+                                value = model,
+                                onValueChange = { model = it },
+                                label = "Model",
+                                placeholder = catalog.defaultModel.ifBlank { "model name" },
+                            )
+                            if (catalog.freeModel.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                DossierButton(catalog.freeLabel, { model = catalog.freeModel; baseUrl = catalog.baseUrl }, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                            }
+                            Text(catalog.freeNote, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim, modifier = Modifier.padding(top = 8.dp))
+                            catalog.models.take(4).forEach { m ->
+                                Text(
+                                    "· $m",
+                                    fontFamily = Dossier.fonts.jetbrainsMono,
+                                    fontSize = 9.5.sp,
+                                    color = palette.dim,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DossierButton(
+                                    if (editing != null) "Save key" else "Add key",
+                                    onClick = {
+                                        val target = editing
+                                        val asNew = target == null
+                                        val keyName = name
+                                        val keyValue = apiKey
+                                        val keyModel = model
+                                        val keyUrl = baseUrl
+                                        editorId = null
+                                        onSave(target?.id, asNew, keyName, keyValue, keyModel, keyUrl, true)
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                DossierButton(
+                                    "Test",
+                                    onClick = { onTest(editing?.id, apiKey, model, baseUrl) },
+                                    variant = ButtonVariant.GHOST,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DossierButton(
+                                    "Use in chat",
+                                    onClick = {
+                                        val target = editing
+                                        if (target != null && apiKey.isBlank()) onActivateKey(target)
+                                        else {
+                                            val keyValue = apiKey
+                                            val keyModel = model
+                                            val keyUrl = baseUrl
+                                            val keyName = name
+                                            editorId = null
+                                            onSave(target?.id, target == null, keyName, keyValue, keyModel, keyUrl, true)
+                                        }
+                                    },
+                                    variant = ButtonVariant.GHOST,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                DossierButton(
+                                    "Cancel",
+                                    onClick = { editorId = null },
+                                    variant = ButtonVariant.GHOST,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }

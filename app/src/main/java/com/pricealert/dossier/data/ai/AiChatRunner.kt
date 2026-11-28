@@ -2,6 +2,7 @@ package com.pricealert.dossier.data.ai
 
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.ProviderConfig
+import com.pricealert.dossier.data.toConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.alert.AlertFactory
@@ -96,9 +97,13 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val effectivePrompt = (text + inlined).trim()
         // Images only reach vision-capable models; otherwise we say so plainly.
         val settingsSnapshot = app.settings.settings.first()
-        val earlyCatalog = providerById(settingsSnapshot.activeProvider.ifBlank { "demo" }) ?: providerById("demo")!!
-        val earlyModel = settingsSnapshot.providers[earlyCatalog.id]?.model
-            ?.trim().orEmpty().ifBlank { earlyCatalog.defaultModel }
+        // Chat follows the active credential, not merely its provider: two OpenAI
+        // keys can carry different models and endpoints.
+        val earlyKey = settingsSnapshot.activeKeyOrNull
+        val earlyCatalog = earlyKey?.let { providerById(it.providerId) }
+            ?: providerById(settingsSnapshot.activeProvider) ?: providerById("demo")!!
+        val earlyModel = (earlyKey?.model ?: "")
+            .trim().ifBlank { earlyCatalog.defaultModel }
         val images = attachments.filter { it.kind == AiAttachment.KIND_IMAGE }
         if (images.isNotEmpty() && !modelSupportsVision(earlyCatalog, earlyModel)) {
             return AiTurnResult(
@@ -126,9 +131,10 @@ class AiChatRunner(private val app: PriceAlertApp) {
         while (rounds < maxRounds) {
             onEvent(AiTurnEvent.Round)
             val settings = app.settings.settings.first()
-            val activeId = settings.activeProvider.ifBlank { "demo" }
-            val catalog = providerById(activeId) ?: providerById("demo")!!
-            val config: ProviderConfig? = settings.providers[catalog.id]
+            val activeKey = settings.activeKeyOrNull
+            val catalog = activeKey?.let { providerById(it.providerId) }
+                ?: providerById(settings.activeProvider) ?: providerById("demo")!!
+            val config: ProviderConfig? = activeKey?.toConfig() ?: settings.providers[catalog.id]
             val history = dao.threadOnce(skillId).map {
                 // Internal tool traffic is replayed to the provider as user context.
                 val role = if (it.role == "tool") "user" else it.role

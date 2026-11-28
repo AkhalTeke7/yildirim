@@ -116,7 +116,8 @@ export default async function settingsView(ctx, container, feature) {
     paneSummaries.appearance.textContent = t(String(settings.themeMode || '—').toLowerCase().replace(/^./, (c) => c.toUpperCase()));
     paneSummaries.engine.textContent = t('No polling interval');
     paneSummaries.bots.textContent = t([settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected');
-    paneSummaries.providers.textContent = t(`${Object.values(settings.providers || {}).filter((p) => p.hasKey).length} with keys`);
+    const storedKeys = (settings.keys || []).filter((key) => key.hasKey).length;
+    paneSummaries.providers.textContent = t(storedKeys === 1 ? '1 key stored' : `${storedKeys} keys stored`);
     paneSummaries.remote.textContent = t(ctx.status?.url || location.origin);
     renderSummary();
     renderTheme();
@@ -289,8 +290,8 @@ export default async function settingsView(ctx, container, feature) {
 
   const providerPanel = createProviderPanel(providerRoot, (payload) => {
     const all = payload.providers || [];
-    const keyed = all.filter((provider) => !provider.keyless);
-    paneSummaries.providers.textContent = t(`${keyed.filter((provider) => provider.hasKey).length} of ${keyed.length} with keys`);
+    const storedKeys = all.reduce((sum, provider) => sum + (provider.keys || []).length, 0);
+    paneSummaries.providers.textContent = t(storedKeys === 1 ? '1 key stored' : `${storedKeys} keys stored`);
   });
   function renderProvider() { providerPanel.reload(); }
 

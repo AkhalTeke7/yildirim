@@ -1500,24 +1500,22 @@ p { margin: 0; }
 .b-ai-message-meta { padding-block: 1px 4px; }
 .b-ai-message-meta, .b-ai-message-meta .b-mono { color: var(--ink-dim); }
 .b-ai-message--user .b-ai-message-meta, .b-ai-message--user .b-ai-message-meta .b-mono { color: var(--ink-dim); }
+/* Typography only: the ink of every mark inside the answer is decided once, in
+   the "AI Markdown lives on a coloured answer bubble" block near the end of this
+   file. Keeping a second opinion here is how the demo's "Risk note" line ended up
+   dim grey on the green tile — two blocks with equal specificity, and the later
+   one speaking in page tokens. */
+.b-ai-message .markdown { color: inherit; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; min-width: 0; }
 .b-ai-message .markdown :is(h1,h2,h3,h4,p,li,strong,em) { color: inherit; }
-.b-ai-message .markdown a { color: #d8ff6a; }
-.b-ai-message .markdown pre { background: rgba(0, 0, 0, .38); border: 1px solid rgba(255, 255, 255, .12); color: var(--on-teal); }
-.b-ai-message .markdown :not(pre) > code { background: rgba(0, 0, 0, .38); padding: .1em .35em; border-radius: 6px; }
-.b-ai-message .markdown :is(td, th) { border-color: color-mix(in srgb, var(--on-teal) 22%, transparent); }
-.b-ai-message .markdown blockquote { border-inline-start-color: color-mix(in srgb, var(--on-teal) 34%, transparent); color: color-mix(in srgb, var(--on-teal) 78%, transparent); }
-.b-ai-message .markdown { font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; min-width: 0; }
 .b-ai-message .markdown :is(h1,h2,h3,h4) { font-family: 'Space Grotesk', sans-serif; line-height: 1.35; margin: 16px 0 8px; }
 .b-ai-message .markdown h1 { font-size: 24px; }
 .b-ai-message .markdown h2 { font-size: 21px; }
 .b-ai-message .markdown h3 { font-size: 18px; }
 .b-ai-message .markdown p { margin-block: 8px; }
 .b-ai-message .markdown :is(ul,ol) { padding-inline-start: 22px; }
-.b-ai-message .markdown pre { padding: 14px; background: var(--ghost); border-radius: 12px; overflow-x: auto; max-width: 100%; white-space: pre; }
+.b-ai-message .markdown pre { margin: 10px 0; padding: 14px; border-radius: 12px; overflow-x: auto; max-width: 100%; white-space: pre; }
 .b-ai-message .markdown code { font-family: 'JetBrains Mono', monospace; font-size: .9em; }
-.b-ai-message .markdown table { display: block; overflow-x: auto; border-collapse: collapse; max-width: 100%; }
-.b-ai-message .markdown :is(td,th) { border: 1px solid var(--hairline); padding: 8px 12px; text-align: start; }
-.b-ai-message .markdown blockquote { border-inline-start: 3px solid var(--accent); margin: 12px 0; padding-inline-start: 14px; color: var(--ink-dim); }
+.b-ai-message .markdown blockquote { margin: 12px 0; padding-inline-start: 14px; }
 .b-ai-composer { position: relative; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--hairline);
   border-radius: 22px; padding: 12px 14px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.035); }
 .b-ai-composer .b-textarea { min-height: 44px !important; }
@@ -3313,6 +3311,18 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-provider-dialog__notice { padding: 10px 12px; border-radius: 12px; background: var(--ghost); }
 .b-provider-dialog__active { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
 .b-provider-dialog__actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+/* The key page: each stored credential is one named row, so "OpenAI" and
+   "OpenAI 2" are told apart before either is used. Ink stays on the sheet's
+   own surface, never a page token borrowed from another tile. */
+.b-provider-keys { display: grid; gap: 10px; }
+.b-provider-dialog__intro-copy { margin: 0; color: var(--ink-dim); font: 400 12px/1.5 'Inter', sans-serif; }
+.b-provider-key { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 13px 15px; border: 1px solid var(--hairline); border-radius: 18px; background: var(--surface-2); }
+.b-provider-key.is-active { border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline)); background: var(--ghost); }
+.b-provider-key__identity { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.b-provider-key__name { font: 700 15px/1.2 'Space Grotesk', sans-serif; color: var(--ink); overflow-wrap: anywhere; }
+.b-provider-key__meta { font: 500 10.5px/1.4 'JetBrains Mono', monospace; color: var(--ink-dim); overflow-wrap: anywhere; }
+.b-provider-key__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+@media (max-width: 420px) { .b-provider-key__actions { width: 100%; margin-inline-start: 0; } }
 @media (max-width: 400px) { .b-provider-card__description { max-width: 100%; } .b-provider-dialog__actions { grid-template-columns: 1fr 1fr; } }
 
 /* Checklist: Persian text stays legible and joins correctly, without Latin tracking. */
@@ -3839,6 +3849,16 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-ai-message .markdown th { background: color-mix(in srgb, var(--on-teal) 14%, transparent); font-weight: 700; }
 .b-ai-message .markdown tbody tr:nth-child(even) { background: color-mix(in srgb, var(--on-teal) 7%, transparent); }
 .b-ai-message .markdown .callout { color: var(--on-teal); background: color-mix(in srgb, #000 24%, transparent); border-inline-start: 4px solid var(--callout-accent); }
+/* A link is the answer's own ink, underlined: the lime it used to take was picked
+   for a dark page and all but vanished on the bubble. A fenced block gets a plate
+   of its own — dark, with plain white text — because the tile's ink on a black
+   plate (or a light plate on a light tile) is what reads badly in one theme or
+   the other. The quote is the answer's ink at 88%, quiet but never invisible. */
+.b-ai-message .markdown a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.b-ai-message .markdown pre { background: rgba(0, 0, 0, .62); border: 1px solid rgba(255, 255, 255, .14); color: #fff; }
+.b-ai-message .markdown :not(pre) > code { background: rgba(0, 0, 0, .34); color: inherit; padding: .1em .35em; border-radius: 6px; }
+.b-ai-message .markdown blockquote { border-inline-start: 3px solid color-mix(in srgb, currentColor 34%, transparent);
+  color: color-mix(in srgb, currentColor 88%, transparent); }
 .b-ai-message .markdown .callout__label { color: #fff; }
 .b-ai-message .markdown mark { background: #ffe37b; color: #191710; }
 .b-ai-message .markdown u { text-underline-offset: .18em; text-decoration-thickness: .09em; }

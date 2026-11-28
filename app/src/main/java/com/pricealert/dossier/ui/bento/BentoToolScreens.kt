@@ -1743,11 +1743,21 @@ fun BentoAiScreen(
     val aiSettings by viewModel.settings.collectAsState()
     val b = Dossier.bento
     val activeSkill = skills.firstOrNull { it.id == activeSkillId }
+    val activeKey = aiSettings.activeKeyOrNull
     val activeProviderId = aiSettings.activeProvider.ifBlank { "demo" }
     val activeCatalog = remember(activeProviderId) { providerById(activeProviderId) }
-    val activeModelId = aiSettings.providers[activeProviderId]?.model?.trim().orEmpty()
+    // The credential in use decides the model: a second key may well be a
+    // different model on the same provider.
+    val activeModelId = (activeKey?.model?.takeIf { it.isNotBlank() }
+        ?: aiSettings.primaryKey(activeProviderId)?.model).orEmpty().trim()
         .ifBlank { activeCatalog?.defaultModel.orEmpty() }
-    val modelLabel = bentoAiModelLabel(activeModelId, activeCatalog?.name ?: "Choose model")
+    // With more than one key the header names the one answering, so "OpenAI" is
+    // never ambiguous about whose quota was spent.
+    val activeKeyName = activeKey?.name?.takeIf { aiSettings.keysFor(activeProviderId).size > 1 }
+    val modelLabel = listOfNotNull(
+        activeKeyName,
+        bentoAiModelLabel(activeModelId, activeCatalog?.name ?: "Choose model").takeIf { activeKeyName == null || it != activeCatalog?.name },
+    ).joinToString(" · ").ifBlank { activeCatalog?.name ?: "Choose model" }
     val replyTarget = bentoAiReplyTarget(activeProviderId, activeModelId, activeCatalog?.name ?: "AI")
     val visibleMessages = remember(thread) { thread.filterNot { it.role.equals("tool", ignoreCase = true) } }
     val listState = rememberLazyListState()

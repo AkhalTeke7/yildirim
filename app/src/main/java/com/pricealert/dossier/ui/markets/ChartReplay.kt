@@ -64,12 +64,32 @@ import java.util.Locale
  */
 @Stable
 internal class ChartReplayState(
-    /** Dukascopy instrument code, e.g. `EURUSD`. */
-    val symbol: String,
+    /** Dukascopy instrument code the session was opened on, e.g. `EURUSD`. */
+    initialSymbol: String,
     private val store: ReplayStore,
     private val cacheDir: File,
     private val journal: JournalRepository? = null,
+    /**
+     * False when the market card's own symbol has no Dukascopy series. The replay
+     * is still offered — the prompt's instrument picker is how such a market
+     * reaches the 60+ instruments the provider publishes — but the prompt says so
+     * instead of pretending the live symbol is the one being replayed.
+     */
+    val marketHasSeries: Boolean = true,
 ) {
+    /**
+     * The instrument this session replays. Switchable: the picker exists on every
+     * surface, so a replay-only instrument (one TradingView does not quote) is one
+     * tap away from any market card.
+     */
+    var symbol by mutableStateOf(initialSymbol); private set
+
+    /** The provider's own decimal convention for [symbol] — the data's, not the market's. */
+    val digits: Int get() = DukascopyProtocol.instrument(symbol)?.digits ?: 2
+
+    /** `Gold / USD · XAUUSD`, the name the picker and the prompt title show. */
+    val instrumentTitle: String
+        get() = DukascopyProtocol.instrument(symbol)?.let { "${it.label} · ${it.code}" } ?: symbol
     var active by mutableStateOf(false); private set
     var available by mutableStateOf(false); private set
     /** Newest and oldest stored bars, for the "what we can offer" line. 0 = unknown. */
@@ -110,6 +130,9 @@ internal class ChartReplayState(
     var stop by mutableStateOf("")
     var target by mutableStateOf("")
 
+    /** The picker's rows, filled by [loadInstruments] from the provider catalogue. */
+    var instrumentOptions by mutableStateOf<List<ReplayInstrumentOption>>(emptyList()); private set
+
     /** Revealed minutes as a fraction of what this session opened, for the bar. */
     var progress by mutableStateOf(0f); private set
     var uncertainCount by mutableStateOf(0); private set
@@ -140,6 +163,60 @@ internal class ChartReplayState(
      */
     fun candlesAt(minutes: Int): List<Candle> = replayChartCandles(contextFor(minutes), candles, minutes)
     val lastBar: Candle? get() = candles.lastOrNull()
+
+    /**
+     * Fills the picker from the provider catalogue.
+     *
+     * The catalogue is compiled in (`DukascopyProtocol.INSTRUMENTS`), so no network
+     * is involved; only "has bars on this phone yet" is asked of the store, one
+     * indexed `LIMIT 1` per instrument on an IO thread.
+     */
+    suspend fun loadInstruments() {
+        val rows = withContext(Dispatchers.IO) {
+            DukascopyProtocol.INSTRUMENTS.map { instrument ->
+                ReplayInstrumentOption(
+                    code = instrument.code,
+                    label = instrument.label,
+                    replayOnly = instrument.liveSymbol == null,
+                    available = runCatching { store.first(instrument.code) != null }.getOrDefault(false),
+                )
+            }
+        }
+        instrumentOptions = rows
+    }
+
+    /**
+     * Switches the session to another Dukascopy instrument.
+     *
+     * A running replay is closed first — the revealed tape belongs to the old
+     * instrument and mixing them would be a lie. The date fields are cleared and
+     * re-seeded from the new archive by [boundChoice], so a range that exists for
+     * one instrument is never silently applied to another.
+     */
+    fun chooseInstrument(scope: CoroutineScope, code: String) {
+        val resolved = DukascopyProtocol.instrument(code)?.code ?: return
+        if (resolved == symbol) return
+        exit()
+        symbol = resolved
+        available = false
+        firstBarMs = 0L
+        lastBarMs = 0L
+        startDate = ""
+        endDate = ""
+        message = "Instrument set to ${instrumentTitle}. Checking its history…"
+        scope.launch {
+            refreshAvailability()
+            loadInstruments()
+            boundChoice()
+            // Say it after the check: `refreshAvailability` writes its own line, and
+            // the trader's question here is "which instrument am I on?".
+            message = if (available) {
+                "Instrument set to $instrumentTitle. Local history ready."
+            } else {
+                "Instrument set to $instrumentTitle. No history on this device yet — download the range you need."
+            }
+        }
+    }
 
     suspend fun refreshAvailability() {
         val (oldest, newest) = withContext(Dispatchers.IO) {
@@ -695,21 +772,44 @@ internal class ChartReplayState(
     }
 }
 
+/** One row of the prompt's instrument picker — provider catalogue plus local state. */
+internal data class ReplayInstrumentOption(
+    val code: String,
+    val label: String,
+    /** True when TradingView does not quote it: the replay is the only chart it has. */
+    val replayOnly: Boolean,
+    /** True once at least one day of this instrument is stored on the phone. */
+    val available: Boolean,
+)
+
 /**
  * One replay session per instrument, closed when the screen leaves composition.
  *
- * Returns null for an instrument Dukascopy does not serve, so callers can simply
- * omit the replay entry point.
+ * The state exists for every market, including one Dukascopy does not quote: the
+ * prompt's instrument picker is the path to the 60+ instruments the provider
+ * publishes, and [ChartReplayState.marketHasSeries] says whether the market's own
+ * symbol is one of them. Hiding the entry point instead (the old behaviour) left
+ * replay-only instruments unreachable from the phone.
  */
 @Composable
 internal fun rememberChartReplay(marketSymbol: String): ChartReplayState? {
-    val provider = DukascopyProtocol.providerSymbol(marketSymbol) ?: return null
+    val provider = DukascopyProtocol.providerSymbol(marketSymbol)
+    val initial = provider ?: DukascopyProtocol.INSTRUMENTS.first().code
     val context = LocalContext.current
     val journal = (context.applicationContext as? PriceAlertApp)?.journal
-    val state = remember(provider, context) {
-        ChartReplayState(provider, ReplayStore.instance(context), context.cacheDir, journal)
+    val state = remember(initial, context) {
+        ChartReplayState(
+            initialSymbol = initial,
+            store = ReplayStore.instance(context),
+            cacheDir = context.cacheDir,
+            journal = journal,
+            marketHasSeries = provider != null,
+        )
     }
     DisposableEffect(state) { onDispose { state.dispose() } }
-    LaunchedEffect(state) { state.refreshAvailability() }
+    LaunchedEffect(state) {
+        state.refreshAvailability()
+        state.loadInstruments()
+    }
     return state
 }

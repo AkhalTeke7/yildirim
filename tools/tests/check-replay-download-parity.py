@@ -184,7 +184,39 @@ check("RAISE(" not in store_code.split("override fun onCreate", 1)[1].split("ove
 check("RAISE(IGNORE)" in store_sql, "a provider revision must be skipped, not raised")
 check("RAISE(ABORT" not in store_sql, "a revised minute must not abort the day and the download with it")
 
-# ------------------------------------------------- 6. the range helper, executed
+# ---------------------------------------- 6. the picker, on every surface
+# The catalogue is what makes a replay-only instrument (no TradingView symbol)
+# reachable at all, so a surface without the picker can only replay the market it
+# was opened from.
+PICKER_KT = "app/src/main/java/com/pricealert/dossier/ui/markets/ReplayInstrumentPicker.kt"
+picker_kt = read(PICKER_KT)
+check("ReplayInstrumentList(" in picker_kt, "the phone must have one shared instrument list")
+for path, text in ((CLASSIC_PHONE, classic_phone), (BENTO_PHONE, bento_phone)):
+    check("ReplayInstrumentList(" in text, f"{path} must offer the instrument picker")
+    check("chooseInstrument(" in text, f"{path} must switch instrument on a pick")
+for path, text in ((CLASSIC_WEB, classic_web), (BENTO_WEB, bento_web)):
+    check("history/instruments" in text, f"{path} must read the instrument catalogue")
+check("field({ label: 'Instrument · Dukascopy'" in classic_web,
+      "the classic dashboard needs the picker it was missing")
+check("replay only" in classic_web and "replay only" in bento_web,
+      "both dashboard surfaces must mark replay-only instruments")
+check("replay only" in picker_kt and "no bars yet" in picker_kt,
+      "the phone must use the dashboard's own words for a thin instrument")
+# The replayed instrument can differ from the market card, so precision follows the
+# state, never the card.
+check("fixed = marketMeta.fixed" not in classic_phone and "fixed = precision," not in classic_phone,
+      "the overlay must take its precision from the replayed instrument")
+check("state.digits" in classic_phone, "the overlay must format with the replay's own digits")
+
+# The untouched panel seeds the newest complete day. Seeding `min` (the oldest
+# start with context) made a first tap on Download fetch the whole archive — the
+# same bug the phone had with 2000-01-01.
+check("date.input.value = date.input.min || lastCompleteDay()" not in classic_web,
+      "the classic dashboard must not seed the oldest start")
+check("const newest = date.input.max || lastCompleteDay()" in classic_web,
+      "the classic dashboard must seed the newest complete day")
+
+# ------------------------------------------------- 7. the range helper, executed
 node = shutil.which("node")
 if node:
     done = subprocess.run([node, "--experimental-default-type=module",
@@ -192,6 +224,11 @@ if node:
                           capture_output=True, text=True, timeout=120, cwd=ROOT)
     check(done.returncode == 0 and "one month list for every surface" in done.stdout,
           "replay-download-range.mjs failed:\n" + (done.stdout + done.stderr).strip())
+    done = subprocess.run([node, "--experimental-default-type=module",
+                           "tools/tests/replay-instrument-picker.mjs"],
+                          capture_output=True, text=True, timeout=120, cwd=ROOT)
+    check(done.returncode == 0 and "one instrument catalogue on both dashboards" in done.stdout,
+          "replay-instrument-picker.mjs failed:\n" + (done.stdout + done.stderr).strip())
 
 if FAILS:
     print(f"{len(FAILS)} problem(s):")

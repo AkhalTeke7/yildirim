@@ -22,7 +22,17 @@ export const REPLAY_SEED_BARS = 6;
  * the floating panel; `markets.js` owns the chart, its top timeframes and the
  * live feed.
  */
-export function openHistoricalBacktest(symbol, host = null) {
+export function openHistoricalBacktest(openedSymbol, host = null) {
+  /**
+   * The instrument this panel replays. It starts as the symbol the chart was on
+   * and is switchable: the picker is how this panel reaches the 60+ instruments
+   * Dukascopy publishes, including every one TradingView does not quote — the
+   * same catalogue and the same rows the bento sheet and the phone show.
+   */
+  let symbol = openedSymbol;
+  let instruments = [];
+  /** What the dialog heading names: the symbol it opened on, then the picked code. */
+  let titleSymbol = openedSymbol;
   let disposed = false, downloading = false, stopDownload = false, busy = false, running = false;
   let timer = null, progressTimer = null;
   let historySupported = false, available = false, bars = [], context = [], position = null, trades = [];
@@ -84,16 +94,76 @@ export function openHistoricalBacktest(symbol, host = null) {
     };
   }
   const message = el('p', { class: 'history-status', role: 'status', text: 'Checking history on the phone…' });
-  const note = el('p', { class: 'history-note', text: 'Dukascopy bid M1 · fixed UTC−5 · simulated trades only. History is stored on the phone; the live chart and alerts are separate.' });
+  const note = el('p', { class: 'history-note', text: 'Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Every instrument Dukascopy publishes can be replayed here, whether the live rail carries it or not. History is stored on the phone; the live chart and alerts are separate.' });
   const indexWarning = el('p', { class: 'history-warning', hidden: true, text: 'This index CFD is from a different provider than the live chart; quotes and contract details differ.' });
   const rangeNote = el('p', { class: 'history-note', hidden: true });
   // Empty until the archive is known: a prompt that opens on 2000-01-01 asks for
   // the whole catalogue. `refreshAvailability` seeds it like bento and the phone.
+  // Provider code (`XAUUSD`) once the phone has resolved the symbol; the picker is
+  // bound to codes, never to the live-symbol spelling.
+  const instrument = field({ label: 'Instrument · Dukascopy', options: [[openedSymbol, 'Reading the catalogue…']], onChange: (code) => switchInstrument(code) });
   const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', type: 'date' });
   const time = field({ label: 'Start time (HH:MM, UTC−5)', value: '00:00', type: 'time' });
   const endDate = field({ label: 'End date (inclusive, UTC−5)', type: 'date' });
 
   const request = (action, extra = {}) => api.post('/api/markets/history', { symbol, action, ...extra });
+
+  /** The catalogue, with the same three markers the phone and bento show. */
+  async function loadInstruments() {
+    try {
+      const data = await api.get('/api/markets/history/instruments');
+      const rows = Array.isArray(data?.instruments) ? data.instruments : [];
+      if (disposed || !rows.length) return;
+      instruments = rows;
+      paintInstruments();
+    } catch { /* the notice keeps working on the current symbol */ }
+  }
+
+  function paintInstruments() {
+    if (!instruments.length) return;
+    const selected = providerSymbol || symbol;
+    instrument.input.replaceChildren(...instruments.map((item) => el('option', {
+      value: item.code,
+      text: `${item.label} · ${item.code}`
+        + (item.liveSymbol ? '' : ' · replay only')
+        + (item.available ? '' : ' · no bars yet'),
+    })));
+    if (instruments.some((item) => item.code === selected)) instrument.input.value = selected;
+  }
+
+  /**
+   * Switches the panel to another provider instrument.
+   *
+   * A running replay belongs to the instrument it revealed, so it is closed first.
+   * The dates are cleared and re-seeded from the new archive: a range that exists
+   * for one instrument must never be silently applied to another.
+   */
+  function switchInstrument(code) {
+    const next = String(code || '').trim();
+    if (!next || next === symbol) { paintInstruments(); return; }
+    if (started) exitReplay();
+    symbol = next;
+    providerSymbol = '';
+    available = false;
+    oldestMs = 0;
+    lastMs = 0;
+    date.input.value = '';
+    endDate.input.value = '';
+    titleSymbol = next;
+    paintTitle();
+    setMessage(`Instrument set to ${next}. Checking its history on the phone…`);
+    syncDownloadButton();
+    paint();
+    // `keepMessage` so the answer to "what did I just pick?" is not overwritten by
+    // the generic availability line; the message itself is finished below.
+    refreshAvailability({ keepMessage: true }).then(() => {
+      paintInstruments();
+      if (disposed) return;
+      setMessage(available
+        ? `Instrument set to ${next}. Local history ready. Choose a start and end date.`
+        : `Instrument set to ${next}. No history on this phone yet.`);
+    }).catch((error) => setMessage(error.message));
+  }
   function setMessage(text) { if (!disposed) message.textContent = text; }
 
   async function pollDownloadProgress() {
@@ -218,8 +288,14 @@ export function openHistoricalBacktest(symbol, host = null) {
       endDate.input.min = date.input.min;
       endDate.input.max = date.input.max;
       // Same seed as the phone and bento: an untouched prompt starts on the
-      // newest complete day, never on the catalogue's first month.
-      if (!date.input.value) date.input.value = date.input.min || lastCompleteDay();
+      // newest complete day, never on the catalogue's first month. It used to seed
+      // `min` — the *oldest* start with context — so a first tap on Download asked
+      // for the entire archive, the exact bug the phone had with 2000-01-01.
+      if (!date.input.value) {
+        const newest = date.input.max || lastCompleteDay();
+        const oldest = date.input.min || newest;
+        date.input.value = newest < oldest ? oldest : newest;
+      }
       if (date.input.max && date.input.value > date.input.max) date.input.value = date.input.max;
       if (!endDate.input.value || (endDate.input.max && endDate.input.value > endDate.input.max)) endDate.input.value = endDate.input.max || date.input.value;
       if (endDate.input.min && endDate.input.value < endDate.input.min) endDate.input.value = endDate.input.min;
@@ -301,6 +377,9 @@ export function openHistoricalBacktest(symbol, host = null) {
     download.querySelector('span').textContent = stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download range';
     open.disabled = !available || busy || downloading || running || !!position || started || Boolean(date.input.min && date.input.max && date.input.min > date.input.max);
     download.disabled = (stopDownload && downloading) || (busy && !downloading);
+    // Switching instruments mid-download would file the days against another
+    // symbol, so the picker locks for the duration.
+    instrument.input.disabled = downloading || (busy && !downloading);
   }
 
   // ----------------------------------------------------------------- replay
@@ -549,7 +628,7 @@ export function openHistoricalBacktest(symbol, host = null) {
   }
 
   const body = el('div', { class: 'history-panel' },
-    note, indexWarning, message,
+    instrument, note, indexWarning, message,
     el('div', { class: 'history-row' }, download),
     el('p', { class: 'history-note', text: DOWNLOAD_SENTENCE }),
     el('div', { class: 'history-row' }, date, time, endDate),
@@ -573,11 +652,16 @@ export function openHistoricalBacktest(symbol, host = null) {
     },
   });
   dialog.node.querySelector('.modal').classList.add('modal--history');
+  // `titleSymbol` changes only when the user picks another instrument, so the panel
+  // keeps naming the chart it was opened from until then (the bento sheet does the
+  // same by re-rendering its heading).
+  const titleNode = dialog.node.querySelector('.modal__head .section-label__text');
+  const paintTitle = () => { if (titleNode) titleNode.textContent = `Historical replay · ${titleSymbol}`; };
   dialog.setTimeframe = setTimeframe;
   dialog.getTimeframe = () => intervalForMinutes(timeframe);
 
   paint();
   syncDownloadButton();
-  refreshAvailability().catch((e) => setMessage(e.message));
+  refreshAvailability().then(loadInstruments).catch((e) => setMessage(e.message));
   return dialog;
 }

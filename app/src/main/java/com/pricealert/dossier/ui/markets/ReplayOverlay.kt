@@ -4,6 +4,8 @@ import com.pricealert.dossier.ui.theme.corner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,7 +42,6 @@ internal fun replayPrice(value: Double, fixed: Int): String =
 @Composable
 internal fun ReplayOverlay(
     state: ChartReplayState,
-    fixed: Int,
     modifier: Modifier = Modifier,
     onSendToJournal: () -> Unit = {},
 ) {
@@ -82,7 +83,7 @@ internal fun ReplayOverlay(
                 val local = java.time.Instant.ofEpochMilli(bar.time)
                     .atOffset(java.time.ZoneOffset.ofHours(-5))
                     .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-                "through $local UTC−5 · close ${replayPrice(bar.close, fixed)}"
+                "through $local UTC−5 · close ${replayPrice(bar.close, state.digits)}"
             } ?: "—",
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 10.sp,
@@ -96,7 +97,7 @@ internal fun ReplayOverlay(
                 // Pause must stay tappable throughout playback — that is when it is
                 // needed. Only the idle-to-play tap waits for the tape to settle.
                 enabled = state.running || !state.busy,
-                onClick = { state.togglePlay(scope, fixed) },
+                onClick = { state.togglePlay(scope, state.digits) },
             )
             OverlayButton("+1 candle", enabled = !state.running && !state.busy) { state.next(scope) }
             OverlayButton("Speed ${state.speed}×") { state.cycleSpeed() }
@@ -156,13 +157,12 @@ private fun OverlayButton(
 @Composable
 internal fun ReplayStartDialog(
     state: ChartReplayState,
-    fixed: Int,
-    symbol: String,
     onDismiss: () -> Unit,
 ) {
     val palette = Dossier.colors
     val scope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
+    var instrumentOpen by remember { mutableStateOf(false) }
     // Keep the prompt's coroutine scope alive until opening succeeds. Closing it
     // immediately after launch cancels the open and also hides validation errors.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
@@ -174,10 +174,36 @@ internal fun ReplayStartDialog(
                 .background(palette.bg)
                 .border(1.dp, palette.muted.copy(alpha = 0.3f), Dossier.corner(14.dp))
                 .padding(16.dp)
-                .heightIn(max = 620.dp),
+                .heightIn(max = 620.dp)
+                // The instrument list is bounded, but a small phone still needs the
+                // prompt itself to scroll rather than clip the start button.
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Historical replay · $symbol", color = palette.bone, fontSize = 17.sp)
+            Text("Historical replay · ${state.instrumentTitle}", color = palette.bone, fontSize = 17.sp)
+            // The picker is how a market card reaches the 60+ instruments Dukascopy
+            // publishes, including every one TradingView does not quote.
+            DossierButton(
+                text = "Instrument · ${state.instrumentTitle}",
+                onClick = { instrumentOpen = !instrumentOpen },
+                enabled = !state.downloading && !state.busy && !state.active,
+            )
+            if (instrumentOpen) {
+                ReplayInstrumentList(
+                    options = state.instrumentOptions,
+                    selected = state.symbol,
+                    onPick = { code ->
+                        state.chooseInstrument(scope, code)
+                        instrumentOpen = false
+                    },
+                )
+            }
+            if (!state.marketHasSeries) {
+                Text(
+                    "This market has no Dukascopy series; the replay opens the instrument above.",
+                    color = palette.muted, fontSize = 10.sp,
+                )
+            }
             // The same three fields and the same sentence as the web panel and
             // Bento: the download unit is the month, and only the months between
             // the two dates are fetched.
@@ -214,7 +240,7 @@ internal fun ReplayStartDialog(
                 }, enabled = state.available && !state.downloading && !state.busy)
             }
             if (confirmDelete) {
-                Text("Delete every downloaded $symbol bar from this phone?", color = palette.bone, fontSize = 11.sp)
+                Text("Delete every downloaded ${state.symbol} bar from this phone?", color = palette.bone, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DossierButton("Confirm delete", { state.deleteHistory(scope); confirmDelete = false })
                     DossierButton("Cancel", { confirmDelete = false })

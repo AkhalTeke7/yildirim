@@ -1670,7 +1670,10 @@ private fun MarketCard(
             timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
             high = legendBar?.high,
             low = legendBar?.low,
-            precision = marketMeta.fixed,
+            // The provider's own decimal convention while replaying: a picked
+            // instrument (silver, an index, a crypto pair) has nothing to do with the
+            // live market's precision.
+            precision = if (replaying) replay?.digits ?: marketMeta.fixed else marketMeta.fixed,
         )
 
         Spacer(Modifier.height(2.dp))
@@ -1759,7 +1762,6 @@ private fun MarketCard(
                     // Floating *over* the chart it drives: progress, play/pause, one bar.
                     ReplayOverlay(
                         state = replay,
-                        fixed = marketMeta.fixed,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 6.dp, end = 8.dp),
@@ -1928,7 +1930,7 @@ private fun MarketCard(
                 loading = false,
                 failed = false,
             ) else chart,
-            precision = marketMeta.fixed,
+            precision = if (replaying) replay?.digits ?: marketMeta.fixed else marketMeta.fixed,
             interval = railInterval,
             indicators = indicators,
             quickIndicators = quickIndicators,
@@ -2004,8 +2006,8 @@ private fun MarketCard(
         )
     }
     if (replayPrompt && replay != null) {
-        if (bentoFrame) BentoReplayStartSheet(replay, market.pair, onDismiss = { replayPrompt = false })
-        else ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
+        if (bentoFrame) BentoReplayStartSheet(replay, onDismiss = { replayPrompt = false })
+        else ReplayStartDialog(replay, onDismiss = { replayPrompt = false })
     }
     if (colorSheet) {
         ChartLookDialog(
@@ -3393,7 +3395,6 @@ private fun FullscreenChartDialog(
                         if (replay != null) {
                             ReplayOverlay(
                                 state = replay,
-                                fixed = precision,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(top = 8.dp, end = 8.dp),

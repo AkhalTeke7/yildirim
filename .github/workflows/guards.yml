@@ -66,6 +66,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      # Some guards run the real browser modules under Node rather than grepping
+      # their source (the replay aggregation matrix is one). Pin it, so a missing
+      # runtime can never quietly turn those checks into a skip.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - name: no guard may regress
         run: python3 tools/tests/run-guards.py
 

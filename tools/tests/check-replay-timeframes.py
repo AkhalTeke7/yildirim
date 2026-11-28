@@ -34,6 +34,7 @@ js_flows = read("app/src/main/assets/remote/js/bento/flows.js")
 js_flows = read("app/src/main/assets/remote/js/bento/flows.js")
 js_sim_result = read("app/src/main/assets/remote/js/replay-simulation.js")
 css = read("app/src/main/assets/remote/styles/dossier.css")
+chart_frames = read("app/src/main/java/com/pricealert/dossier/data/local/ChartTimeframes.kt")
 doc = read("docs/backtest-history.md")
 
 # ---------------------------------------------------------------- shared clock
@@ -144,6 +145,40 @@ for text in ("historyDialog?.setTimeframe?.(chosen)", "historyDialog?.getTimefra
              "renderIntervals();"):
     assert text in js_markets, f"markets.js is missing {text}"
 assert ".history-timeframes" not in css, "the separate timeframe row is gone from CSS"
+
+# ------------------------------------------- every rail timeframe is derivable
+# The provider serves one-minute files only, so *every* chart timeframe has to be
+# aggregated from M1. `10M` was missing from the browser's interval map and fell
+# through its `?? 1` default: a 10M replay played one-minute candles while the
+# rail said 10M. Cross-check the Kotlin rail against the JS map, key by key.
+import re as _re
+rail_rows = _re.findall(r'^\s{4}[A-Z]\d+\("([^"]+)",\s*"[^"]+",\s*([\d_]+)L\)', chart_frames, _re.M)
+assert len(rail_rows) == 17, f"expected 17 chart timeframes, parsed {len(rail_rows)}"
+assert "export const MAX_MINUTES = 24 * 60;" in js_clock, "the browser's daily width drifted"
+assert "const val MAX_MINUTES = 24 * 60" in clock, "ReplayClock's daily width drifted"
+MAX_MINUTES = 24 * 60
+interval_block = js_clock.split("export const INTERVAL_MINUTES = {", 1)[1].split("};", 1)[0]
+for value, bar_ms in rail_rows:
+    milliseconds = int(bar_ms.replace("_", ""))
+    minutes = MAX_MINUTES if milliseconds == 0 else (1 if milliseconds < 60_000 else milliseconds // 60_000)
+    forms = [f"'{value}': {minutes}"]
+    if minutes == MAX_MINUTES:
+        forms.append(f"'{value}': MAX_MINUTES")
+    assert any(form in interval_block for form in forms), \
+        f"the browser map has no entry for rail timeframe {value} -> {minutes} minutes"
+assert "'10M': 10" in interval_block, "10M must resolve to ten minutes, not the one-minute fallback"
+assert "10: '10M'" in js_clock or "10: '10M'," in js_clock, "ten minutes must travel back to the rail as 10M"
+# …and the phone must hand the rail a chip that exists: `10` highlighted none of them.
+assert '10 -> "10M"' in clock, "ReplayClock.intervalForMinutes(10) must return the rail's 10M, not 10"
+assert '10 -> "10"' not in clock, "ReplayClock still returns the rail-less 10 for ten minutes"
+
+# The matrix itself runs the real modules: aggregation for all 14 timeframes.
+node = shutil.which("node")
+if node:
+    res = subprocess.run([node, "--experimental-default-type=module",
+                          "tools/tests/replay-timeframe-aggregation.mjs"],
+                         capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert res.returncode == 0 and "all aggregated from M1" in res.stdout, res.stdout + res.stderr
 
 # ------------------------------------------------------- the panel and its verdict
 # The replay panel is controls and three figures. The timeframe row belongs to the

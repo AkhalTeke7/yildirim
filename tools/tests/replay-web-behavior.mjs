@@ -15,7 +15,9 @@ import { aggregateHistory, mergeAggregated, appendAggregated } from '../../app/s
 
 // The 17 shared chips all map to an M1-reproducible bucket, and back again.
 const expected = {
-  '1S': 1, '5S': 1, '10S': 1, '1': 1, '2': 2, '3': 3, '5': 5, '10': 10,
+  '1S': 1, '5S': 1, '10S': 1, '1': 1, '2': 2, '3': 3, '5': 5,
+  // The rail's wire value for ten minutes is `10M`; `10` stays for older clients.
+  '10M': 10, '10': 10,
   '15': 15, '30': 30, '45M': 45, '1H': 60, '2H': 120, '3H': 180,
   '4H': 240, '5H': 300, '1D': 1440,
 };

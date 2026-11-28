@@ -172,6 +172,14 @@ internal class ChartReplayState(
     private var openPositionHasGap = false
     private var startMs = 0L
     private var sessionStart = 0L
+
+    /**
+     * The first revealed bar of the session, UTC ms; 0 before a replay opens.
+     *
+     * Public for the split view: a pane's aggregate is only valid for one session,
+     * so the pane keys its work on this and drops it when the replay restarts.
+     */
+    val sessionStartMs: Long get() = startMs
     private var sessionEnd = 0L
 
     val hasPosition: Boolean get() = position != null
@@ -187,8 +195,15 @@ internal class ChartReplayState(
     /**
      * The bars the chart would show at [minutes] right now — the same preloaded
      * lookback and revealed M1 merged the way a timeframe switch merges them.
-     * The journal's automatic timeframe capture reads this during a backtest, so
-     * the picture can never leak bars the replay has not revealed.
+     *
+     * Two readers depend on this: the journal's automatic timeframe capture, so a
+     * capture can never leak bars the replay has not revealed, and the split view's
+     * extra panes, which are other timeframes of the same instrument and have to
+     * show the same moment as the pane the replay is driving instead of the live
+     * feed. The lookback aggregate is cached per timeframe (see [contextFor]), so
+     * a pane asks again on every revealed bar without touching SQLite twice.
+     *
+     * Blocking on the first call for a timeframe — call it off the main thread.
      */
     fun candlesAt(minutes: Int): List<Candle> = replayChartCandles(contextFor(minutes), candles, minutes)
     val lastBar: Candle? get() = candles.lastOrNull()
@@ -786,6 +801,7 @@ internal class ChartReplayState(
 
     /** Released when the screen or the dialog goes away. */
     fun dispose() {
+        contextCache.clear()
         client?.cancel(); client = null
         downloadJob?.cancel(); downloadJob = null
         workScope.cancel()
@@ -796,12 +812,30 @@ internal class ChartReplayState(
         busy = false
     }
 
-    /** Calendar lookback, aggregated to [minutes] and capped for the chart. */
+    /**
+     * Calendar lookback, aggregated to [minutes] and capped for the chart.
+     *
+     * Cached per timeframe and per session: the lookback is a fixed window ending
+     * at the chosen start, so it only changes when the session does. The split
+     * view asks for one aggregate per pane on every revealed bar; without this the
+     * same month of M1 would be re-bucketed in SQLite on each tick.
+     */
     private fun contextFor(minutes: Int): List<Candle> {
+        if (contextCacheSession != startMs || contextCacheSymbol != symbol) {
+            contextCache.clear()
+            contextCacheSession = startMs
+            contextCacheSymbol = symbol
+        }
+        contextCache[minutes]?.let { return it }
         val from = ReplayClock.lookbackStart(startMs, ReplayClock.LOOKBACK_MONTHS)
         val until = ReplayClock.bucketStart(startMs, minutes)
-        return store.aggregate(symbol, from, until, minutes)
+        return store.aggregate(symbol, from, until, minutes).also { contextCache[minutes] = it }
     }
+
+    /** Per-timeframe lookback aggregates for the current session (see [contextFor]). */
+    private val contextCache = mutableMapOf<Int, List<Candle>>()
+    private var contextCacheSession = Long.MIN_VALUE
+    private var contextCacheSymbol = ""
 
     private fun updateProgress() {
         val last = simTail.lastOrNull() ?: candles.lastOrNull() ?: return

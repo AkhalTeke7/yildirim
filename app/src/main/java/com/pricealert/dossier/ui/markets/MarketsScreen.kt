@@ -99,6 +99,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -153,6 +154,7 @@ import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
 import com.pricealert.dossier.journal.JournalChartStyle
 import com.pricealert.dossier.journal.JournalTimeframeImage
+import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.local.CandleSnapshotter
 import com.pricealert.dossier.ui.journal.JournalImageRef
 import com.pricealert.dossier.ui.journal.JournalTimeframeOption
@@ -160,6 +162,7 @@ import com.pricealert.dossier.ui.journal.SendToJournalSheet
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import com.pricealert.dossier.journal.JournalSendResult
+import com.pricealert.dossier.backtest.DukascopyProtocol
 import com.pricealert.dossier.backtest.ReplayClock
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
@@ -1689,8 +1692,22 @@ private fun MarketCard(
                 // the eyes and the table controls act on that chart only.
                 SplitChartGrid(
                     layout = paneLayout,
-                    primary = chart,
+                    // Split view is several timeframes of one instrument, so while a
+                    // replay owns the card *every* cell shows that replay's moment.
+                    // Pane 0 used to keep the live snapshot here while the legend
+                    // above it said DUKASCOPY — the plot and its own title disagreed.
+                    // The symbol is deliberately left alone: a pane's drawings are
+                    // keyed `symbol|interval`, so relabelling the cell DUKASCOPY
+                    // would hide every drawing the trader made on that chart.
+                    primary = if (replaying) chart.copy(
+                        candles = replayCandles,
+                        status = "Replay",
+                        loading = false,
+                        failed = false,
+                    ) else chart,
                     extra = paneFeeds,
+                    replay = replay?.takeIf { replaying },
+                    replayLabel = if (replaying) timeframeLabel else null,
                     focused = focusedPane,
                     panes = paneUi,
                     style = ChartPaneStyle(
@@ -4005,6 +4022,10 @@ private fun SplitChartGrid(
     layout: ChartPaneLayout,
     primary: ChartSnapshot,
     extra: List<TradingViewChartFeed>,
+    /** The running replay, when one owns the card: every pane follows it. */
+    replay: ChartReplayState? = null,
+    /** `<timeframe> REPLAY`, the label every cell carries while a replay runs. */
+    replayLabel: String? = null,
     focused: Int,
     panes: List<PaneIndicatorUi>,
     style: ChartPaneStyle,
@@ -4027,9 +4048,12 @@ private fun SplitChartGrid(
                     if (index == 0) PaneChart(
                         primary, 0, style, paneUi, tool, onTool, settings, onDrawings,
                         suppressPositionPriceLabels = suppressPositionPriceLabels,
+                        replayLabel = replayLabel,
                     ) else FeedPane(
                         extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings,
                         suppressPositionPriceLabels = suppressPositionPriceLabels,
+                        replay = replay,
+                        replayLabel = replayLabel,
                     )
                 }
             }
@@ -4049,15 +4073,46 @@ private fun RowScope.FeedPane(
     settings: AppSettings,
     onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
     suppressPositionPriceLabels: Boolean = false,
+    replay: ChartReplayState? = null,
+    replayLabel: String? = null,
 ) {
     if (feed == null) {
         Spacer(Modifier.weight(1f))
         return
     }
     val snapshot by feed.state.collectAsStateCompat()
+    // A pane is another timeframe of the same instrument, so while a replay owns
+    // the card it must show the same moment: the replay's own tape aggregated to
+    // this pane's interval, ending at the revealed bar. It used to keep its live
+    // feed — one chart from 2009 next to three from today — and a pane that had
+    // not loaded yet sat on "Requesting candles…" while the replay ran beside it.
+    val replaying = replay != null && replay.active
+    val follows = replaying && replay != null &&
+        DukascopyProtocol.resolve(snapshot.symbol) == replay.symbol
+    // The aggregate is a cached SQLite bucket plus an in-memory fold, so it runs
+    // off the main thread and re-runs once per revealed bar (the keys below).
+    val replayBars by produceState(emptyList<Candle>(), replay?.candles, replay?.sessionStartMs, snapshot.interval, follows) {
+        value = if (follows && replay != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { replay.candlesAt(ReplayClock.minutesForInterval(snapshot.interval)) }
+                    .getOrDefault(emptyList())
+            }
+        } else {
+            emptyList()
+        }
+    }
+    // Same rule as pane 0: the candles change, the symbol does not — the pane's
+    // drawings live under `symbol|interval` and must survive the replay.
+    val shown = if (follows && replay != null && replayBars.isNotEmpty()) snapshot.copy(
+        candles = replayBars,
+        status = "Replay",
+        loading = false,
+        failed = false,
+    ) else snapshot
     PaneChart(
-        snapshot, index, style, paneUi, tool, onTool, settings, onDrawings,
+        shown, index, style, paneUi, tool, onTool, settings, onDrawings,
         suppressPositionPriceLabels = suppressPositionPriceLabels,
+        replayLabel = if (follows && replayBars.isNotEmpty()) replayLabel else null,
     )
 }
 
@@ -4073,6 +4128,8 @@ private fun RowScope.PaneChart(
     settings: AppSettings? = null,
     onDrawings: ((String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit)? = null,
     suppressPositionPriceLabels: Boolean = false,
+    /** Non-null while this cell shows revealed history instead of the live feed. */
+    replayLabel: String? = null,
 ) {
     val palette = Dossier.colors
     val focused = index == style.focused
@@ -4125,7 +4182,6 @@ private fun RowScope.PaneChart(
             layers = paneUi?.layers.orEmpty(),
             resetKey = snapshot.symbol + snapshot.interval,
             viewportKey = snapshot.symbol,
-            loading = snapshot.loading,
             bullColor = style.bull,
             bearColor = style.bear,
             candleAppearance = style.appearance,
@@ -4141,14 +4197,18 @@ private fun RowScope.PaneChart(
             onUpdateDrawing = updateDrawing,
             onUpdateDrawingGroup = updateDrawingGroup,
             symbol = snapshot.symbol,
-            timeframeLabel = intervalLabel(snapshot.interval),
-            intervalMs = intervalMillis(snapshot.interval),
+            // "1M REPLAY" and no live countdown: these are closed history bars.
+            timeframeLabel = replayLabel ?: intervalLabel(snapshot.interval),
+            intervalMs = if (replayLabel != null) 0L else intervalMillis(snapshot.interval),
+            barReveal = replayLabel != null,
+            loading = replayLabel == null && snapshot.loading,
             skinId = style.skinId,
             backgroundColor = style.background,
             suppressPositionPriceLabels = suppressPositionPriceLabels,
         )
         Text(
-            "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}",
+            "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}" +
+                if (replayLabel != null) " · REPLAY" else "",
             Modifier.align(Alignment.TopEnd).padding(4.dp),
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 8.sp,

@@ -85,7 +85,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -710,7 +709,7 @@ private fun QuickIndicatorList(
         Row(Modifier.semantics { contentDescription = if (expanded) "Collapse indicators" else "Expand indicators" }
             .clickable { onExpanded(!expanded) }.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Timeline, contentDescription = null, tint = b?.inkSoft ?: palette.muted, modifier = Modifier.size(15.dp))
+            ChartBarMark("indicators", size = 15.dp, tint = b?.inkSoft ?: palette.muted)
             Text("Indicators · ", Modifier.padding(start = 6.dp), fontSize = 11.sp, color = b?.ink ?: palette.bone)
             Text("${indicators.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = b?.accent ?: palette.accent)
             Text("  ${if (expanded) "⌃" else "⌄"}", fontSize = 11.sp, color = b?.inkDim ?: palette.muted)
@@ -1541,7 +1540,7 @@ private fun MarketCard(
                             .clickable { openStyle() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        LineIcon("sliders", size = 16.dp, tint = b.inkSoft)
+                        ChartBarMark("sliders", size = 16.dp, tint = b.inkSoft)
                     }
                 } else {
                     ChartIconButton(
@@ -1585,7 +1584,7 @@ private fun MarketCard(
                                 .clickable { toolsOpen = !toolsOpen },
                             contentAlignment = Alignment.Center,
                         ) {
-                            LineIcon(
+                            ChartBarMark(
                                 "pencil",
                                 size = 15.dp,
                                 tint = if (toolsOpen || tool != DrawingTool.NONE) b.onViolet else b.onAccent,
@@ -3471,7 +3470,7 @@ private fun FullscreenChartDialog(
                                             .semantics { contentDescription = "Drawing tools" },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        LineIcon("pencil", size = 18.dp, tint = b.onAccent)
+                                        ChartBarMark("pencil", size = 18.dp, tint = b.onAccent)
                                     }
                                     Spacer(Modifier.width(8.dp))
                                     Box(

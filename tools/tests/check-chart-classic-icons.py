@@ -70,7 +70,10 @@ assert "svg.setAttribute('stroke-width', '1.6')" in ui
 button = modes.split('internal fun ChartIconButton(', 1)[1].split('\n}\n', 1)[0]
 rail = modes.split('internal fun ChartToolRail(', 1)[1].split('\n}\n', 1)[0]
 row = modes.split('private fun ToolRow(', 1)[1].split('\n}\n', 1)[0]
-for name, section in [('button', button), ('rail', rail), ('tool row', row)]:
+# The strip's own marks (appearance, undo, redo, the pencil, layout, journal,
+# full screen) are the handset's mono set in both modes — never Bento's badges.
+assert 'ChartBarMark(' in button and 'BentoGlyph(' not in button, 'the strip must draw the bar\'s mono marks'
+for name, section in [('rail', rail), ('tool row', row)]:
     assert 'LineIcon(' in section and 'BentoGlyph(' not in section, f'{name} must use Classic glyphs'
 assert 'chartActiveInk(' in button and 'chartActiveInk(' in rail and 'chartActiveInk(' in row
 assert 'size = size * 0.55f' in button and 'size = ChartModeSpec.activeTile * 0.55f' in rail

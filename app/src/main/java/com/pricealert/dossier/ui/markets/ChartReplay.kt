@@ -32,6 +32,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -152,6 +154,21 @@ internal class ChartReplayState(
     private var downloadJob: Job? = null
     private var playJob: Job? = null
     private var client: DukascopyDownload? = null
+
+    /**
+     * Where a download runs — deliberately not the caller's scope.
+     *
+     * The prompt is a modal sheet, and a modal sheet can be dismissed by dragging
+     * it down. The download used to be launched on the *sheet's* scope, so closing
+     * the sheet would have killed it, and the sheet therefore refused to close
+     * while a download ran (`onDismissRequest = { if (!downloading) … }`).
+     * Refusing is what froze the app: Material has already animated the sheet out
+     * and still draws its scrim, so the sheet thought it was open, the screen was
+     * covered by a scrim, and every tap landed on nothing. A download belongs to
+     * the state, which outlives the prompt — so closing is always allowed, and the
+     * walk keeps saving days while the prompt is gone.
+     */
+    private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var openPositionHasGap = false
     private var startMs = 0L
     private var sessionStart = 0L
@@ -245,11 +262,11 @@ internal class ChartReplayState(
     // -------------------------------------------------------------- download
 
     /** Starts a download, or stops the one in progress. */
-    fun toggleDownload(scope: CoroutineScope) {
-        if (downloading) stopDownload() else startDownload(scope)
+    fun toggleDownload() {
+        if (downloading) stopDownload() else startDownload()
     }
 
-    private fun startDownload(scope: CoroutineScope) {
+    private fun startDownload() {
         downloading = true
         stopping = false
         busy = true
@@ -260,7 +277,7 @@ internal class ChartReplayState(
         val fresh = DukascopyDownload().also { client = it }
         // Enter the try/finally before returning, so an immediate Stop cannot
         // cancel an unstarted job and strand the busy flags.
-        downloadJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        downloadJob = workScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 // Exactly the months the prompt's start and end dates cover. The
                 // catalog reaches back to 2003, so "download the whole archive" would
@@ -771,6 +788,7 @@ internal class ChartReplayState(
     fun dispose() {
         client?.cancel(); client = null
         downloadJob?.cancel(); downloadJob = null
+        workScope.cancel()
         playJob?.cancel(); playJob = null
         running = false
         downloading = false

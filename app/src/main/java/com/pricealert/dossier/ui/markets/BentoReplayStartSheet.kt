@@ -108,7 +108,11 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
     // chart takes over; on failure the message remains visible in this sheet.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
 
-    BentoSheet("Historical replay", state.instrumentTitle, { if (!state.downloading && !state.busy) onDismiss() }) {
+    // Dismissal is never refused. A modal sheet that is asked to close and does
+    // not leaves Material's scrim over a sheet it has already animated away: the
+    // screen looks alive and eats every tap. The download runs on the state's own
+    // scope (see `ChartReplayState.workScope`), so closing costs nothing.
+    BentoSheet("Historical replay", state.instrumentTitle, onDismiss) {
         // The picker is how a market card reaches the 60+ instruments Dukascopy
         // publishes, including every one TradingView does not quote.
         ReplayChoice("Instrument · Dukascopy", state.instrumentTitle, "chart") {
@@ -133,7 +137,7 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
         BentoHint(state.message)
         BentoPillButton(
             if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download range",
-            { state.toggleDownload(scope) }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST,
+            { state.toggleDownload() }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST,
             enabled = !state.stopping && (!state.busy || state.downloading),
         )
         if (state.available && !confirmDelete) {
@@ -149,7 +153,7 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
                     enabled = !state.busy && !state.downloading)
             }
         }
-        BentoHint("Keep this sheet open while downloading; days already saved stay saved. The newest downloaded day stays on the live chart.")
+        BentoHint("A download keeps running if you close this sheet — reopen it to watch progress; days already saved stay saved. The newest downloaded day stays on the live chart.")
         ReplayDateChoice(
             "Start date · UTC−5", chosen, earliest, latest,
             key = "date", expanded = expanded, onExpand = { expanded = it },

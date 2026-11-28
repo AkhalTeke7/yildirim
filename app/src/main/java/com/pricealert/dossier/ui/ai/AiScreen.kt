@@ -306,7 +306,12 @@ fun AiScreen(
     }
 
     val activeCatalog = providerById(settings.activeProvider.ifBlank { "demo" })
-    val modelLabel = activeCatalog?.name ?: "Demo channel"
+    // A provider may hold several named keys; the header names the live one, so
+    // the reply's credit is never ambiguous.
+    val activeKeyName = settings.activeKeyOrNull?.name
+        ?.takeIf { settings.keysFor(settings.activeProviderId).size > 1 }
+    val modelLabel = listOfNotNull(activeKeyName, activeCatalog?.name ?: "Demo channel")
+        .joinToString(" · ")
 
     Box(Modifier.fillMaxSize().background(palette.bg).drawBehind {
         val step = 34.dp.toPx()

@@ -526,8 +526,8 @@ class SettingsStore(private val context: Context) {
     /** `ai_active_key`, or the old `active_provider` pointing at the migrated list. */
     private fun activeKeyOf(rawKey: String?, rawLegacyProvider: String?, rawKeys: String?, rawLegacy: String?): String {
         if (!rawKey.isNullOrBlank()) return rawKey
-        val legacy = rawLegacyProvider?.ifBlank { null } ?: return "demo"
-        if (legacy == "demo") return "demo"
+        val legacy = rawLegacyProvider.orEmpty().trim()
+        if (legacy.isEmpty() || legacy == "demo") return "demo"
         val keys = decodeKeys(rawKeys, rawLegacy)
         return keys.firstOrNull { it.id == legacy }?.id
             ?: keys.firstOrNull { it.providerId == legacy }?.id

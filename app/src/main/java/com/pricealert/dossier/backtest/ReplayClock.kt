@@ -67,12 +67,16 @@ object ReplayClock {
         ChartTimeframe.entries.firstOrNull { it.barMs == normalize(minutes).toLong() * MINUTE_MS }
             ?: ChartTimeframe.D1
 
-    /** The wire value the phone's top rail and the dashboard dropdown expect. */
+    /**
+     * The wire value the phone's top rail and the dashboard dropdown expect — always a
+     * real [ChartTimeframe.value], never a label. Ten minutes is `10M` on the rail; the
+     * old `10` matched no chip, so a 10M replay highlighted nothing and read "10".
+     */
     fun intervalForMinutes(minutes: Int): String = when (normalize(minutes)) {
         2 -> "2"
         3 -> "3"
         5 -> "5"
-        10 -> "10"
+        10 -> "10M"
         15 -> "15"
         30 -> "30"
         45 -> "45M"

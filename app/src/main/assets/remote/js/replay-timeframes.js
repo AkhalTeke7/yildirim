@@ -50,13 +50,17 @@ export const SUPPORTED_MINUTES = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240,
 /** Wire value -> minutes of one replay candle. */
 export const INTERVAL_MINUTES = {
   '1S': 1, '5S': 1, '10S': 1,
-  '1': 1, '2': 2, '3': 3, '5': 5, '10': 10, '15': 15, '30': 30,
+  // The rail's wire value for ten minutes is `10M` (see ChartTimeframes.kt), not
+  // `10`: keyed only as `10`, a 10M replay fell through the `?? 1` default and
+  // played one-minute candles while the rail said 10M. `10` is kept for older
+  // clients that send the bare number.
+  '1': 1, '2': 2, '3': 3, '5': 5, '10M': 10, '10': 10, '15': 15, '30': 30,
   '45M': 45, '1H': 60, '2H': 120, '3H': 180, '4H': 240, '5H': 300,
   '1D': MAX_MINUTES,
 };
 
 const MINUTES_INTERVAL = {
-  1: '1', 2: '2', 3: '3', 5: '5', 10: '10', 15: '15', 30: '30',
+  1: '1', 2: '2', 3: '3', 5: '5', 10: '10M', 15: '15', 30: '30',
   45: '45M', 60: '1H', 120: '2H', 180: '3H', 240: '4H', 300: '5H',
   [MAX_MINUTES]: '1D',
 };

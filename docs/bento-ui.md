@@ -304,6 +304,33 @@ across them:
 (`check-sessions-clock.py` runs it and pins the stylesheet and the phone's
 mirror).
 
+## An answer's ink belongs to its bubble
+
+The AI answer is a tinted tile (`.b-ai-bubble`, the teal voice; the phone calls it
+`BentoAiAnswerTile` with `MarkdownTone(ink = onTeal)`). Every mark the answer
+renders — a quote, a table, a code plate, a link — has to take that tile's ink,
+because the page tokens were chosen for an untinted surface:
+
+| Mark | Before | After |
+| --- | --- | --- |
+| quote | `--ink-dim` text, `--accent` rule | the answer's ink at 88%, rule from the same ink |
+| link | fixed lime `#d8ff6a` | the answer's ink, underlined |
+| code plate | `--ghost` fill, bubble ink on top | its own dark plate with white text |
+| table borders | `--hairline` | a mix of the answer's ink |
+
+Why it mattered: "Risk note: this channel is a static sample, not market advice"
+was a `>` line at the end of the demo answer, and `--ink-dim` on the tile
+measures 1.8:1 (day), 2.2:1 (night), 2.2:1 (dawn) and 2.4:1 (navy) — invisible in
+every theme that ships, while the body text one row above it read fine. The
+bubble's own ink at 88% measures 5.2, 7.9, 6.4 and 6.4:1 on the same four.
+
+Two blocks in `bento.css` styled these marks with equal specificity and
+disagreed; one opinion is left, and it lives in the "AI Markdown lives on a
+coloured answer bubble" block. `tools/tests/ai-bubble-ink.mjs` renders the demo
+answer; `check-ai-bubble-ink.py` scans every `.b-ai-message .markdown` rule for
+page tokens, allows exactly one ink rule per mark, checks the phone's tone, and
+runs the render.
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the

@@ -25,6 +25,7 @@ Run: python3 tools/tests/check-icon-art.py
 from __future__ import annotations
 
 import re
+import zipfile
 import shutil
 import subprocess
 import sys
@@ -218,10 +219,34 @@ check(done.returncode == 0,
 
 seals = sorted(path.stem.replace("ic_nav_", "") for path in DRAWABLES.glob("ic_nav_*.xml"))
 check(len(seals) == 13, f"thirteen destination drawables, found {len(seals)}")
+seal_sources = {}
+with zipfile.ZipFile(ROOT / "icons/sidebar-icons.zip") as archive:
+    for name in archive.namelist():
+        if name.startswith("nav-") and name.endswith(".svg"):
+            seal_sources[name[:-4]] = archive.read(name).decode("utf-8")
+check(len(seal_sources) == 13, f"the archive holds thirteen destination seals, found {len(seal_sources)}")
 for path in sorted(DRAWABLES.glob("ic_nav_*.xml")):
     xml = path.read_text(encoding="utf-8")
+    key = "nav-" + path.stem.replace("ic_nav_", "").replace("ai_console", "ai-console")
+    svg = seal_sources.get(key, "")
+    check(bool(svg), f"{path.name}: no supplied seal named {key}")
     check('<aapt:attr name="android:fillColor">' in xml and "<gradient" in xml,
           f"{path.name}: the supplied badge is a gradient and the drawable must keep it")
+    # A drawable has no <defs>: every gradient the seal paints with — as a fill,
+    # as a stroke, or inherited from a group — must be inlined on the paths that
+    # use it, stops and all. `nav-news` and `nav-feedback` stroke their badge
+    # with the same gradient to give the outline its thickness.
+    check("url(#" not in xml, f"{path.name}: a url(#…) paint cannot survive into a drawable")
+    check(xml.count("<aapt:attr") == xml.count("</aapt:attr>"),
+          f"{path.name}: unbalanced aapt gradient")
+    for reference in set(re.findall(r"url\(#([\w-]+)\)", svg)):
+        stops = re.search(rf'id="{re.escape(reference)}"[^>]*>(.*?)</linearGradient>', svg, re.S)
+        check(bool(stops), f"{path.name}: {reference} is referenced but not defined")
+        for colour in re.findall(r'stop-color="(#[0-9A-Fa-f]{6})"', stops.group(1) if stops else ""):
+            check(f"#FF{colour[1:].upper()}" in xml,
+                  f"{path.name}: the gradient's {colour} stop was lost")
+    check(xml.count('<aapt:attr name="android:strokeColor">') == svg.count('stroke="url('),
+          f"{path.name}: a gradient stroke must survive as a gradient stroke")
     check('android:strokeColor="#FF1A1426"' in xml,
           f"{path.name}: the mark is printed in the sheet's deep ink")
     check('android:viewportWidth="64"' in xml, f"{path.name}: the set's own 64-unit box")

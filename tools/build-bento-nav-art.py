@@ -141,35 +141,52 @@ def drawable(key: str, markup: str) -> str:
         f'    android:viewportHeight="{fmt(float(height))}">',
     ]
     for data, style in paths_of(root, {}, palette):
-        attrs = [f'android:pathData="{data}"']
-        fill = style.get("fill", "none")
-        stroke = style.get("stroke", "none")
-        gradient = GRADIENT_RE.search(fill or "")
-        if gradient:
-            spec = palette.get(gradient.group(1))
+        # A path may carry up to two paints, and either of them can be the
+        # badge's gradient — `nav-news` and `nav-feedback` draw their badge as a
+        # gradient fill *and* an eight-unit gradient stroke, which together give
+        # the outline its thickness. Both become `aapt` gradients; dropping the
+        # stroke would shrink those two badges by four units all round.
+        scalar = [f'android:pathData="{data}"']
+        painted: list[str] = []
+
+        def paint(attribute: str, value: str | None) -> None:
+            if value in (None, "none"):
+                if attribute == "fillColor":
+                    scalar.append('android:fillColor="@android:color/transparent"')
+                return
+            reference = GRADIENT_RE.search(value)
+            if not reference:
+                scalar.append(f'android:{attribute}="{android_color(value)}"')
+                return
+            spec = palette.get(reference.group(1))
             if not spec:
-                raise SystemExit(f"{key}: no gradient named {gradient.group(1)}")
-            attrs.append(">")
-            lines.append("    <path " + " ".join(attrs))
-            lines.append('        <aapt:attr name="android:fillColor">')
-            lines.append(
+                raise SystemExit(f"{key}: no gradient named {reference.group(1)}")
+            painted.append(
+                f'        <aapt:attr name="android:{attribute}">\n'
                 '            <gradient android:type="linear"'
                 f' android:startX="{spec["x1"]}" android:startY="{spec["y1"]}"'
                 f' android:endX="{spec["x2"]}" android:endY="{spec["y2"]}"'
-                f' android:startColor="{spec["start"]}" android:endColor="{spec["end"]}" />'
+                f' android:startColor="{spec["start"]}" android:endColor="{spec["end"]}" />\n'
+                "        </aapt:attr>"
             )
-            lines.append("        </aapt:attr>")
-            lines.append("    </path>")
-            continue
-        attrs.append(f'android:fillColor="{android_color(fill) if fill not in (None, "none") else "@android:color/transparent"}"')
+
+        paint("fillColor", style.get("fill"))
         if style.get("fill-opacity"):
-            attrs.append(f'android:fillAlpha="{style["fill-opacity"]}"')
-        if stroke not in (None, "none"):
-            attrs.append(f'android:strokeColor="{android_color(stroke)}"')
-            attrs.append(f'android:strokeWidth="{style["stroke-width"]}"')
-            attrs.append('android:strokeLineCap="round"')
-            attrs.append('android:strokeLineJoin="round"')
-        lines.append("    <path " + " ".join(attrs) + " />")
+            scalar.append(f'android:fillAlpha="{style["fill-opacity"]}"')
+        paint("strokeColor", style.get("stroke"))
+        if style.get("stroke") not in (None, "none"):
+            if style.get("stroke-width"):
+                scalar.append(f'android:strokeWidth="{fmt(float(style["stroke-width"]))}"')
+            for source, target in (("stroke-linecap", "strokeLineCap"),
+                                   ("stroke-linejoin", "strokeLineJoin")):
+                if style.get(source):
+                    scalar.append(f'android:{target}="{style[source]}"')
+        if painted:
+            lines.append("    <path " + " ".join(scalar) + ">")
+            lines.extend(painted)
+            lines.append("    </path>")
+        else:
+            lines.append("    <path " + " ".join(scalar) + " />")
     lines += ["</vector>", ""]
     return "\n".join(lines)
 

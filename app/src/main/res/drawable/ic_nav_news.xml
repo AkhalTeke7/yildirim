@@ -6,8 +6,11 @@
     android:height="64dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <path android:pathData="M32 7 54 19.500v25L32 57 10 44.500v-25Z" >
+    <path android:pathData="M32 7 54 19.500v25L32 57 10 44.500v-25Z" android:strokeWidth="8" android:strokeLineJoin="round">
         <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FFFFD375" android:endColor="#FFFFBC47" />
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FFFFD375" android:endColor="#FFFFBC47" />
         </aapt:attr>
     </path>

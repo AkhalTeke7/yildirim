@@ -6,27 +6,27 @@
     android:height="64dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <path android:pathData="M16.5 18a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z" >
+    <path android:pathData="M16.5 18a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FF83EBC0" android:endColor="#FF5CD6A4" />
         </aapt:attr>
     </path>
-    <path android:pathData="M30.5 32a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z" >
+    <path android:pathData="M30.5 32a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FF83EBC0" android:endColor="#FF5CD6A4" />
         </aapt:attr>
     </path>
-    <path android:pathData="M16.5 46a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z" >
+    <path android:pathData="M16.5 46a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FF83EBC0" android:endColor="#FF5CD6A4" />
         </aapt:attr>
     </path>
-    <path android:pathData="M2.5 32a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z" >
+    <path android:pathData="M2.5 32a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0 -31 0Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FF83EBC0" android:endColor="#FF5CD6A4" />
         </aapt:attr>
     </path>
-    <path android:pathData="M14 32a18 18 0 1 0 36 0a18 18 0 1 0 -36 0Z" >
+    <path android:pathData="M14 32a18 18 0 1 0 36 0a18 18 0 1 0 -36 0Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="64" android:startColor="#FF83EBC0" android:endColor="#FF5CD6A4" />
         </aapt:attr>

@@ -96,7 +96,8 @@ internal class ChartReplayState(
     var position by mutableStateOf<SimPosition?>(null); private set
     var trades by mutableStateOf<List<SimTrade>>(emptyList()); private set
     var pendingGap by mutableStateOf(false); private set
-    var startDate by mutableStateOf(DEFAULT_START)
+    /** Empty until [boundChoice] seeds it: a prompt that opens on 2000-01-01 asks for everything. */
+    var startDate by mutableStateOf("")
     var startTime by mutableStateOf("00:00")
     /**
      * Inclusive last day of the session (UTC−5), the same field the web prompt
@@ -175,24 +176,29 @@ internal class ChartReplayState(
                 // Exactly the months the prompt's start and end dates cover. The
                 // catalog reaches back to 2003, so "download the whole archive" would
                 // be hundreds of months of history nobody asked for.
+                val from = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull()
+                val to = runCatching { java.time.LocalDate.parse(endDate) }.getOrNull()
+                    ?: DukascopyProtocol.lastCompleteDay()
+                // An impossible range is a typo to correct; "every month is already
+                // saved" is success. Both used to report the typo message, so pressing
+                // Download a second time claimed the dates were wrong.
+                if (from == null || to < from) {
+                    message = "Pick a start date on or before the end date."
+                    return@launch
+                }
                 val periods = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
                     job?.ensureActive()
-                    val from = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull()
-                    val to = runCatching { java.time.LocalDate.parse(endDate) }.getOrNull()
-                        ?: DukascopyProtocol.lastCompleteDay()
-                    if (from == null || to < from) emptyList() else {
-                        generateSequence(java.time.YearMonth.from(from)) { it.plusMonths(1) }
-                            .takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }
-                            .map { DukascopyDownload.label(it) }
-                            .filterNot { label ->
-                                store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(label, today)
-                            }
-                            .toList()
-                    }
+                    generateSequence(java.time.YearMonth.from(from)) { it.plusMonths(1) }
+                        .takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }
+                        .map { DukascopyDownload.label(it) }
+                        .filterNot { label ->
+                            store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(label, today)
+                        }
+                        .toList()
                 }
                 if (periods.isEmpty()) {
-                    message = "Pick a start date on or before the end date."
+                    message = "Nothing new: every month of this range is already saved."
                     return@launch
                 }
                 var imported = 0
@@ -288,7 +294,17 @@ internal class ChartReplayState(
      * stored range is known, so neither can offer a session that would fail.
      */
     fun boundChoice() {
-        if (firstBarMs <= 0L || lastBarMs <= 0L) return
+        if (firstBarMs <= 0L || lastBarMs <= 0L) {
+            // Nothing stored yet, so there is no stored range to clamp to. Seed both
+            // fields with the newest day Dukascopy has finished publishing — the same
+            // date the dashboard's untouched prompt shows. Without this the fields
+            // kept a 2000-01-01 default and one tap on Download asked the provider
+            // for every month it has ever published (2003 onward).
+            val newest = DukascopyProtocol.lastCompleteDay().toString()
+            if (runCatching { LocalDate.parse(startDate) }.getOrNull() == null) startDate = newest
+            if (runCatching { LocalDate.parse(endDate) }.getOrNull() == null) endDate = newest
+            return
+        }
         val zone = ZoneOffset.ofHours(-5)
         val earliest = Instant.ofEpochMilli(
             ReplayClock.earliestStartWithLookback(firstBarMs, ReplayClock.LOOKBACK_MONTHS),
@@ -668,7 +684,8 @@ internal class ChartReplayState(
 
     companion object {
         val STEP_MS = ReplayClock.STEP_MS
-        const val DEFAULT_START = "2000-01-01"
+        /** Shown in an empty start-date field; the value itself is seeded, never hard-coded. */
+        const val DEFAULT_START = "YYYY-MM-DD"
         private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         private val DAY_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 

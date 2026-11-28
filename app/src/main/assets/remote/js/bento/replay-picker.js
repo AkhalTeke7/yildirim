@@ -1,4 +1,4 @@
-/** Bento's replay clock. Dates are calendar days in HistData's fixed UTC−5,
+/** Bento's replay clock. Dates are calendar days in Dukascopy's fixed UTC−5,
  * not browser-local timestamps. The API still receives YYYY-MM-DD / HH:mm. */
 import { el, icon, input, label, mono, render, select } from './kit.js';
 
@@ -89,7 +89,7 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
     return [el('div', { class: 'b-replay-calendar__head' },
       arrow(-1, canVisit(previous.getUTCFullYear(), previous.getUTCMonth())), monthSelect, yearSelect,
       arrow(1, canVisit(next.getUTCFullYear(), next.getUTCMonth()))), grid,
-    mono('HISTDATA · FIXED UTC−5')];
+    mono('DUKASCOPY · FIXED UTC−5')];
   }
   function clock() {
     const [h, m] = selectedTime.split(':');

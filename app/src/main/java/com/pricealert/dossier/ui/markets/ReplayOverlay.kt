@@ -178,15 +178,19 @@ internal fun ReplayStartDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Historical replay · $symbol", color = palette.bone, fontSize = 17.sp)
+            // The same three fields and the same sentence as the web panel and
+            // Bento: the download unit is the month, and only the months between
+            // the two dates are fetched.
+            Text("Dukascopy bid M1 · fixed UTC−5 · simulated trades only.", color = palette.muted, fontSize = 11.sp)
             Text(
-                "HistData bid M1, fixed UTC−5. One calendar month of earlier candles loads automatically; the replay borrows the main chart and its top timeframe rail. Live alerts are not touched.",
+                "Downloading fetches exactly the months between the start and end dates — no more. " +
+                    "Stopping keeps completed days.",
                 color = palette.muted, fontSize = 11.sp,
             )
-            // The one line the user asked for: red, in English.
             Text(
-                "If downloads fail or stall, turn on a VPN (e.g. a Europe/US exit) and try again. " +
-                    "HistData blocks some networks and regions.",
-                color = palette.red, fontSize = 11.sp,
+                "One calendar month of earlier candles loads automatically; the replay borrows the " +
+                    "main chart and its top timeframe rail. Live alerts are not touched.",
+                color = palette.muted, fontSize = 11.sp,
             )
             Text(state.message, color = palette.muted, fontSize = 11.sp)
             if (state.lastBarMs > 0L) {
@@ -199,7 +203,7 @@ internal fun ReplayStartDialog(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton(
-                    text = if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download history",
+                    text = if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download range",
                     onClick = { state.toggleDownload(scope) },
                     enabled = !state.stopping && (!state.busy || state.downloading),
                 )
@@ -232,7 +236,7 @@ internal fun ReplayStartDialog(
                 value = state.endDate,
                 onValueChange = { state.endDate = it },
                 label = "End date (YYYY-MM-DD, UTC−5, inclusive)",
-                placeholder = "Downloaded range",
+                placeholder = "Newest complete day",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("Start replay", { state.open(scope) },

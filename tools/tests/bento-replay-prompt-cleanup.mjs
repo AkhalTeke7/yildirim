@@ -23,11 +23,14 @@ for (const hosted of [false, true]) {
   assert.equal(panel.querySelectorAll('h1').length, 1);
   assert.equal(panel.querySelector('h1').textContent, 'Historical replay · OANDA:XAUUSD');
   assert(panel.querySelector('[aria-label="Choose replay end date"]'));
-  assert(panel.textContent.includes('Download history') && panel.textContent.includes('Open replay'));
+  assert(panel.textContent.includes('Download range') && panel.textContent.includes('Open replay'),
+    'the bento prompt offers the same download the phone and the classic panel do');
   assert(!panel.textContent.includes('One calendar month of earlier history is included automatically'));
   assert(!panel.textContent.includes('The replay uses the main chart behind this sheet'));
   assert(!panel.textContent.includes("Choose a start time to reveal the phone's stored M1 history"));
   assert(panel.textContent.includes('Keep this sheet open while downloading'));
+  assert(panel.textContent.includes('Downloading fetches exactly the months between the start and end dates — no more. Stopping keeps completed days.'),
+    'the bento sheet carries the same download sentence as the phone and the classic panel');
   panel.querySelector('[aria-label="Back to markets"]').click();
   assert(!panel.isConnected, 'back closes the prompt');
 }

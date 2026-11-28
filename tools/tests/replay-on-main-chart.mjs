@@ -106,10 +106,11 @@ replayButton.click();
 await wait(300);
 const dialog = doc('.modal--history');
 assert(dialog, 'the start prompt opens');
-const vpn = [...dialog.querySelectorAll('.history-warning')].find((node) => node.textContent.includes('VPN'));
-assert(vpn, 'the VPN note is in the prompt');
-assert.equal(vpn.className.includes('history-warning'), true, 'the VPN note uses the red warning style');
-assert(/^[\x20-\x7E]+$/.test(vpn.textContent.trim()), 'the VPN note is English');
+// The prompt names the feed it reads and no longer carries HistData's VPN advice.
+assert(!dialog.textContent.includes('HistData'), 'the prompt does not mention the replaced feed');
+assert(![...dialog.querySelectorAll('.history-warning')].some((node) => node.textContent.includes('VPN')),
+  'no VPN advice that only applied to HistData');
+assert(dialog.textContent.includes('Dukascopy bid M1'), 'the prompt names the real source');
 assert(dialog.querySelector('input[type="time"]'), 'a start time can be chosen');
 
 assert(inDialog('Start replay'), 'the prompt has a start button');

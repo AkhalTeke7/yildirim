@@ -207,6 +207,18 @@ private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.
 
 private val historyDownloadMutex = Mutex()
 private val historyDownloadProgress = ConcurrentHashMap<String, String>()
+/**
+ * Symbols whose dashboard download was asked to stop.
+ *
+ * The phone cancels its own download by closing the socket. A browser cannot:
+ * its HTTP request is the whole run, so the server has to be told. Without this
+ * the dashboard's "Stop download" only stopped *asking* for the next month and
+ * the phone kept fetching the one in flight to the end.
+ */
+private val historyDownloadStops = ConcurrentHashMap.newKeySet<String>()
+
+/** Ends a run cleanly (never a coroutine cancellation, which the route rethrows). */
+private class HistoryDownloadCancelled : Exception("History download cancelled")
 
 private fun Route.marketsRoutes(deps: ServerDeps) {
     route("/api/markets") {
@@ -292,6 +304,12 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 .put("since", DukascopyProtocol.instrument(symbol)?.since?.toString() ?: JSONObject.NULL)
                         }
                     }
+                    "cancel" -> {
+                        // Recorded, not removed here: the run's own finally clears it, so a
+                        // cancel that races the start of the next run cannot leak into it.
+                        historyDownloadStops.add(symbol)
+                        JSONObject().put("ok", true).put("cancelled", true)
+                    }
                     "download" -> {
                         val period = body.text("period", 10)
                         // A month (`YYYYMM`) keeps the prompt's period list honest, and a
@@ -301,6 +319,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         require(month != null || day != null) { "Invalid history period" }
                         val from = month?.atDay(1) ?: day!!
                         val to = month?.atEndOfMonth() ?: day!!
+                        historyDownloadStops.remove(symbol)
                         historyDownloadProgress[symbol] = "Waiting to download $period from Dukascopy…"
                         try {
                             historyDownloadMutex.withLock {
@@ -310,22 +329,35 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
                                     val lastComplete = DukascopyProtocol.lastCompleteDay()
                                     val until = minOf(to, lastComplete)
-                                    val imported = client.range(symbol, from, until,
-                                        alreadyDownloaded = { label ->
-                                            store.downloaded(symbol, label) &&
-                                                !DukascopyProtocol.isRefreshTarget(DukascopyProtocol.monthLabel(java.time.LocalDate.parse(label)), java.time.YearMonth.from(lastComplete))
-                                        },
-                                        importDay = { label, bars ->
-                                            store.importDay(symbol, label, bars,
-                                                progress = { count -> report("Importing $label · $count candles…") }) { job.ensureActive() }
-                                        },
-                                        report = report,
-                                        checkCancelled = { job.ensureActive() })
-                                    JSONObject().put("ok", true).put("period", period)
-                                        .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                                    val checkCancelled: () -> Unit = {
+                                        job.ensureActive()
+                                        if (symbol in historyDownloadStops) throw HistoryDownloadCancelled()
+                                    }
+                                    try {
+                                        val imported = client.range(symbol, from, until,
+                                            alreadyDownloaded = { label ->
+                                                store.downloaded(symbol, label) &&
+                                                    !DukascopyProtocol.isRefreshTarget(DukascopyProtocol.monthLabel(java.time.LocalDate.parse(label)), java.time.YearMonth.from(lastComplete))
+                                            },
+                                            importDay = { label, bars ->
+                                                store.importDay(symbol, label, bars,
+                                                    progress = { count -> report("Importing $label · $count candles…") }, checkCancelled = checkCancelled)
+                                            },
+                                            report = report,
+                                            checkCancelled = checkCancelled)
+                                        JSONObject().put("ok", true).put("period", period)
+                                            .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                                    } catch (e: HistoryDownloadCancelled) {
+                                        // Days already committed stay; the answer is still "ok" so
+                                        // the dashboard stops asking instead of reporting a failure.
+                                        JSONObject().put("ok", true).put("cancelled", true).put("period", period)
+                                    }
                                 }
                             }
-                        } finally { historyDownloadProgress.remove(symbol) }
+                        } finally {
+                            historyDownloadProgress.remove(symbol)
+                            historyDownloadStops.remove(symbol)
+                        }
                     }
                     "probe" -> {
                         // One day, decoded and summarised — so a feed that answers but

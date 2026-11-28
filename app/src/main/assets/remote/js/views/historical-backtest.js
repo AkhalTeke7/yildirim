@@ -2,8 +2,9 @@ import {api} from '../api.js';
 import {button, el, field, modal} from '../ui.js';
 import {aggregateHistory, mergeAggregated, mergeReplayBars, advanceHistoryTrade} from '../historical-simulation.js';
 import {
-  REPLAY_STEP_MS,
+  REPLAY_STEP_MS, DAY_MS,
   minutesForInterval, intervalForMinutes, labelForMinutes, nextSpeed, normalizeMinutes,
+  lastCompleteDay, rangeMonths, DOWNLOAD_SENTENCE,
 } from '../replay-timeframes.js';
 
 /**
@@ -32,7 +33,6 @@ export function openHistoricalBacktest(symbol, host = null) {
   let sessionStart = 0, sessionEnd = 0, startMs = 0, contextStart = 0;
   /** Oldest and newest stored bars (UTC ms), 0 = unknown — they set the offer. */
   let oldestMs = 0, lastMs = 0;
-  const DAY_MS = 86_400_000;
   // The reserved day (UTC−5): it stays on the live chart; the replay never
   // reveals a bar inside it. All date math below uses the archive's fixed clock.
   const utcMinus5Day = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 10);
@@ -84,12 +84,12 @@ export function openHistoricalBacktest(symbol, host = null) {
     };
   }
   const message = el('p', { class: 'history-status', role: 'status', text: 'Checking history on the phone…' });
-  const note = el('p', { class: 'history-note', text: 'HistData bid M1 · fixed UTC−5 · simulated trades only. History is stored on the phone; the live chart and alerts are separate.' });
+  const note = el('p', { class: 'history-note', text: 'Dukascopy bid M1 · fixed UTC−5 · simulated trades only. History is stored on the phone; the live chart and alerts are separate.' });
   const indexWarning = el('p', { class: 'history-warning', hidden: true, text: 'This index CFD is from a different provider than the live chart; quotes and contract details differ.' });
-  // The download advice the user asked for: red and in English.
-  const vpnNote = el('p', { class: 'history-warning', role: 'note', text: 'If downloading fails or stalls, turn on a VPN (for example a Europe or US location) and try again. HistData blocks some networks and regions.' });
   const rangeNote = el('p', { class: 'history-note', hidden: true });
-  const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', value: '2000-01-01', type: 'date' });
+  // Empty until the archive is known: a prompt that opens on 2000-01-01 asks for
+  // the whole catalogue. `refreshAvailability` seeds it like bento and the phone.
+  const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', type: 'date' });
   const time = field({ label: 'Start time (HH:MM, UTC−5)', value: '00:00', type: 'time' });
   const endDate = field({ label: 'End date (inclusive, UTC−5)', type: 'date' });
 
@@ -217,8 +217,13 @@ export function openHistoricalBacktest(symbol, host = null) {
       }
       endDate.input.min = date.input.min;
       endDate.input.max = date.input.max;
-      if (!endDate.input.value || (endDate.input.max && endDate.input.value > endDate.input.max)) endDate.input.value = endDate.input.max;
+      // Same seed as the phone and bento: an untouched prompt starts on the
+      // newest complete day, never on the catalogue's first month.
+      if (!date.input.value) date.input.value = date.input.min || lastCompleteDay();
+      if (date.input.max && date.input.value > date.input.max) date.input.value = date.input.max;
+      if (!endDate.input.value || (endDate.input.max && endDate.input.value > endDate.input.max)) endDate.input.value = endDate.input.max || date.input.value;
       if (endDate.input.min && endDate.input.value < endDate.input.min) endDate.input.value = endDate.input.min;
+      if (date.input.value > endDate.input.value) endDate.input.value = date.input.value;
       syncDownloadButton();
     };
     applyWindow();
@@ -229,39 +234,54 @@ export function openHistoricalBacktest(symbol, host = null) {
   }
 
   // -------------------------------------------------------------- download
-  const download = button('Download history', {
+  /**
+   * Downloads the months covering the chosen start→end range — nothing else.
+   *
+   * The old button downloaded every month the catalogue has, from the feed's
+   * first month in 2003 to today, because it asked the phone for the whole
+   * `periods` list. The phone and bento only ever fetch the two date fields, so
+   * the classic panel fetched ~280 months where the other surfaces fetched one.
+   */
+  const download = button('Download range', {
     onClick: async () => {
       if (downloading) {
         stopDownload = true;
         window.clearTimeout(progressTimer);
         syncDownloadButton();
-        setMessage('Stopping after the current period finishes on the phone…');
+        setMessage('Stopping the month in flight on the phone…');
+        // The phone owns the socket: a browser cannot abort its own request, so the
+        // run stops where it is instead of finishing the month in silence.
+        request('cancel').catch(() => { /* the progress poll still reports the stop */ });
         return;
       }
+      const months = rangeMonths(date.input.value, endDate.input.value || date.input.value);
+      if (!months.length) { setMessage('Choose a start date and an end date on or after it.'); return; }
       downloading = true;
       stopDownload = false;
       syncDownloadButton();
       progressTimer = window.setTimeout(pollDownloadProgress, 250);
       try {
-        setMessage('Requesting available periods from HistData…');
-        const { periods } = await request('periods');
+        setMessage(`Requesting ${months.length} month${months.length === 1 ? '' : 's'} from Dukascopy…`);
+        let imported = 0;
         const missing = [];
-        for (let i = 0; i < periods.length && !stopDownload && !disposed; i++) {
-          setMessage(`Downloading ${i + 1}/${periods.length} · ${periods[i]} (monthly fallback if needed)…`);
-          await new Promise((resolve) => window.setTimeout(resolve, 300));
-          if (stopDownload || disposed) break;
-          const result = await request('download', { period: periods[i] });
-          missing.push(...(Array.isArray(result.missing) ? result.missing : []));
-          if (result.imported === undefined || result.imported > 0) available = true;
+        for (let i = 0; i < months.length && !stopDownload && !disposed; i++) {
+          setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`);
+          const result = await request('download', { period: months[i] });
+          imported += Number(result?.imported) || 0;
+          missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
+          if (Number(result?.imported) > 0) available = true;
           paint();
         }
         if (!disposed) setMessage(stopDownload
-          ? 'Download stopped; completed periods kept.'
-          : missing.length ? `History partially downloaded. Unavailable: ${missing.join(', ')}. Retry later.` : 'History download complete. Choose a start date and time.');
+          ? 'Download stopped; completed days kept.'
+          : missing.length
+            ? `Downloaded ${imported} day${imported === 1 ? '' : 's'}. Dukascopy had no file for ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`
+            : !imported ? 'Nothing new: every day of this range is already saved.'
+              : `History ready · ${imported} day${imported === 1 ? '' : 's'} saved. Choose a start date and time.`);
       } catch (e) {
-        // A failed annual request can have committed individual fallback months.
+        // A failed month can still have committed the days before it.
         try { available = (await api.get(`/api/markets/history?symbol=${encodeURIComponent(symbol)}`)).available; } catch { /* keep the last answer */ }
-        setMessage(`${e.message}. Completed periods are kept; retry to resume.`);
+        setMessage(`${e.message}. Saved days are kept; retry to resume.`);
       } finally {
         downloading = false;
         window.clearTimeout(progressTimer);
@@ -278,7 +298,7 @@ export function openHistoricalBacktest(symbol, host = null) {
   });
 
   function syncDownloadButton() {
-    download.querySelector('span').textContent = stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download history';
+    download.querySelector('span').textContent = stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download range';
     open.disabled = !available || busy || downloading || running || !!position || started || Boolean(date.input.min && date.input.max && date.input.min > date.input.max);
     download.disabled = (stopDownload && downloading) || (busy && !downloading);
   }
@@ -529,9 +549,9 @@ export function openHistoricalBacktest(symbol, host = null) {
   }
 
   const body = el('div', { class: 'history-panel' },
-    note, indexWarning, vpnNote, message,
+    note, indexWarning, message,
     el('div', { class: 'history-row' }, download),
-    el('p', { class: 'history-note', text: 'Keep this panel open while downloading. Stopping or closing the panel stops future periods; an in-flight period may finish on the phone. Completed periods are retained.' }),
+    el('p', { class: 'history-note', text: DOWNLOAD_SENTENCE }),
     el('div', { class: 'history-row' }, date, time, endDate),
     el('p', { class: 'history-note', text: 'One calendar month of earlier history is included automatically; the end date is inclusive.' }),
     rangeNote,

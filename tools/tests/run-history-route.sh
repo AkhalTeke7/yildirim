@@ -26,6 +26,8 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 private val historyDownloadMutex=Mutex()
 private val historyDownloadProgress=ConcurrentHashMap<String,String>()
+private val historyDownloadStops=ConcurrentHashMap.newKeySet<String>()
+private class HistoryDownloadCancelled:Exception("History download cancelled")
 private const val MAX_REPLAY_BURST=240
 private const val MAX_REPLAY_BURST_BARS=2000
 fun Route.testHistoryRoutes(deps:ServerDeps) {

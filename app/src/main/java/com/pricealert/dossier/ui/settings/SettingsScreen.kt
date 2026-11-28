@@ -201,8 +201,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             makeActive = makeActive,
             newKey = newKey && keyId == null,
         )
-        if (saved != null && makeActive) container.settings.setActiveKey(saved.id)
-        _flash.value = "${saved?.name ?: catalog.name} saved on this device"
+        // `saveKey` activates as it writes, so there is nothing more to do here.
+        if (saved == null) {
+            _flash.value = "Nothing to save — paste an API key"
+            return@launch
+        }
+        _flash.value = "${saved.name} saved on this device"
     }
 
     fun testProvider(

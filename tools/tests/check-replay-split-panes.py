@@ -135,6 +135,18 @@ check("intervalMs = if (replayLabel != null) 0L else intervalMillis(snapshot.int
 check("barReveal = replayLabel != null" in pane, "revealed bars ease in, they do not flash")
 check('if (replayLabel != null) " · REPLAY" else' in pane, "the cell's corner label says REPLAY")
 
+# `compile` is the only Kotlin judge here, and it caught exactly this: a file that
+# uses `DukascopyProtocol.` without importing it (the pane's instrument match).
+# That is cheap to check, so check it instead of waiting for CI.
+for path in (SCREEN, STATE):
+    text = read(path)
+    for object_name in ("DukascopyProtocol", "ReplayClock", "ReplayStore"):
+        if f"{object_name}." in text:
+            check(f"import com.pricealert.dossier.backtest.{object_name}" in text
+                  or f"import com.pricealert.dossier.data.{object_name}" in text
+                  or f"package com.pricealert.dossier.backtest" in text,
+                  f"{path} uses {object_name}. but never imports it")
+
 # The lookback aggregate is asked for once per pane on every revealed bar.
 context = block(state, "private fun contextFor(minutes: Int)", "private fun updateProgress()")
 check("contextCache[minutes]?.let { return it }" in context,

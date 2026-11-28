@@ -162,6 +162,7 @@ import com.pricealert.dossier.ui.journal.SendToJournalSheet
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import com.pricealert.dossier.journal.JournalSendResult
+import com.pricealert.dossier.backtest.DukascopyProtocol
 import com.pricealert.dossier.backtest.ReplayClock
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
@@ -4090,7 +4091,7 @@ private fun RowScope.FeedPane(
         DukascopyProtocol.resolve(snapshot.symbol) == replay.symbol
     // The aggregate is a cached SQLite bucket plus an in-memory fold, so it runs
     // off the main thread and re-runs once per revealed bar (the keys below).
-    val replayBars by produceState(emptyList<Candle>(), replay?.candles, replay?.startMs, snapshot.interval, follows) {
+    val replayBars by produceState(emptyList<Candle>(), replay?.candles, replay?.sessionStartMs, snapshot.interval, follows) {
         value = if (follows && replay != null) {
             withContext(Dispatchers.IO) {
                 runCatching { replay.candlesAt(ReplayClock.minutesForInterval(snapshot.interval)) }

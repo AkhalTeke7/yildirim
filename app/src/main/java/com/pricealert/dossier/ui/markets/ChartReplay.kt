@@ -172,6 +172,14 @@ internal class ChartReplayState(
     private var openPositionHasGap = false
     private var startMs = 0L
     private var sessionStart = 0L
+
+    /**
+     * The first revealed bar of the session, UTC ms; 0 before a replay opens.
+     *
+     * Public for the split view: a pane's aggregate is only valid for one session,
+     * so the pane keys its work on this and drops it when the replay restarts.
+     */
+    val sessionStartMs: Long get() = startMs
     private var sessionEnd = 0L
 
     val hasPosition: Boolean get() = position != null

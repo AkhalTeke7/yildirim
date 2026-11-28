@@ -414,6 +414,8 @@ the same style axis:
 
 `check-bento-nested.py` guards the list mechanically.
 
+**A modal sheet always honours a dismiss.** `BentoSheet` is a Material `ModalBottomSheet`, and a sheet whose `onDismissRequest` decides *not* to close is not still open: Material has already animated it to its hidden anchor and still draws the scrim, and a scrim hit-tests at any alpha — so the sheet is gone from view, every tap lands on an invisible layer, and the app reads as frozen with nothing on screen to explain it. That is exactly what happened in the replay prompt, where closing was refused while a download ran (the sheet's own `rememberCoroutineScope()` owned the download, so closing would have killed it). The rule now: a sheet's host state is flipped on every dismiss, and anything long-running belongs to the screen state, not to the composable that started it. `check-replay-prompt-dismiss.py` pins both halves for the replay prompts — an unconditional `onDismiss` feeding `replayPrompt = false`, and a download launched on `ChartReplayState.workScope`.
+
 ## Verification
 
 ```text

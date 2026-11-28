@@ -184,7 +184,10 @@ internal fun ReplayStartDialog(
     // immediately after launch cancels the open and also hides validation errors.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
     LaunchedEffect(state.firstBarMs, state.lastBarMs) { state.boundChoice() }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!state.downloading && !state.busy) onDismiss() }) {
+    // Same rule as the bento sheet: a prompt may always be dismissed. The download
+    // belongs to `ChartReplayState` and keeps going; refusing a dismiss is how the
+    // sheet froze the screen behind Material's scrim.
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .clip(Dossier.corner(14.dp))
@@ -225,12 +228,17 @@ internal fun ReplayStartDialog(
             }
             // No source or download paragraph here, and none in the Bento sheet: the
             // instrument row already names Dukascopy, every date field already says
-            // UTC−5, and "Keep this sheet open" already explains the download. Two
-            // grey paragraphs pushed the date fields below the fold on a phone.
+            // UTC−5, and the line below already explains the download. Two grey
+            // paragraphs pushed the date fields below the fold on a phone.
             Text(
                 "One calendar month of earlier candles loads automatically; the replay borrows the " +
                     "main chart and its top timeframe rail. Live alerts are not touched.",
                 color = palette.muted, fontSize = 11.sp,
+            )
+            Text(
+                "A download keeps running if you close this prompt — reopen it to watch progress; " +
+                    "days already saved stay saved.",
+                color = palette.muted, fontSize = 10.sp,
             )
             Text(state.message, color = palette.muted, fontSize = 11.sp)
             if (state.lastBarMs > 0L) {
@@ -244,7 +252,7 @@ internal fun ReplayStartDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton(
                     text = if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download range",
-                    onClick = { state.toggleDownload(scope) },
+                    onClick = { state.toggleDownload() },
                     enabled = !state.stopping && (!state.busy || state.downloading),
                 )
                 DossierButton("Delete history", {

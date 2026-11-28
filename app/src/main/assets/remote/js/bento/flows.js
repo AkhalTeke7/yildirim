@@ -222,13 +222,19 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     await reload?.();
   }
 
+  // The card's mark, drawn the way the handset draws it: the kit's scalloped
+  // flower with the sheet's drawing on it, not a bare glyph on a rounded square.
+  // The phone's sheet is the approved reference for this page, and its badges
+  // are the flower pair — so the browser wears the same two inks.
+  const sendBadge = (glyph) => icon(glyph, 34, { shape: 'flower', tone: 'quiet' });
+
   if (!trade) {
     // New manual dossiers use the same card language as Send to journal. The
     // chart-specific capture is optional; never invent a chart or a result.
     sheet.panel.classList.add('b-send-sheet', 'b-new-trade-sheet');
     sheet.root.classList.add('b-send-journal');
     const card = (number, tone, glyph, title, ...children) => el('section', { class: `b-send-card b-send-card--${tone} b-send-card--wide` },
-      el('div', { class: 'b-send-card__top' }, el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, icon(glyph, 22, { bare: true })),
+      el('div', { class: 'b-send-card__top' }, el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, sendBadge(glyph)),
         el('span', { class: 'b-send-card__index', text: number })),
       el('div', { class: 'b-send-card__label', text: title }), ...children);
     sheet.repaint(
@@ -796,7 +802,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   function sendCard(number, tone, glyph, title, wide, ...children) {
     return el('section', { class: `b-send-card b-send-card--${tone}${wide ? ' b-send-card--wide' : ''}` },
       el('div', { class: 'b-send-card__top' },
-        el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, icon(glyph, 22, { bare: true })),
+        el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, sendBadge(glyph)),
         el('span', { class: 'b-send-card__index', text: number })),
       title ? el('div', { class: 'b-send-card__label', text: title }) : null, ...children);
   }

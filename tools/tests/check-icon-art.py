@@ -25,6 +25,7 @@ Run: python3 tools/tests/check-icon-art.py
 from __future__ import annotations
 
 import re
+import zipfile
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,12 @@ ICONS_JS = ROOT / "app/src/main/assets/remote/js/bento/icons.js"
 APP_JS = ROOT / "app/src/main/assets/remote/js/bento/app.js"
 DESKTOP_JS = ROOT / "app/src/main/assets/remote/js/bento/desktop.js"
 KIT_JS = ROOT / "app/src/main/assets/remote/js/bento/kit.js"
+FLOWS_JS = ROOT / "app/src/main/assets/remote/js/bento/flows.js"
+BENTO_CSS = ROOT / "app/src/main/assets/remote/styles/bento.css"
+NAV_BUILD = ROOT / "tools/build-bento-nav-art.py"
+NAV_KT = ROOT / "app/src/main/java/com/pricealert/dossier/ui/bento/BentoNavSeals.kt"
+DESIGN_KT = ROOT / "app/src/main/java/com/pricealert/dossier/ui/bento/BentoDesign.kt"
+DRAWABLES = ROOT / "app/src/main/res/drawable"
 BUILD = ROOT / "tools/build-icon-art.py"
 ICONS = ROOT / "icons"
 
@@ -203,6 +210,80 @@ check("const supplied = iconArt(NAV_ART[seal], size);" in icons_js,
 check(icons_js.index("if (seal)") < icons_js.index("return iconBadge"),
       "a supplied seal must never be wrapped in the kit's own badge")
 
+# ---------------------------------------- the same seals, on the handset
+done = subprocess.run([sys.executable, str(NAV_BUILD), "--check"],
+                      capture_output=True, text=True, cwd=ROOT)
+check(done.returncode == 0,
+      "the destination seals are stale — run python3 tools/build-bento-nav-art.py\n"
+      + (done.stdout + done.stderr).strip())
+
+seals = sorted(path.stem.replace("ic_nav_", "") for path in DRAWABLES.glob("ic_nav_*.xml"))
+check(len(seals) == 13, f"thirteen destination drawables, found {len(seals)}")
+seal_sources = {}
+with zipfile.ZipFile(ROOT / "icons/sidebar-icons.zip") as archive:
+    for name in archive.namelist():
+        if name.startswith("nav-") and name.endswith(".svg"):
+            seal_sources[name[:-4]] = archive.read(name).decode("utf-8")
+check(len(seal_sources) == 13, f"the archive holds thirteen destination seals, found {len(seal_sources)}")
+for path in sorted(DRAWABLES.glob("ic_nav_*.xml")):
+    xml = path.read_text(encoding="utf-8")
+    key = "nav-" + path.stem.replace("ic_nav_", "").replace("ai_console", "ai-console")
+    svg = seal_sources.get(key, "")
+    check(bool(svg), f"{path.name}: no supplied seal named {key}")
+    check('<aapt:attr name="android:fillColor">' in xml and "<gradient" in xml,
+          f"{path.name}: the supplied badge is a gradient and the drawable must keep it")
+    # A drawable has no <defs>: every gradient the seal paints with — as a fill,
+    # as a stroke, or inherited from a group — must be inlined on the paths that
+    # use it, stops and all. `nav-news` and `nav-feedback` stroke their badge
+    # with the same gradient to give the outline its thickness.
+    check("url(#" not in xml, f"{path.name}: a url(#…) paint cannot survive into a drawable")
+    check(xml.count("<aapt:attr") == xml.count("</aapt:attr>"),
+          f"{path.name}: unbalanced aapt gradient")
+    for reference in set(re.findall(r"url\(#([\w-]+)\)", svg)):
+        stops = re.search(rf'id="{re.escape(reference)}"[^>]*>(.*?)</linearGradient>', svg, re.S)
+        check(bool(stops), f"{path.name}: {reference} is referenced but not defined")
+        for colour in re.findall(r'stop-color="(#[0-9A-Fa-f]{6})"', stops.group(1) if stops else ""):
+            check(f"#FF{colour[1:].upper()}" in xml,
+                  f"{path.name}: the gradient's {colour} stop was lost")
+    check(xml.count('<aapt:attr name="android:strokeColor">') == svg.count('stroke="url('),
+          f"{path.name}: a gradient stroke must survive as a gradient stroke")
+    check('android:strokeColor="#FF1A1426"' in xml,
+          f"{path.name}: the mark is printed in the sheet's deep ink")
+    check('android:viewportWidth="64"' in xml, f"{path.name}: the set's own 64-unit box")
+
+nav_kt = read(NAV_KT)
+rows = re.findall(r'"(\w+)" to R\.drawable\.ic_nav_(\w+)', nav_kt)
+mapped_nav = dict(rows)
+check(len(rows) == len(mapped_nav) == 13, f"the phone's table holds thirteen seals, found {len(rows)}")
+check(set(mapped_nav.values()) == set(seals), "every drawable must be in the table, and only drawables")
+check("painterResource(drawable)" in nav_kt and "colorFilter" not in nav_kt,
+      "a supplied seal is painted as drawn — tinting it would be a second artwork")
+design = read(DESIGN_KT)
+routes = re.findall(r'BentoRoute\("([\w-]+)", "[^"]*", "[^"]*", "[^"]*", "[\w]+"(, menu = false)?\)', design)
+menu_routes = {route_id for route_id, hidden in routes if not hidden}
+check(len(menu_routes) == len(mapped_nav), f"the drawer lists {len(menu_routes)} destinations, the table {len(mapped_nav)}")
+check(menu_routes <= set(mapped_nav), f"destinations without a seal: {sorted(menu_routes - set(mapped_nav))}")
+check("if (hasNavSeal(route.id)) {\n                                            BentoNavSeal(route.id, size = 30.dp)" in design,
+      "the drawer must draw the destination's own seal")
+check("if (hasNavSeal(tab.id)) {" in design and "BentoNavSeal(tab.id," in design,
+      "the bottom bar must draw the same seals")
+tabs = re.findall(r'BentoRoute\("([\w-]+)", "[^"]*", "", "", "[\w]+"\)', design)
+check(tabs and set(tabs) <= set(mapped_nav), f"a bottom-bar tab has no seal: {sorted(set(tabs) - set(mapped_nav))}")
+
+# ---------------------------------- the send sheet wears the phone's badge
+flows = read(FLOWS_JS)
+check("const sendBadge = (glyph) => icon(glyph, 34, { shape: 'flower', tone: 'quiet' });" in flows,
+      "the send sheet's cards wear the handset's flower badge, at the phone's own size")
+check(flows.count("sendBadge(glyph)") == 2,
+      "both card builders (capture and manual trade) must use it")
+check("icon(glyph, 22, { bare: true })" not in flows,
+      "the bare glyph on a rounded square is the drawing this replaced")
+css = read(BENTO_CSS)
+check(".b-send-card__badge .b-icon-badge { --i-badge-fill: #f4f6ff; --i-badge-ink: #2d2350; }" in css,
+      "the badge's flower pair is the phone's, fixed rather than themed")
+check(".b-send-card--ink .b-send-card__badge .b-icon-badge { --i-badge-fill: #101014; --i-badge-ink: #c9f53a; }" in css.replace("\n", " "),
+      "the dark cards invert the pair exactly as the handset does")
+
 # ------------------------------------------------------------------ execution
 node = shutil.which("node")
 if node:
@@ -226,4 +307,5 @@ if FAILS:
     sys.exit(1)
 print("OK — the supplied sets are used as supplied: 8 seals on Bento's action strip, "
       "16 mono glyphs on the drawing tools of both documents (the channel drawn on the "
-      "set's own grid, its one gap), 13 seals on the destinations")
+      "set's own grid, its one gap), 13 seals on the destinations of both faces, and the "
+      "send sheet's cards wearing the handset's badge")

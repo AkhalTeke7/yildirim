@@ -1,0 +1,19 @@
+name = "dukascopy-feed"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+
+# Free Workers plan: 100,000 requests a day, which is far more than one phone's
+# whole archive (2003→now is ~5,900 day files, asked once per install).
+# `npx wrangler deploy` from this directory, then point the app at the printed
+# https://dukascopy-feed.<account>.workers.dev — see README.md.
+workers_dev = true
+
+[vars]
+# Optional. Leave empty and the Worker is cache-only (nothing runs on a schedule).
+# Fill it in to keep the newest days of these symbols warm at the edge; every
+# entry costs five subrequests per cron run, and only the trailing days benefit.
+WARM_SYMBOLS = ""
+
+# Uncomment after filling WARM_SYMBOLS in.
+# [triggers]
+# crons = ["17 */6 * * *"]

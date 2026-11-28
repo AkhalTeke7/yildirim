@@ -71,7 +71,7 @@ export function desktopSidebar(routes, go, status, browserName, closeMenu) {
       class: 'b-desktop-link', href: `#/${route.id}`, dataset: { route: route.id }, onClick: closeMenu,
     // Checklist uses a line glyph rather than a sheet glyph, so give its rail
     // badge a resting tint too; the shared hover rule then repaints it like the others.
-    }, icon(route.icon, 24, route.id === 'checklist' ? { tone: 'mi' } : {}), el('span', { text: route.title }), icon('chevronRight', 20, { quiet: true }))));
+    }, icon(route.icon, 24, { ...(route.id === 'checklist' ? { tone: 'mi' } : {}), seal: route.art }), el('span', { text: route.title }), icon('chevronRight', 20, { quiet: true }))));
   }
   return el('aside', { class: 'b-desktop-sidebar', id: 'b-desktop-navigation', 'aria-label': 'Desktop workspace', 'aria-hidden': 'true', inert: true },
     el('div', { class: 'b-desktop-sidebar__head' },
@@ -96,7 +96,7 @@ export function commandMenu(routes, go) {
   function paint(value = '') {
     matches = routes.filter((route) => `${route.title} ${route.group} ${route.id}`.toLowerCase().includes(value.toLowerCase().trim()));
     render(results, ...(matches.length ? matches.map((route) => btn(route.title, {
-      variant: 'ghost', icon: route.icon, onClick: () => choose(route),
+      variant: 'ghost', icon: route.icon, art: route.art, onClick: () => choose(route),
     })) : [hint('No destinations match. Try another name.')]));
   }
   search.addEventListener('keydown', (event) => {

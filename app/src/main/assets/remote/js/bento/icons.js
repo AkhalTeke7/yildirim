@@ -6,6 +6,7 @@
 
 import { BADGE_SHAPES, appendBadgeShape, iconBadge, sheetGlyph } from './icon-badge.js';
 import { SHEET, SHEET_NAMES } from './icon-sheet.js';
+import { NAV_ART, iconArt } from '../icon-art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -261,11 +262,20 @@ const ALIASES = {
  * badge or a filled tile; `state` forces the on / danger / off pair when the
  * caller knows better than the name does.
  */
-export function icon(name, size = 18, { bare = false, plain = false, state = null, shape = null, tone = null, quiet = false } = {}) {
+export function icon(name, size = 18, {
+  bare = false, plain = false, state = null, shape = null, tone = null, quiet = false, seal = null,
+} = {}) {
   // The menu is its own mark, not a glyph inside a badge: the seal already is
   // the badge, and it carries two inks. Every menu button gets this drawing,
   // whatever size or state it asks for.
   if (name === 'menu') return menuMark(size);
+  // A destination's own seal, when the caller names one: the supplied
+  // `sidebar-icons.zip` drawings carry the badge, the gradient and the ink
+  // themselves, so there is no badge for the kit to compose around them.
+  if (seal) {
+    const supplied = iconArt(NAV_ART[seal], size);
+    if (supplied) return supplied;
+  }
   // One lookup, one drawing. The sheet's drawing wins, then the kit's own line,
   // then the alias table's drawing — and only a name none of them knows becomes
   // the generic mark. Nothing silently collapses into the same icon any more.

@@ -462,7 +462,7 @@ export function btn(text, opts = {}) {
   return el('button', {
     class: classes, type: 'button', disabled: opts.disabled,
     onClick: opts.onClick, 'aria-label': opts.ariaLabel || null,
-  }, opts.icon ? icon(opts.icon, opts.bareIcon ? 20 : 17, { bare: Boolean(opts.bareIcon) }) : null, el('span', { text }));
+  }, opts.icon ? icon(opts.icon, opts.bareIcon ? 20 : 17, { bare: Boolean(opts.bareIcon), seal: opts.art || null }) : null, el('span', { text }));
 }
 
 export function circleBtn(name, opts = {}) {
@@ -1283,10 +1283,10 @@ export function toast(message, opts = {}) {
 /* --------------------------------------------------------------- bottom nav */
 
 const TABS = [
-  { id: 'markets', icon: 'markets', label: 'Markets' },
-  { id: 'alerts', icon: 'bell', label: 'Alerts' },
-  { id: 'journal', icon: 'journal', label: 'Journal' },
-  { id: 'ai', icon: 'ai', label: 'AI' },
+  { id: 'markets', icon: 'markets', art: 'markets', label: 'Markets' },
+  { id: 'alerts', icon: 'bell', art: 'alerts', label: 'Alerts' },
+  { id: 'journal', icon: 'journal', art: 'journal', label: 'Journal' },
+  { id: 'ai', icon: 'ai', art: 'ai-console', label: 'AI' },
 ];
 
 export function bottomNav(active, go, allowed = null) {
@@ -1296,7 +1296,7 @@ export function bottomNav(active, go, allowed = null) {
       class: `b-bottom-nav__item${active === tab.id ? ' is-active' : ''}`,
       type: 'button', 'aria-label': tab.label,
       onClick: () => go(tab.id),
-    }, icon(tab.icon, 19), el('span', { text: tab.label }))));
+    }, icon(tab.icon, 19, { seal: tab.art }), el('span', { text: tab.label }))));
 }
 
 /* ------------------------------------------------------------------- empties */

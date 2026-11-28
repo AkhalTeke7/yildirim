@@ -55,7 +55,12 @@ def import_csv(db, file, name):
         raise ValueError(f'unsupported data filename: {name}')
     symbol, period = m[2].upper(), m[3]
     count = 0
-    previous = None
+    # HistData's own archives repeat a minute (and step back an hour) at the two
+    # yearly clock edges: every row is stamped in fixed UTC-5 while the quoted
+    # market follows its own clock. Repeats are skipped with the first published
+    # row kept, and an out-of-order row is still imported - the table is keyed by
+    # (symbol, time) and reads back in order. Refusing them rejected real years.
+    seen = set()
     try:
         with db:  # atomic per file, including any earlier batches
             batch = []
@@ -63,9 +68,9 @@ def import_csv(db, file, name):
                 if not line.strip():
                     raise ValueError('empty row')
                 row = parse_row(line, symbol, period)
-                if previous is not None and row[1] <= previous:
-                    raise ValueError('timestamps must be strictly increasing')
-                previous = row[1]
+                if row[1] in seen:
+                    continue
+                seen.add(row[1])
                 batch.append(row)
                 if len(batch) >= 1000:
                     db.executemany('INSERT OR IGNORE INTO candles VALUES (?,?,?,?,?,?,?)', batch)

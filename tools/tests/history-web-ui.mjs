@@ -64,7 +64,9 @@ assert(warning, 'the VPN note is present');
 assert(warning.classList.contains('history-warning'), 'the VPN note uses the red warning style');
 assert(warning.textContent.includes('turn on a VPN')&&/Europe or US/.test(warning.textContent));
 assert(/^[\x20-\x7E]+$/.test(warning.textContent.trim()), 'the VPN note is English only');
-assert(document.body.textContent.includes('Months of context before start'), 'the lookback is configurable');
+assert(document.body.textContent.includes('One calendar month of earlier history is included automatically'),
+  'the context month is fixed, not an editable field');
+assert(document.body.textContent.includes('End date (inclusive, UTC−5)'), 'the end date is offered');
 
 // Start at a chosen date AND time, with a lookback and a timeframe. The prompt closes
 // once the replay starts, so read the picker before clicking.
@@ -75,7 +77,7 @@ const opened=calls.find(c=>c.action==='open');
 assert(opened && opened.date===dateInput.value && opened.time==='09:30','date and time are sent');
 assert(dateInput.value!=='2000-01-01','the impossible 2000-01-01 default is clamped to what the archive serves');
 assert(dateInput.min && opened.date>=dateInput.min,'the picker floor is the earliest start with context');
-assert.equal(opened.lookbackMonths,3,'three months of context are requested by default');
+assert.equal(opened.lookbackMonths,1,'one month of context is requested');
 assert.equal(opened.timeframeMinutes,1,'the replay starts at M1');
 assert(entered.length===1, 'the host is told a replay started');
 assert.equal(overlay.querySelector('.chart-replay').hidden,false, 'the floating panel is shown');

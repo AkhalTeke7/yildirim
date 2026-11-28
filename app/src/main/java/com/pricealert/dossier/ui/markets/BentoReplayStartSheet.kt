@@ -58,20 +58,26 @@ private val replayMonthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.U
 
 private fun replayDate(milliseconds: Long): LocalDate = Instant.ofEpochMilli(milliseconds).atOffset(replayZone).toLocalDate()
 
-/** Bento's own replay prompt; selections are always in HistData's fixed UTC−5 clock. */
+/**
+ * Bento's replay prompt; selections are always in HistData's fixed UTC−5 clock.
+ *
+ * It offers exactly what the web panel offers — **start date**, **start time** and
+ * the inclusive **end date** — and automatically includes one calendar month of
+ * earlier candles as context ([ReplayClock.LOOKBACK_MONTHS]); there is no months
+ * selector on either surface.
+ */
 @Composable
 internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
-    val months = (state.lookbackMonths.toIntOrNull() ?: ReplayClock.LOOKBACK_MONTHS)
-        .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
-    val earliest = state.firstBarMs.takeIf { it > 0L }?.let { replayDate(ReplayClock.earliestStartWithLookback(it, months)) }
+    val earliest = state.firstBarMs.takeIf { it > 0L }
+        ?.let { replayDate(ReplayClock.earliestStartWithLookback(it, ReplayClock.LOOKBACK_MONTHS)) }
     val latest = state.lastBarMs.takeIf { it > 0L }?.let { replayDate(ReplayClock.maxStartMillis(it)) }
     val hasRange = earliest != null && latest != null && earliest <= latest
     val chosen = runCatching { LocalDate.parse(state.startDate) }.getOrNull()
-    var month by remember { mutableStateOf(YearMonth.from(chosen ?: LocalDate.of(2000, 1, 1))) }
-    var yearDraft by remember { mutableStateOf(month.year.toString()) }
+    val chosenEnd = runCatching { LocalDate.parse(state.endDate) }.getOrNull()
+    val endOrdered = chosen != null && chosenEnd != null && chosenEnd >= chosen
     val time = runCatching { LocalTime.parse(state.startTime) }.getOrDefault(LocalTime.MIDNIGHT)
     var hourDraft by remember { mutableStateOf("%02d".format(Locale.US, time.hour)) }
     var minuteDraft by remember { mutableStateOf("%02d".format(Locale.US, time.minute)) }
@@ -79,29 +85,30 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
     val minute = minuteDraft.toIntOrNull()
     val validTime = hour != null && hour in 0..23 && minute != null && minute in 0..59
 
+    // Bound both dates to what the archive can serve: the earliest start still
+    // carries the context month, the latest is the day before the reserved one.
     LaunchedEffect(earliest, latest) {
-        if (earliest != null && latest != null && earliest <= latest) {
-            val current = runCatching { LocalDate.parse(state.startDate) }.getOrNull()
-            val bounded = when {
-                current == null || current < earliest -> earliest
-                current > latest -> latest
-                else -> current
-            }
-            state.startDate = bounded.toString()
+        if (earliest != null && latest != null && earliest <= latest) state.boundChoice()
+    }
+    // The end date can never sit before the chosen start.
+    LaunchedEffect(chosen) {
+        val end = runCatching { LocalDate.parse(state.endDate) }.getOrNull()
+        if (chosen != null && (end == null || end < chosen) && (latest == null || chosen <= latest)) {
+            state.endDate = chosen.toString()
         }
     }
-    LaunchedEffect(chosen) { if (chosen != null) month = YearMonth.from(chosen) }
-    LaunchedEffect(month.year) { yearDraft = month.year.toString() }
     // Do not dispose the scope while state.open is still loading: on success the
     // chart takes over; on failure the message remains visible in this sheet.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
 
     BentoSheet("Historical replay", symbol, { if (!state.downloading && !state.busy) onDismiss() }) {
-        BentoHint("HistData bid M1 · fixed UTC−5. Earlier candles provide context; the final downloaded day stays on the live chart.")
-        Text(
-            "If downloads fail or stall, turn on a VPN and try again. Completed periods are kept.",
-            fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = Dossier.bento.rose,
+        BentoHint(
+            "HistData bid M1 · fixed UTC−5 · simulated trades only. If downloading fails or stalls, " +
+                "turn on a VPN (Europe or US) and try again.",
         )
+        if (state.differentFeed) {
+            BentoHint("This index CFD is from a different provider than the live chart; quotes and contract details differ.")
+        }
         BentoHint(state.message)
         BentoPillButton(
             if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download history",
@@ -121,41 +128,12 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
                     enabled = !state.busy && !state.downloading)
             }
         }
-        BentoInput(
-            state.lookbackMonths, { state.lookbackMonths = it.filter(Char::isDigit).take(2) }, "Months of context · 1–12",
-            keyboardType = KeyboardType.Number, compact = true, enabled = !state.busy && !state.downloading,
-        )
-        if (earliest != null && latest != null) {
-            BentoHint(if (hasRange) "Choose ${earliest.format(replayDateLabel)} to ${latest.format(replayDateLabel)} · UTC−5."
-                else "Not enough history for $months months of context. Download more history or reduce the context.")
-        }
-        ReplayChoice("Start date · UTC−5", chosen?.format(replayDateLabel) ?: "Choose a date", "calendar") {
-            expanded = if (expanded == "date") "" else "date"
-        }
-        if (expanded == "date") {
-            ReplayCalendar(
-                month = month, selectedDate = chosen, earliest = earliest, latest = latest,
-                yearDraft = yearDraft,
-                onYear = { value ->
-                    yearDraft = value.filter(Char::isDigit).take(4)
-                    val year = yearDraft.toIntOrNull()
-                    if (yearDraft.length == 4 && year != null && year in 1900..9999) {
-                        val requested = YearMonth.of(year, month.monthValue)
-                        val minMonth = earliest?.let(YearMonth::from)
-                        val maxMonth = latest?.let(YearMonth::from)
-                        month = when {
-                            minMonth != null && maxMonth != null && minMonth > maxMonth -> requested
-                            minMonth != null && requested < minMonth -> minMonth
-                            maxMonth != null && requested > maxMonth -> maxMonth
-                            else -> requested
-                        }
-                    }
-                },
-                onMonth = { month = it },
-                onDate = { state.startDate = it.toString(); expanded = "" },
-            )
-        }
-        ReplayChoice("Start time · UTC−5", "${state.startTime} · 24-hour", "clock") {
+        BentoHint("Keep this sheet open while downloading. Stopping keeps completed periods; the newest downloaded day stays on the live chart.")
+        ReplayDateChoice(
+            "Start date · UTC−5", chosen, earliest, latest,
+            key = "date", expanded = expanded, onExpand = { expanded = it },
+        ) { state.startDate = it.toString(); expanded = "" }
+        ReplayChoice("Start time · UTC−5", "${state.startTime} · UTC−5", "clock") {
             expanded = if (expanded == "time") "" else "time"
         }
         if (expanded == "time") {
@@ -175,9 +153,66 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
                 expanded = ""
             }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, enabled = validTime)
         }
+        ReplayDateChoice(
+            "End date · UTC−5", chosenEnd, earliest, latest,
+            key = "end", expanded = expanded, onExpand = { expanded = it },
+        ) { state.endDate = it.toString(); expanded = "" }
+        if (latest != null) {
+            val from = earliest?.takeIf { it <= latest }?.format(replayDateLabel)
+            BentoHint(
+                if (from == null) "Not enough history for one month of context. Download more history."
+                else "Data through ${latest.format(replayDateLabel)} (UTC−5) — pick a start between " +
+                    "$from and ${latest.format(replayDateLabel)}. The final day stays on the chart.",
+            )
+        }
         BentoPillButton("Open replay", { state.open(scope) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION,
-            enabled = state.available && hasRange && !state.downloading && !state.busy && expanded != "time")
+            enabled = state.available && hasRange && endOrdered && validTime && !state.downloading && !state.busy && expanded != "time")
     }
+}
+
+/**
+ * One date field and its calendar, shared by the start and the end picker: the
+ * same three-field layout the web prompt uses. The month shown while browsing is
+ * local state, so a pick is committed only when the user taps a day.
+ */
+@Composable
+private fun ReplayDateChoice(
+    label: String,
+    value: LocalDate?,
+    earliest: LocalDate?,
+    latest: LocalDate?,
+    key: String,
+    expanded: String,
+    onExpand: (String) -> Unit,
+    onPick: (LocalDate) -> Unit,
+) {
+    ReplayChoice(label, value?.format(replayDateLabel) ?: "Choose a date", "calendar") {
+        onExpand(if (expanded == key) "" else key)
+    }
+    if (expanded != key) return
+    var month by remember(value) { mutableStateOf(YearMonth.from(value ?: earliest ?: LocalDate.of(2000, 1, 1))) }
+    var yearDraft by remember(month.year) { mutableStateOf(month.year.toString()) }
+    ReplayCalendar(
+        month = month, selectedDate = value, earliest = earliest, latest = latest,
+        yearDraft = yearDraft,
+        onYear = { input ->
+            yearDraft = input.filter(Char::isDigit).take(4)
+            val year = yearDraft.toIntOrNull()
+            if (yearDraft.length == 4 && year != null && year in 1900..9999) {
+                val requested = YearMonth.of(year, month.monthValue)
+                val minMonth = earliest?.let(YearMonth::from)
+                val maxMonth = latest?.let(YearMonth::from)
+                month = when {
+                    minMonth != null && maxMonth != null && minMonth > maxMonth -> requested
+                    minMonth != null && requested < minMonth -> minMonth
+                    maxMonth != null && requested > maxMonth -> maxMonth
+                    else -> requested
+                }
+            }
+        },
+        onMonth = { month = it },
+        onDate = onPick,
+    )
 }
 
 @Composable

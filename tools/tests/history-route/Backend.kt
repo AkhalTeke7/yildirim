@@ -22,6 +22,6 @@ class HistDataStore {
  fun range(symbol:String,after:Long,until:Long,limit:Int)=bars.filter{it.time>after && it.time<until}.take(limit)
  fun aggregate(symbol:String,from:Long,until:Long,minutes:Int)=aggregateRevealed(bars.filter{it.time>=from && it.time<until},minutes)
  fun downloaded(symbol:String,period:String)=period in saved
- fun importArchive(symbol:String,period:String,file:File,progress:(Int)->Unit={},cancel:()->Unit) {cancel();saved.add(period);progress(1)}
+ fun importArchive(symbol:String,period:String,file:File,progress:(Int)->Unit={},repeats:(Int)->Unit={},cancel:()->Unit) {cancel();saved.add(period);progress(1)}
  companion object { val store=HistDataStore(); fun instance(app:Any)=store }
 }

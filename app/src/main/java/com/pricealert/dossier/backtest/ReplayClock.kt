@@ -16,7 +16,11 @@ object ReplayClock {
     const val MINUTE_MS = 60_000L
     const val OFFSET_MS = 5 * 60 * MINUTE_MS
     const val MAX_MINUTES = 24 * 60
-    const val LOOKBACK_MONTHS = 3
+    /**
+     * Context before the chosen start: one calendar month on both surfaces
+     * (the phone prompt and the web panel offer the same three fields).
+     */
+    const val LOOKBACK_MONTHS = 1
     const val MAX_LOOKBACK_MONTHS = 12
     const val SEED_BARS = 6
     const val CONTEXT_MAX_BARS = 5_000

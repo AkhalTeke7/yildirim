@@ -8,7 +8,7 @@
 export const MINUTE_MS = 60_000;
 export const OFFSET_MS = 5 * 60 * MINUTE_MS;
 export const MAX_MINUTES = 24 * 60;
-export const REPLAY_LOOKBACK_MONTHS = 3;
+export const REPLAY_LOOKBACK_MONTHS = 1;
 export const REPLAY_MAX_LOOKBACK_MONTHS = 12;
 export const REPLAY_SEED_BARS = 6;
 export const REPLAY_CONTEXT_MAX_BARS = 5_000;

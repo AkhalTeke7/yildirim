@@ -151,7 +151,9 @@ private fun OverlayButton(
 }
 
 /**
- * The prompt shown before a replay starts: a date, a time and the lookback.
+ * The prompt shown before a replay starts: a start date, a start time and the
+ * inclusive end date — the same three fields the web panel and the Bento sheet
+ * offer. One calendar month of earlier candles is the context.
  *
  * This replaces the old full-screen backtest dialog. Downloading and deleting
  * live in a small dialog; everything after "Start" happens on the main chart.
@@ -169,6 +171,7 @@ internal fun ReplayStartDialog(
     // Keep the prompt's coroutine scope alive until opening succeeds. Closing it
     // immediately after launch cancels the open and also hides validation errors.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
+    LaunchedEffect(state.firstBarMs, state.lastBarMs) { state.boundChoice() }
     androidx.compose.ui.window.Dialog(onDismissRequest = { if (!state.downloading && !state.busy) onDismiss() }) {
         Column(
             Modifier
@@ -181,7 +184,7 @@ internal fun ReplayStartDialog(
         ) {
             Text("Historical replay · $symbol", color = palette.bone, fontSize = 17.sp)
             Text(
-                "HistData bid M1, fixed UTC−5. Months of earlier candles load automatically; the replay borrows the main chart and its top timeframe rail. Live alerts are not touched.",
+                "HistData bid M1, fixed UTC−5. One calendar month of earlier candles loads automatically; the replay borrows the main chart and its top timeframe rail. Live alerts are not touched.",
                 color = palette.muted, fontSize = 11.sp,
             )
             // The one line the user asked for: red, in English.
@@ -231,10 +234,10 @@ internal fun ReplayStartDialog(
                 placeholder = "00:00",
             )
             DossierTextField(
-                value = state.lookbackMonths,
-                onValueChange = { state.lookbackMonths = it },
-                label = "Months of context before start (1–12)",
-                placeholder = "3",
+                value = state.endDate,
+                onValueChange = { state.endDate = it },
+                label = "End date (YYYY-MM-DD, UTC−5, inclusive)",
+                placeholder = "Downloaded range",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("Start replay", { state.open(scope) },

@@ -290,7 +290,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         download = { label, file -> client.download(symbol, label, file, progress = report) { job.ensureActive() } },
                                         importArchive = { label, file ->
                                             store.importArchive(symbol, label, file,
-                                                progress = { count -> report("Importing $label · ${count} candles…") }) { job.ensureActive() }
+                                                progress = { count -> report("Importing $label · ${count} candles…") },
+                                                repeats = { count -> if (count > 0) report("Skipped $count repeated minutes in $label…") }) { job.ensureActive() }
                                         },
                                         checkCancelled = { job.ensureActive() },
                                         progress = report)

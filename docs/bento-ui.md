@@ -280,6 +280,30 @@ one grammar, and each keeps its own skin. `ui/admin/InboxFormat.kt` and
 `tools/tests/inbox-format.mjs` (run by `check-inbox-formatting.py`) drives both
 browser lists against one fixture and pins the rules above.
 
+## The sessions dial
+
+The 24-hour clock is four session rings around a readout, and "now" is a needle
+across them:
+
+* the hand runs from the innermost ring's inner edge to the outer rim (43 → 79
+  in the dial's 200-unit box, where the rings sit at 46 / 56 / 66 / 76 with a
+  7-unit stroke), with a soft halo of the tile's own ink under it and a bead on
+  the rim. It used to be a 38 → 52 stub with a dot on its tip: too short to read
+  as a hand, and it floated between the second and third ring as a speck;
+* a tapped session card **brightens** — it does not draw a box. The white inset
+  rectangle the web put on the clicked tile (`box-shadow: inset 0 0 0 2px`) and
+  the accent border the phone drew (`selected = true`) both read as a stray
+  quadrilateral on the card. The arc and the trading-hours row still light up
+  together, and the keyboard keeps the page's `:focus-visible` outline;
+* every coloured tile mixes its own ink for `.b-label`, `.b-hint`, `.b-mono` and
+  `.b-tile__note`. Rose had been left out of that list, so New York's
+  "16:30 – 01:30 · Closes in 7h 6m" was drawn in the page's grey `--ink-soft` on
+  an orange card — readable in no theme that ships.
+
+`tools/tests/sessions-clock.mjs` renders the dial and measures the needle
+(`check-sessions-clock.py` runs it and pins the stylesheet and the phone's
+mirror).
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the
@@ -654,7 +678,7 @@ disposed routes, and one shared pair of media listeners handles live resize.
 | Journal | Hero + win-rate/profit-factor tiles over a folder rail and a two-column dossier gallery with a show-more tile; opening a card presents a dossier sheet at every width. |
 | Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
-| Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |
+| Sessions | Bounded radial clock with a needle across the rings; shorter city cards without clock-driven stretching; a tapped card brightens instead of drawing a box. |
 | News | The phone's column — week card, pill filters, day feed — with the selected release sticky beside it; cards keep the phone anatomy, never a table row. |
 | AI | Desktop conversation scrolls independently with skills/provider context and composer kept visible; handset uses a compact skill strip and bounded thread. |
 | Indicators | New-script action follows library, independently of editor height; usable 300px editor minimum. |

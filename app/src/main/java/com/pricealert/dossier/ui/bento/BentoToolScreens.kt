@@ -1163,9 +1163,12 @@ fun BentoSessionsScreen() {
                         "nyc" -> BentoTone.ROSE
                         else -> listOf(BentoTone.NAVY, BentoTone.PLUM, BentoTone.TEAL, BentoTone.ROSE)[idx % 4]
                     }
-                    val glow = androidx.compose.animation.core.animateFloatAsState(if (selectedSession == idx) .18f else 0f, label = "session card").value
+                    // A tapped card brightens; it does not sprout an outline. The
+                    // accent border `selected = true` drew read as a box on the
+                    // tile, and the arc plus the hours row already carry the
+                    // pairing, so the mark is this quiet wash alone.
+                    val glow = androidx.compose.animation.core.animateFloatAsState(if (selectedSession == idx) .12f else 0f, label = "session card").value
                     BentoTileCard(tone = tone, art = "bc", pad = BentoPad.LARGE,
-                        selected = selectedSession == idx,
                         modifier = Modifier.drawWithContent {
                             drawContent()
                             if (glow > 0f) drawRoundRect(Color.White.copy(alpha = glow), cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()))

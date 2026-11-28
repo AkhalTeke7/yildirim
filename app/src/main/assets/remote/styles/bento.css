@@ -754,6 +754,12 @@ p { margin: 0; }
    always black-on-lime and a violet tile is always white-on-violet. */
 .b-tile--lime { background: var(--accent); color: var(--on-accent); }
 .b-tile--lime .b-label, .b-tile--lime .b-hint, .b-tile--lime .b-mono { color: color-mix(in srgb, var(--on-accent) 68%, transparent); }
+/* Rose is the one tile whose ink is dark orange-black (#2a0c18) in every theme,
+   so the page's grey `--ink-soft` disappeared on it: New York's "16:30 – 01:30 ·
+   Closes in 7h 6m" was invisible on the orange card. Mix from the tile's own ink
+   instead, exactly as lime does. */
+.b-tile--rose .b-label, .b-tile--rose .b-hint, .b-tile--rose .b-mono,
+.b-tile--rose .b-tile__note { color: color-mix(in srgb, var(--on-rose) 78%, transparent); }
 .b-tile--violet { background: var(--violet); color: var(--on-violet); }
 .b-tile--plum { background: var(--plum); color: var(--on-plum); }
 .b-tile--teal { background: var(--teal); color: var(--on-teal); }
@@ -1154,6 +1160,12 @@ p { margin: 0; }
 .b-clock { position: relative; width: 100%; aspect-ratio: 1; }
 .b-clock svg { width: 100%; height: 100%; }
 .b-clock__center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+/* The 24h hand: a needle across the four session rings, a soft halo so it stays
+   legible over every arc colour, and a bead on the outer rim. The ink is the
+   clock tile's own (--on-violet), so each theme draws it in that theme's ink. */
+.b-clock__hand { stroke: var(--on-violet); stroke-width: 1.9; stroke-linecap: round; opacity: .95; }
+.b-clock__hand-halo { stroke: var(--on-violet); stroke-width: 7; stroke-linecap: round; opacity: .28; }
+.b-clock__hand-tip { fill: var(--on-violet); }
 .b-clock__time { font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; }
 
 .b-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
@@ -3810,8 +3822,12 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-session-arc { cursor: pointer; pointer-events: visibleStroke; transition: filter .22s ease, stroke-width .22s ease, opacity .22s ease; }
 .b-session-arc.is-active { stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); opacity: 1; }
 .b-session-arc:focus-visible { outline: none; stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); }
-.b-session-card { cursor: pointer; transition: filter .22s ease, box-shadow .22s ease; }
-.b-session-card.is-active { filter: brightness(1.16); box-shadow: inset 0 0 0 2px #ffffffb3, 0 0 20px #fff4; }
+.b-session-card { cursor: pointer; transition: filter .22s ease; }
+/* A tapped card brightens; it does not sprout a white inset rectangle. The ring
+   was the "selected" marker on hover/click and read as a stray box drawn on the
+   tile. The arc and the trading-hours row carry the pairing, and the keyboard
+   keeps the page's global `:focus-visible` outline. */
+.b-session-card.is-active { filter: brightness(1.12) saturate(1.03); }
 .b-session-hours__row { transition: filter .22s ease; cursor: pointer; }
 .b-session-hours__row.is-active { filter: brightness(1.25); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .b-session-arc, .b-session-card, .b-session-hours__row { transition: none; } }

@@ -712,6 +712,20 @@ internal class ChartReplayState(
         }
     }
 
+    /**
+     * Replaces only the stop and target of the open position.
+     *
+     * The web's `Move levels` button: entry, quantity and fees stay exactly as the
+     * trade was opened, so widening a stop can never be applied to bars that were
+     * already traded with the old one — the next revealed bar is the first one
+     * judged against the new levels.
+     */
+    fun moveLevels() {
+        val open = position ?: return
+        position = open.copy(stop = stop.toDoubleOrNull(), target = target.toDoubleOrNull())
+        message = "Stop and target updated; entry and fees are unchanged."
+    }
+
     fun closeTrade() {
         val current = lastBar ?: return
         val open = position ?: return

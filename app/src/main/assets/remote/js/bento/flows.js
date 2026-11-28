@@ -222,11 +222,13 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     await reload?.();
   }
 
-  // The card's mark, drawn the way the handset draws it: the kit's scalloped
-  // flower with the sheet's drawing on it, not a bare glyph on a rounded square.
-  // The phone's sheet is the approved reference for this page, and its badges
-  // are the flower pair — so the browser wears the same two inks.
-  const sendBadge = (glyph) => icon(glyph, 34, { shape: 'flower', tone: 'quiet' });
+  // The card's mark, drawn the way the handset draws it: the sheet's silhouette
+  // for that drawing with the mark printed on it, not a bare glyph on a rounded
+  // square. The phone's sheet is the approved reference for this page, and it
+  // leaves the silhouette to the drawing itself — an octagon for `image`, a
+  // squircle for `clock`, a bloom for `share` — so nothing here overrides it;
+  // only the pair comes from the card's tone, in CSS.
+  const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });
 
   if (!trade) {
     // New manual dossiers use the same card language as Send to journal. The

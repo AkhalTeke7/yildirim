@@ -1666,7 +1666,7 @@ private fun MarketCard(
         Spacer(Modifier.height(8.dp))
         val legendBar = (if (replaying) replayCandles else chart.candles).lastOrNull()
         ChartLegendLine(
-            symbol = if (replaying) "HISTDATA:" + (replay?.symbol ?: market.symbol) else market.symbol,
+            symbol = if (replaying) "DUKASCOPY:" + (replay?.symbol ?: market.symbol) else market.symbol,
             timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
             high = legendBar?.high,
             low = legendBar?.low,
@@ -1732,7 +1732,7 @@ private fun MarketCard(
                     onToggleSelection = toggleSelection,
                     onUpdateDrawing = updateDrawing,
                     onUpdateDrawingGroup = updateDrawingGroup,
-                    symbol = if (replaying) "HISTDATA:" + replay.symbol else market.symbol,
+                    symbol = if (replaying) "DUKASCOPY:" + replay.symbol else market.symbol,
                     timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
                     // Replay bars are closed history; `0L` disables the live countdown
                     // while `PriceChart` derives the bar duration from `timeframeLabel`.
@@ -1921,7 +1921,7 @@ private fun MarketCard(
             market = market,
             barReveal = replaying,
             chart = if (replaying && replay != null) chart.copy(
-                symbol = "HISTDATA:" + replay.symbol,
+                symbol = "DUKASCOPY:" + replay.symbol,
                 interval = railInterval,
                 candles = replayCandles,
                 status = "Replay",

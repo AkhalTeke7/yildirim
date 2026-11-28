@@ -561,13 +561,13 @@ export default async function marketsView(ctx, container, feature) {
     if (replaying && typeof activeReplayHost?.candlesAt === 'function') {
       return activeReplayHost.candlesAt(minutesForInterval(interval));
     }
-    const symbol = snapshot.liveSymbol || String(snapshot.symbol || '').replace(/^HISTDATA:/i, '');
+    const symbol = snapshot.liveSymbol || String(snapshot.symbol || '').replace(/^(?:HISTDATA|DUKASCOPY):/i, '');
     const payload = await api.get(`/api/markets/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`);
     return payload?.candles || [];
   }
   const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', iconFactory: icon, title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
-    const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
+    const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^(?:HISTDATA|DUKASCOPY):/i, '');
     snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
     historyDialog?.close();
     /** The host the replay fills in (candlesAt for other-timeframe captures). */

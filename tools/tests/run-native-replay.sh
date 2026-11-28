@@ -9,7 +9,7 @@ bash "$compiler" -nowarn -cp "$lib" \
   tools/tests/native-replay/*.kt tools/tests/native-replay-ui/*.kt tools/tests/histdata-android-stubs/{Android,Platform}.kt \
   tools/tests/history-route/{Candle,Journal}.kt \
   app/src/main/java/com/pricealert/dossier/data/local/ChartTimeframes.kt \
-  app/src/main/java/com/pricealert/dossier/backtest/{ReplayClock,ReplayAggregation,SimulatedPosition,HistDataImport}.kt \
+  app/src/main/java/com/pricealert/dossier/backtest/{ReplayClock,ReplayAggregation,SimulatedPosition,ReplayStore}.kt \
   app/src/main/java/com/pricealert/dossier/ui/markets/{ChartReplay,ReplayOverlay,BentoReplayStartSheet}.kt \
   -include-runtime -d "$tmp/test.jar"
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$tmp/test.jar:$lib" com.pricealert.dossier.ui.markets.ReplayTestKt

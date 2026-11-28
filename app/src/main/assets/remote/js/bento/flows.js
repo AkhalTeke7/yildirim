@@ -978,7 +978,13 @@ const utcMinus5 = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 16)
  * one. The controls are Bento tiles and a Bento floating panel — never Classic's
  * modal or a second chart engine.
  */
-export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
+export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
+  /**
+   * The instrument this replay is for. It starts as the chart's symbol but the
+   * prompt's picker can move it: Dukascopy serves far more instruments than the
+   * live rail, and a symbol TradingView does not carry is still a valid replay.
+   */
+  let symbol = initialSymbol;
   const sheet = host?.createPrompt
     ? host.createPrompt({ eyebrow: 'Historical replay', title: symbol })
     : bentoSheet({ eyebrow: 'Historical replay', title: symbol });
@@ -1042,15 +1048,72 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     };
   }
 
+  /**
+   * The instrument picker. The catalog comes from the phone, so a symbol the live
+   * rail does not carry (Dukascopy lists far more than TradingView) is still one
+   * click away — it is simply marked "replay only".
+   */
+  const instrumentSelect = el('select', { class: 'b-select', 'aria-label': 'Replay instrument' });
+  let instruments = [];
+  function paintInstruments() {
+    if (!instruments.length) {
+      render(instrumentSelect, el('option', { value: '', text: 'Loading instruments…' }));
+      return;
+    }
+    render(instrumentSelect, ...instruments.map((item) => el('option', {
+      value: item.code,
+      text: `${item.label} · ${item.code}${item.liveSymbol ? '' : ' · replay only'}${item.available ? '' : ' · no bars yet'}`,
+    })));
+    const wanted = providerSymbol || symbol;
+    if (instruments.some((item) => item.code === wanted)) instrumentSelect.value = wanted;
+  }
+  async function loadInstruments() {
+    try {
+      const data = await api.get('/api/markets/history/instruments');
+      instruments = Array.isArray(data?.instruments) ? data.instruments : [];
+    } catch { instruments = []; }
+    paintInstruments();
+  }
+  instrumentSelect.addEventListener('change', () => { void switchSymbol(instrumentSelect.value); });
+  async function switchSymbol(code) {
+    if (!code || code === symbol) return;
+    if (started) exitReplay();
+    symbol = code;
+    providerSymbol = code;
+    available = false; oldestMs = 0; lastMs = 0;
+    bars = []; context = []; trades = []; position = null; uncertain = false; uncertainCount = 0;
+    setMessage(`Instrument set to ${code}.`);
+    try { await refreshAvailability({ keepMessage: true }); } catch { /* keep the message */ }
+    paintInstruments();
+    paint();
+  }
+
+  /** Month labels (`YYYYMM`) covering [fromDay, toDay], inclusive. */
+  function rangeMonths(fromDay, toDay) {
+    const from = Date.parse(`${fromDay}T00:00:00Z`);
+    const to = Date.parse(`${toDay || fromDay}T00:00:00Z`);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return [];
+    const out = [];
+    const cursor = new Date(from);
+    const start = Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), 1);
+    const end = new Date(to);
+    const last = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1);
+    for (let at = start, guard = 0; at <= last && guard < 600; at = Date.UTC(new Date(at).getUTCFullYear(), new Date(at).getUTCMonth() + 1, 1), guard += 1) {
+      const month = new Date(at);
+      out.push(`${month.getUTCFullYear()}${String(month.getUTCMonth() + 1).padStart(2, '0')}`);
+    }
+    return out;
+  }
+
   const picker = replayPicker('2000-01-01', '00:00');
   const { date, time, endDate } = picker;
   const rangeNote = hint('');
   rangeNote.hidden = true;
   const indexWarning = hint('This index CFD is from a different provider than the live chart; quotes and contract details differ.');
   indexWarning.hidden = true;
-  const vpnNote = hint('HistData bid M1 · fixed UTC−5 · simulated trades only. If downloading fails or stalls, turn on a VPN (Europe or US) and try again.');
+  const vpnNote = hint('Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Every instrument Dukascopy publishes can be replayed here, whether the live rail carries it or not.');
 
-  const downloadButton = btn('Download history', { sm: true, variant: 'ghost', onClick: () => download() });
+  const downloadButton = btn('Download range', { sm: true, variant: 'ghost', onClick: () => download() });
   const openButton = btn('Open replay', { sm: true, onClick: () => openReplay() });
   const playButton = btn('Play', { sm: true, onClick: () => togglePlay() });
   const nextButton = btn('+1 candle', { sm: true, variant: 'ghost', onClick: () => advance(false, 1).then(paint) });
@@ -1061,7 +1124,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   const buttonText = (node, text) => { const span = node.querySelector('span'); if (span) span.textContent = text; };
 
   function syncControls() {
-    buttonText(downloadButton, stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download history');
+    buttonText(downloadButton, stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download range');
     downloadButton.disabled = (stopDownload && downloading) || (busy && !downloading);
     openButton.disabled = !available || busy || downloading || running || started || !!position || Boolean(date.min && date.max && date.min > date.max);
     buttonText(playButton, running ? 'Pause' : 'Play');
@@ -1187,7 +1250,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         hint(`${trades.length} closed simulation(s) · ${uncertainCount} crossed a gap`),
         ...trades.slice(-3).map((trade) => mono(`${trade.position.side} · ${trade.reason} · ${numeric(trade.net)}`)),
         btn('Send simulation to journal', { wide: true, disabled: !simulation, onClick: sendJournal })),
-      tile({ tone: 'navy', wide: true, pad: 'sm' }, label('HistData bid M1 · fixed UTC−5'),
+      tile({ tone: 'navy', wide: true, pad: 'sm' }, label('Dukascopy bid M1 · fixed UTC−5'),
         hint('Only revealed candles. Spread and per-side fees are explicit. Nothing here places a real trade.')));
   }
   // The panel is three figures, the controls and one status line. The timeframe
@@ -1226,7 +1289,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   function paintPrompt(visible) {
     const { last, ratio } = progress(visible);
     const chartNode = visible.length ? candleChart(visible, {
-      symbol: `HISTDATA:${providerSymbol || symbol}`, interval: intervalForMinutes(timeframe),
+      symbol: `DUKASCOPY:${providerSymbol || symbol}`, interval: intervalForMinutes(timeframe),
       price: last?.c, alertLevel: last?.c, height: 190,
       timeFormatter: (value) => utcMinus5(Number(value)).slice(11) || '',
     }) : tile({ wide: true, pad: 'lg' }, label('Replay chart'), hint('Open a start time to reveal history.'));
@@ -1236,10 +1299,13 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       back,
       titleRow(`Historical replay · ${symbol}`),
       vpnNote, indexWarning, hint(message), rangeNote,
+      tile({ wide: true, pad: 'lg', class: 'b-replay-instrument' }, label('Instrument'),
+        instrumentSelect,
+        hint('Dukascopy serves every instrument here. One TradingView also quotes keeps its live chart; the rest are replay-only.')),
       tile({ wide: true, pad: 'lg', class: 'b-replay-archive' }, label('Archive'),
         picker.node,
         el('div', { class: 'b-row b-row--wrap' }, downloadButton, openButton),
-        hint('Keep this sheet open while downloading. Stopping keeps completed periods; the newest downloaded day stays on the live chart.')),
+        hint('Downloading fetches exactly the months between the start and end dates — no more. Stopping keeps completed days.')),
       started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
         bar(ratio * 100, { color: 'var(--accent)' }),
         el('div', { class: 'b-row b-row--between' }, mono(`${Math.round(ratio * 100)}%`),
@@ -1255,7 +1321,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     if (host && started) {
       if (!host.overlay?.isConnected) { dispose(); return; }
       host.paint?.({
-        symbol: `HISTDATA:${providerSymbol || symbol}`,
+        symbol: `DUKASCOPY:${providerSymbol || symbol}`,
         interval: intervalForMinutes(timeframe),
         candles: visible,
         replay: true,
@@ -1326,47 +1392,59 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     } catch { /* the download request itself is authoritative */ }
     if (downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(pollProgress, 1000);
   }
-  async function download() {
+  /**
+   * Downloads the months covering the chosen start→end range.
+   *
+   * The old button fetched the provider's *whole* archive from its first month,
+   * which for a 2003-onward feed is hundreds of month listings; and the prompt
+   * still opened whatever the store already had. Now the two date fields are the
+   * request: nothing else is fetched, and a range that has no bars says so.
+   */
+  async function download(monthsOverride = null) {
     if (downloading) {
       stopDownload = true;
       window.clearTimeout(progressTimer);
-      setMessage('Stopping after the current period finishes on the phone…');
-      syncControls(); paint(); return;
+      setMessage('Stopping after the current day finishes on the phone…');
+      syncControls(); paint();
+      return false;
     }
+    const months = Array.isArray(monthsOverride) && monthsOverride.length
+      ? monthsOverride : rangeMonths(date.value, endDate.value || date.value);
+    if (!months.length) { setMessage('Choose a start date and an end date on or after it.'); paint(); return false; }
     downloading = true; stopDownload = false;
     syncControls();
     progressTimer = window.setTimeout(pollProgress, 250);
     try {
-      setMessage('Requesting available periods from HistData…'); paint();
-      const { periods } = await request('periods');
+      setMessage(`Requesting ${months.length} month${months.length > 1 ? 's' : ''} from Dukascopy…`); paint();
+      let imported = 0;
       const missing = [];
-      for (let i = 0; i < (periods || []).length && !stopDownload && !disposed; i += 1) {
-        setMessage(`Downloading ${i + 1}/${periods.length} · ${periods[i]}…`); paint();
-        await new Promise((resolve) => window.setTimeout(resolve, 300));
-        if (stopDownload || disposed) break;
-        const result = await request('download', { period: periods[i] });
-        missing.push(...(Array.isArray(result.missing) ? result.missing : []));
-        if (result.imported === undefined || result.imported > 0) available = true;
+      for (let i = 0; i < months.length && !stopDownload && !disposed; i += 1) {
+        setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`); paint();
+        const result = await request('download', { period: months[i] });
+        imported += Number(result?.imported) || 0;
+        missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
+        if (Number(result?.imported) > 0) available = true;
       }
-      setMessage(stopDownload ? 'Download stopped; completed periods kept.'
-        : missing.length ? `History partially downloaded. Unavailable: ${missing.join(', ')}. Retry later.`
-          : 'History download complete. Choose a start date and open the replay.');
+      if (stopDownload) setMessage('Download stopped; completed days are kept.');
+      else if (missing.length) setMessage(`Downloaded ${imported} day${imported === 1 ? '' : 's'}. Dukascopy had no file for ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`);
+      else if (!imported) setMessage('Nothing new: every day of this range is already saved.');
+      else setMessage(`History ready · ${imported} day${imported === 1 ? '' : 's'} saved.`);
+      return imported > 0;
     } catch (error) {
-      try { available = Boolean((await getHistory(symbol)).available); } catch { /* keep the last answer */ }
-      setMessage(`${error.message}. Completed periods are kept; retry to resume.`);
+      setMessage(`${error.message}. Saved days are kept; retry to resume.`);
+      return false;
     } finally {
       downloading = false;
       window.clearTimeout(progressTimer);
       // A download (even a partial one) can change both archive bounds.
-      // Re-read them before offering the picker or enabling Open replay.
       busy = true; syncControls();
       if (!disposed) {
-        try { await refreshAvailability({ keepMessage: true }); }
-        catch { /* keep the completion/error message and last known bounds */ }
+        try { await refreshAvailability({ keepMessage: true }); } catch { /* keep the message and bounds */ }
       }
       busy = false; syncControls(); paint();
     }
   }
+
   async function openReplay() {
     if (busy) return;
     const start = Date.parse(`${date.value}T${time.value || '00:00'}:00-05:00`);
@@ -1384,6 +1462,16 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       setMessage(`That date needs ${months} months of earlier history. ${rangeNote.textContent}`);
       paint(); return;
     }
+    // The chosen start must be a date the store can actually open on. If it is
+    // not, fetch exactly that range first — never fall through to "whichever bars
+    // the store owns", which opened a 2016 request on a much later date.
+    const covered = available && oldestMs > 0 && start >= oldestMs - 4 * DAY_MS && start <= (lastMs || Number.MAX_SAFE_INTEGER);
+    if (!covered) {
+      const fetched = await download(rangeMonths(date.value, endDate.value || date.value));
+      if (disposed) return;
+      if (!available) { setMessage(`No Dukascopy bars for ${symbol} on ${date.value}. Check the date and the instrument.`); paint(); return; }
+      if (!fetched && !available) return;
+    }
     busy = true; syncControls(); paint();
     try {
       const data = await request('open', {
@@ -1391,7 +1479,14 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         lookbackMonths, timeframeMinutes: timeframe, endExclusive,
       });
       if (disposed) return;
-      if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
+      if (!data.found) {
+        setMessage(data.reason === 'no-data-for-date'
+          ? `No bars for ${date.value}. Pick a trading day, or download the months around it.`
+          : data.reason === 'reserved-day'
+            ? 'That start is inside the newest downloaded day; pick an earlier start.'
+            : `No Dukascopy bars for ${symbol} at ${date.value}.`);
+        paint(); return;
+      }
       providerSymbol = data.symbol || providerSymbol;
       const newest = lastMs || Number(data.end) || 0;
       const ceiling = Math.min(endExclusive, newest ? reservedDayStart(newest) : Number.MAX_SAFE_INTEGER);
@@ -1588,6 +1683,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   sheet.exit = exitReplay;
   paint();
   refreshAvailability().catch((error) => { setMessage(error.message); paint(); });
+  loadInstruments();
   return sheet;
 }
 

@@ -1,8 +1,8 @@
 package com.pricealert.dossier.data.local
 
 import android.content.Context
-import com.pricealert.dossier.backtest.HistDataProtocol
-import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.DukascopyProtocol
+import com.pricealert.dossier.backtest.ReplayStore
 import com.pricealert.dossier.backtest.ReplayClock
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
@@ -62,9 +62,9 @@ object CandleSnapshotter {
                 timeframe.barMs < ReplayClock.MINUTE_MS -> -1
                 else -> (timeframe.barMs / ReplayClock.MINUTE_MS).toInt()
             }
-            val provider = HistDataProtocol.providerSymbol(symbol)
+            val provider = DukascopyProtocol.providerSymbol(symbol)
             if (minutes > 0 && provider != null) {
-                val store = HistDataStore.instance(context)
+                val store = ReplayStore.instance(context)
                 if (runCatching { store.last(provider) }.getOrNull() != null) {
                     val now = System.currentTimeMillis()
                     bars = runCatching {

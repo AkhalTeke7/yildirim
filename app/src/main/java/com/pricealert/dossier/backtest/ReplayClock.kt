@@ -7,7 +7,7 @@ import java.time.ZoneOffset
 /**
  * One clock for both replay surfaces.
  *
- * HistData is stored as fixed UTC−5 M1 bars. A replay step is one *displayed*
+ * Dukascopy day files are stored as fixed UTC−5 M1 bars. A replay step is one *displayed*
  * candle: the M1 bars in one fixed UTC−5 bucket of the selected timeframe. All
  * position handling still walks those M1 bars one by one, so a step never looks
  * ahead and intrabar stop/target priority is unchanged.

@@ -152,7 +152,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     host.paint({
       // The phone answers with the provider code (XAUUSD); prefer it so the chart
       // is titled exactly like the archive it is showing.
-      symbol: `HISTDATA:${providerSymbol || symbol}`,
+      symbol: `DUKASCOPY:${providerSymbol || symbol}`,
       interval: intervalForMinutes(timeframe),
       candles: visible,
       replay: true,

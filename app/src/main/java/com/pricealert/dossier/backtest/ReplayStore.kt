@@ -4,24 +4,24 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.pricealert.dossier.data.local.Candle
-import java.io.File
 
 /**
- * App-private, indexed M1 store. Each downloaded period is committed atomically.
+ * App-private, indexed M1 store. Each downloaded day is committed atomically.
  *
  * Import is one transaction with **one compiled statement** bound per row: that is
  * the fast path on Android (the JNI crossing is what costs, so the statement is
- * compiled once, never per row), and [HistDataProtocol.readArchive] streams rows
- * out of the ZIP without building a `String` per line.
+ * compiled once, never per row). [DukascopyDownload] decodes Dukascopy's day
+ * files into plain candle lists, so nothing here knows which provider wrote them;
+ * the database is named after the replay, not after the vendor it started with.
  */
-internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "histdata-m1.db", null, 1) {
+internal class ReplayStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "replay-m1.db", null, 1) {
     companion object {
         /** Rows between cancellation checks: small enough to feel instant. */
         private const val CANCEL_STRIDE = 2_048
 
-        @Volatile private var shared: HistDataStore? = null
-        fun instance(context: Context): HistDataStore = shared ?: synchronized(this) {
-            shared ?: HistDataStore(context.applicationContext).also { shared = it }
+        @Volatile private var shared: ReplayStore? = null
+        fun instance(context: Context): ReplayStore = shared ?: synchronized(this) {
+            shared ?: ReplayStore(context.applicationContext).also { shared = it }
         }
     }
 
@@ -37,20 +37,21 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
     fun downloaded(symbol: String, period: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM periods WHERE symbol=? AND period=?", arrayOf(symbol, period)).use { it.moveToFirst() }
 
     /**
-     * Streams one archive into the store inside a single transaction.
+     * Commits one provider day inside a single transaction.
      *
-     * [checkCancelled] is consulted every [CANCEL_STRIDE] rows — a few thousand
-     * rows are milliseconds — so pressing cancel rolls the period back promptly
-     * instead of leaving the app busy until a whole year finished.
+     * [checkCancelled] is consulted every [CANCEL_STRIDE] rows, so pressing cancel
+     * rolls the day back promptly instead of leaving the app busy until a whole
+     * day of minutes finished. A repeated minute is ignored, never overwritten:
+     * the first honest copy of a bar wins.
      */
-    fun importArchive(
+    fun importDay(
         symbol: String,
-        period: String,
-        file: File,
+        day: String,
+        bars: List<Candle>,
         progress: (Int) -> Unit = {},
-        repeats: (Int) -> Unit = {},
         checkCancelled: () -> Unit,
     ): Int {
+        if (bars.isEmpty()) return 0
         val db = writableDatabase
         db.beginTransactionNonExclusive()
         try {
@@ -58,7 +59,7 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
             var n = 0
             try {
                 stmt.bindString(1, symbol)
-                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period, repeats = repeats) { bar ->
+                for (bar in bars) {
                     if (n % CANCEL_STRIDE == 0) checkCancelled()
                     n++
                     stmt.bindLong(2, bar.time)
@@ -68,10 +69,10 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
                     stmt.bindDouble(6, bar.close)
                     stmt.bindDouble(7, bar.volume)
                     stmt.executeInsert()
-                } }
+                }
             } finally { stmt.close() }
             checkCancelled()
-            db.execSQL("INSERT OR IGNORE INTO periods(symbol,period) VALUES(?,?)", arrayOf(symbol, period))
+            db.execSQL("INSERT OR IGNORE INTO periods(symbol,period) VALUES(?,?)", arrayOf(symbol, day))
             db.setTransactionSuccessful()
             progress(n)
             return n
@@ -79,7 +80,7 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
     }
 
     fun deleteSymbol(symbol: String) {
-        require(HistDataProtocol.supported(symbol))
+        require(DukascopyProtocol.supported(symbol))
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -88,6 +89,12 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+
+    /** How many days of [month] (`YYYY-MM`) are already stored. */
+    fun storedDays(symbol: String, month: String): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM periods WHERE symbol=? AND period LIKE ?", arrayOf(symbol, "$month-%")).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
 
     fun first(symbol: String): Candle? = queryOne("SELECT time,o,h,l,c,v FROM bars WHERE symbol=? ORDER BY time LIMIT 1", arrayOf(symbol))
     fun atOrAfter(symbol: String, time: Long): Candle? = queryOne("SELECT time,o,h,l,c,v FROM bars WHERE symbol=? AND time>=? ORDER BY time LIMIT 1", arrayOf(symbol, time.toString()))

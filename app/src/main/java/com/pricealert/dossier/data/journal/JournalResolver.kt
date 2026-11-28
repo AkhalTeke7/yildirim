@@ -1,6 +1,6 @@
 package com.pricealert.dossier.data.journal
 
-import com.pricealert.dossier.backtest.HistDataProtocol
+import com.pricealert.dossier.backtest.DukascopyProtocol
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.normalizeNumber
@@ -60,13 +60,13 @@ object JournalResolver {
             it.pair.equals(pair, ignoreCase = true) || it.symbol.equals(pair, ignoreCase = true)
         }?.let { return it.symbol }
         // The journal is free text and a trader types "XAUUSD" (or a replay capture
-        // sends "HISTDATA:XAUUSD") as readily as "Gold / USD"; match the symbol's
+        // sends "DUKASCOPY:XAUUSD") as readily as "Gold / USD"; match the symbol's
         // own tail too so every spelling settles.
         val compact = pair.substringAfter(':').replace(" ", "").uppercase(Locale.US)
         return TRACKED_PAIRS.firstOrNull { meta ->
             val tail = meta.symbol.substringAfter(':').uppercase(Locale.US)
             tail == compact ||
-                HistDataProtocol.providerSymbol(meta.symbol)?.equals(compact, ignoreCase = true) == true ||
+                DukascopyProtocol.providerSymbol(meta.symbol)?.equals(compact, ignoreCase = true) == true ||
                 meta.pair.replace(" ", "").equals(compact, ignoreCase = true)
         }?.symbol
     }
@@ -214,7 +214,7 @@ object JournalResolver {
 
     private fun matchesProviderSymbol(trade: TradeEntity, providerSymbol: String): Boolean {
         val sym = symbolFor(trade) ?: return false
-        val mapped = HistDataProtocol.providerSymbol(sym)
+        val mapped = DukascopyProtocol.providerSymbol(sym)
         if (mapped != null && mapped.equals(providerSymbol, ignoreCase = true)) return true
         return sym.substringAfter(':').equals(providerSymbol.substringAfter(':'), ignoreCase = true)
     }

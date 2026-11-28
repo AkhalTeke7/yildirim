@@ -1,7 +1,8 @@
 package com.pricealert.dossier.data.ai
 
 import com.pricealert.dossier.PriceAlertApp
-import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.DukascopyProtocol
+import com.pricealert.dossier.backtest.ReplayStore
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.EconEvent
 import com.pricealert.dossier.data.local.Candle
@@ -442,7 +443,7 @@ class AiTools(private val app: PriceAlertApp) {
 
         val limit = args.optInt("limit", 100).coerceIn(20, 300)
 
-        // Prefer a short-lived live feed; HistDataStore's imported minutes are the offline floor.
+        // Prefer a short-lived live feed; ReplayStore's imported minutes are the offline floor.
         val key = "${tracked.symbol}|${timeframe.value}"
         val feed = synchronized(candleFeeds) {
             candleFeeds.getOrPut(key) {
@@ -465,13 +466,15 @@ class AiTools(private val app: PriceAlertApp) {
         var bars: List<Candle> = snapshot.candles
         var source = "tradingview"
         if (bars.isEmpty()) {
-            val store = HistDataStore.instance(app)
+            val store = ReplayStore.instance(app)
             val minutes = (timeframe.barMs / 60_000L).toInt().coerceAtLeast(1)
-            if (runCatching { store.last(tracked.symbol) }.getOrNull() != null) {
+            // The store is keyed by the provider's own code, not by the live symbol.
+            val code = DukascopyProtocol.providerSymbol(tracked.symbol)
+            if (code != null && runCatching { store.last(code) }.getOrNull() != null) {
                 val now = System.currentTimeMillis()
-                bars = runCatching { store.aggregate(tracked.symbol, now - minutes * 60_000L * (limit + 25L), now, minutes) }
+                bars = runCatching { store.aggregate(code, now - minutes * 60_000L * (limit + 25L), now, minutes) }
                     .getOrDefault(emptyList())
-                source = "histdata-import"
+                source = "dukascopy-import"
             }
         }
         if (bars.isEmpty()) {

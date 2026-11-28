@@ -577,6 +577,10 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Owns the actual <name>.local A record; NsdManager only names a service instance.
     implementation("org.jmdns:jmdns:3.5.12")
+    // Dukascopy serves its M1 history as LZMA-alone ("bi5") files. Android's own
+    // zip classes only speak deflate, so the replay's data source needs the one
+    // small reference decoder (XZ Utils, no transitive dependencies).
+    implementation("org.tukaani:xz:1.9")
 
 
     debugImplementation("androidx.compose.ui:ui-tooling")

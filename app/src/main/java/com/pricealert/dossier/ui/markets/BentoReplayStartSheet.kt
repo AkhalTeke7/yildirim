@@ -59,7 +59,7 @@ private val replayMonthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.U
 private fun replayDate(milliseconds: Long): LocalDate = Instant.ofEpochMilli(milliseconds).atOffset(replayZone).toLocalDate()
 
 /**
- * Bento's replay prompt; selections are always in HistData's fixed UTC−5 clock.
+ * Bento's replay prompt; selections are always in Dukascopy's fixed UTC−5 clock.
  *
  * It offers exactly what the web panel offers — **start date**, **start time** and
  * the inclusive **end date** — and automatically includes one calendar month of
@@ -103,15 +103,15 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
 
     BentoSheet("Historical replay", symbol, { if (!state.downloading && !state.busy) onDismiss() }) {
         BentoHint(
-            "HistData bid M1 · fixed UTC−5 · simulated trades only. If downloading fails or stalls, " +
-                "turn on a VPN (Europe or US) and try again.",
+            "Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Downloading fetches exactly the " +
+                "months between the start and end dates below.",
         )
         if (state.differentFeed) {
             BentoHint("This index CFD is from a different provider than the live chart; quotes and contract details differ.")
         }
         BentoHint(state.message)
         BentoPillButton(
-            if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download history",
+            if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download range",
             { state.toggleDownload(scope) }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST,
             enabled = !state.stopping && (!state.busy || state.downloading),
         )
@@ -288,7 +288,7 @@ private fun ReplayCalendar(
                 }
             }
         }
-        BentoLabel("HistData · fixed UTC−5")
+        BentoLabel("Dukascopy · fixed UTC−5")
     }
 }
 

@@ -10,11 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.pricealert.dossier.PriceAlertApp
-import com.pricealert.dossier.backtest.HistDataDownload
-import com.pricealert.dossier.backtest.HistDataProtocol
-import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.DukascopyDownload
+import com.pricealert.dossier.backtest.DukascopyProtocol
+import com.pricealert.dossier.backtest.ReplayStore
 import com.pricealert.dossier.backtest.ReplayClock
-import com.pricealert.dossier.backtest.isRefreshTarget
 import com.pricealert.dossier.backtest.SimCosts
 import com.pricealert.dossier.backtest.SimPosition
 import com.pricealert.dossier.backtest.SimSide
@@ -22,7 +21,6 @@ import com.pricealert.dossier.backtest.SimStep
 import com.pricealert.dossier.backtest.SimTrade
 import com.pricealert.dossier.backtest.advanceSimPosition
 import com.pricealert.dossier.backtest.closeSimPosition
-import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.openSimPosition
 import com.pricealert.dossier.backtest.replayChartCandles
 import com.pricealert.dossier.data.journal.JournalRepository
@@ -66,9 +64,9 @@ import java.util.Locale
  */
 @Stable
 internal class ChartReplayState(
-    /** HistData provider code, e.g. `EURUSD`. */
+    /** Dukascopy instrument code, e.g. `EURUSD`. */
     val symbol: String,
-    private val store: HistDataStore,
+    private val store: ReplayStore,
     private val cacheDir: File,
     private val journal: JournalRepository? = null,
 ) {
@@ -117,15 +115,18 @@ internal class ChartReplayState(
 
     private var downloadJob: Job? = null
     private var playJob: Job? = null
-    private var client: HistDataDownload? = null
+    private var client: DukascopyDownload? = null
     private var openPositionHasGap = false
     private var startMs = 0L
     private var sessionStart = 0L
     private var sessionEnd = 0L
 
     val hasPosition: Boolean get() = position != null
-    /** HistData's two indices are different provider CFDs, not the live OANDA feed. */
-    val differentFeed: Boolean get() = symbol == "NSXUSD" || symbol == "SPXUSD"
+    /**
+     * Dukascopy's index CFDs are its own feed, not the live TradingView market:
+     * the levels differ, so the prompt says so before the trader trusts them.
+     */
+    val differentFeed: Boolean get() = DukascopyProtocol.instrument(symbol)?.kind == DukascopyProtocol.Kind.INDEX
     val intervalValue: String get() = ReplayClock.intervalForMinutes(timeframe)
     val timeframeLabel: String get() = ReplayClock.labelForMinutes(timeframe)
     val chartCandles: List<Candle> get() = replayChartCandles(context, candles, timeframe)
@@ -162,56 +163,70 @@ internal class ChartReplayState(
         downloading = true
         stopping = false
         busy = true
-        message = "Contacting HistData to list available periods…"
+        message = "Reading the Dukascopy calendar…"
         // The trailing months are still growing on the provider: re-fetch them
         // instead of honouring the "already saved" skip on a moving file.
         val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
-        val fresh = HistDataDownload().also { client = it }
+        val fresh = DukascopyDownload().also { client = it }
         // Enter the try/finally before returning, so an immediate Stop cannot
         // cancel an unstarted job and strand the busy flags.
         downloadJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                // Exactly the months the prompt's start and end dates cover. The
+                // catalog reaches back to 2003, so "download the whole archive" would
+                // be hundreds of months of history nobody asked for.
                 val periods = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
-                    fresh.availablePeriods(symbol, progress = ::report) { job?.ensureActive() }
+                    job?.ensureActive()
+                    val from = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull()
+                    val to = runCatching { java.time.LocalDate.parse(endDate) }.getOrNull()
+                        ?: DukascopyProtocol.lastCompleteDay()
+                    if (from == null || to < from) emptyList() else {
+                        generateSequence(java.time.YearMonth.from(from)) { it.plusMonths(1) }
+                            .takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }
+                            .map { DukascopyDownload.label(it) }
+                            .filterNot { label ->
+                                store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(label, today)
+                            }
+                            .toList()
+                    }
+                }
+                if (periods.isEmpty()) {
+                    message = "Pick a start date on or before the end date."
+                    return@launch
                 }
                 var imported = 0
                 val missing = mutableListOf<String>()
                 for ((index, period) in periods.withIndex()) {
                     ensureActive()
-                    message = "History ${index + 1}/${periods.size} · $period (monthly fallback if needed)"
+                    message = "History ${index + 1}/${periods.size} · $period"
                     val result = withContext(Dispatchers.IO) {
                         val job = currentCoroutineContext()[Job]
-                        importHistDataPeriod(symbol, period, cacheDir,
+                        fresh.month(symbol, period,
                             alreadyDownloaded = { label ->
-                                store.downloaded(symbol, label) && !isRefreshTarget(label, today)
+                                store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(period, today)
                             },
-                            download = { label, file ->
-                                fresh.download(symbol, label, file, progress = ::report) { job?.ensureActive() }
-                            },
-                            importArchive = { label, file ->
-                                store.importArchive(symbol, label, file, progress = { count ->
-                                    report("Importing $label · ${count} candles on the phone…")
-                                }, repeats = { count ->
-                                    if (count > 0) report("Skipped $count repeated minutes in $label…")
+                            importDay = { label, bars ->
+                                store.importDay(symbol, label, bars, progress = { count ->
+                                    report("Importing $label · $count candles on the phone…")
                                 }) { job?.ensureActive() }
                             },
-                            checkCancelled = { job?.ensureActive() },
-                            progress = ::report)
+                            report = ::report,
+                            checkCancelled = { job?.ensureActive() })
                     }
                     imported += result.imported
                     missing.addAll(result.missing)
                     if (result.imported > 0) available = true
                 }
-                message = if (missing.isEmpty()) "History ready · $imported new periods"
-                else "Partly downloaded · $imported new periods; unavailable: ${missing.joinToString(", ")}. Retry later."
+                message = if (missing.isEmpty()) "History ready · $imported days"
+                else "Partly downloaded · $imported days; unavailable: ${missing.joinToString(", ")}. Retry later."
             } catch (e: CancellationException) {
                 message = "Download stopped; completed periods are kept."
                 throw e
             } catch (e: Exception) {
                 message = if (stopping) "Download stopped; completed periods are kept."
-                else if (e is java.net.SocketTimeoutException || e is HistDataDownload.CancellationSignal)
-                    "HistData stopped responding. A VPN may be required to download; completed periods are kept."
+                else if (e is java.net.SocketTimeoutException || e is DukascopyDownload.CancellationSignal)
+                    "Dukascopy stopped responding. Completed days are kept; retry to resume."
                 else "Download failed: ${e.message ?: "network error"}. Completed periods are kept."
             } finally {
                 // Runs even when the job was cancelled, and is itself uncancellable,
@@ -666,16 +681,16 @@ internal class ChartReplayState(
 /**
  * One replay session per instrument, closed when the screen leaves composition.
  *
- * Returns null for an instrument HistData does not serve, so callers can simply
+ * Returns null for an instrument Dukascopy does not serve, so callers can simply
  * omit the replay entry point.
  */
 @Composable
 internal fun rememberChartReplay(marketSymbol: String): ChartReplayState? {
-    val provider = HistDataProtocol.providerSymbol(marketSymbol) ?: return null
+    val provider = DukascopyProtocol.providerSymbol(marketSymbol) ?: return null
     val context = LocalContext.current
     val journal = (context.applicationContext as? PriceAlertApp)?.journal
     val state = remember(provider, context) {
-        ChartReplayState(provider, HistDataStore.instance(context), context.cacheDir, journal)
+        ChartReplayState(provider, ReplayStore.instance(context), context.cacheDir, journal)
     }
     DisposableEffect(state) { onDispose { state.dispose() } }
     LaunchedEffect(state) { state.refreshAvailability() }

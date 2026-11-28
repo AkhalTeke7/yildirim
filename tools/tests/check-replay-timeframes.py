@@ -19,7 +19,9 @@ def read(rel):
 
 clock = read("app/src/main/java/com/pricealert/dossier/backtest/ReplayClock.kt")
 aggregation = read("app/src/main/java/com/pricealert/dossier/backtest/ReplayAggregation.kt")
-store = read("app/src/main/java/com/pricealert/dossier/backtest/HistDataStore.kt")
+store = read("app/src/main/java/com/pricealert/dossier/backtest/ReplayStore.kt")
+provider = read("app/src/main/java/com/pricealert/dossier/backtest/DukascopyProtocol.kt")
+downloader = read("app/src/main/java/com/pricealert/dossier/backtest/DukascopyDownload.kt")
 routes = read("app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt")
 chart = read("app/src/main/java/com/pricealert/dossier/ui/markets/ChartReplay.kt")
 overlay = read("app/src/main/java/com/pricealert/dossier/ui/markets/ReplayOverlay.kt")
@@ -28,6 +30,7 @@ js_clock = read("app/src/main/assets/remote/js/replay-timeframes.js")
 js_sim = read("app/src/main/assets/remote/js/historical-simulation.js")
 js_backtest = read("app/src/main/assets/remote/js/views/historical-backtest.js")
 js_markets = read("app/src/main/assets/remote/js/views/markets.js")
+js_flows = read("app/src/main/assets/remote/js/bento/flows.js")
 js_flows = read("app/src/main/assets/remote/js/bento/flows.js")
 js_sim_result = read("app/src/main/assets/remote/js/replay-simulation.js")
 css = read("app/src/main/assets/remote/styles/dossier.css")
@@ -59,7 +62,7 @@ assert "internal fun replayChartCandles" in aggregation
 # objects on every timeframe switch.
 for text in ("fun range(", "fun aggregate(", "GROUP BY bucket", "ORDER BY bucket DESC",
              "ReplayClock.CONTEXT_MAX_BARS", "ReplayClock.OFFSET_MS"):
-    assert text in store, f"HistDataStore.kt is missing {text}"
+    assert text in store, f"ReplayStore.kt is missing {text}"
 for text in ('"open", "context", "next"', "contextJson(", "ReplayClock.bucketEnd",
              "store.last(symbol)",
              "ReplayClock.lookbackStart", "ReplayClock.SEED_BARS"):
@@ -95,6 +98,40 @@ assert "stepTimeframe" not in overlay, "the old one-minute timeframe setter is g
 for text in ("railInterval", "onTimeframe", "replay.setTimeframeFromInterval",
              "replay?.chartCandles", "interval = railInterval", "onInterval = onTimeframe"):
     assert text in screen, f"MarketsScreen.kt is missing {text}"
+
+# ------------------------------------------------------------ the data provider
+# HistData is gone. The replay reads Dukascopy's own day files, so the URL shape
+# (a 0-based month, one file per instrument-day), the record layout and the
+# namespace the chart is handed must all be the ones the feed really uses.
+for text in ('const val FEED = "$ORIGIN/datafeed"', "const val RECORD_BYTES = 24",
+             '/${day.year}/$month/$dayOfMonth/BID_candles_min_1.bi5',
+             'day.monthValue - 1', "LZMAInputStream", "fun decodeDay(", "fun resolveDigits(",
+             "fun months(", "fun daysIn(", "fun dayUrl(", "fun isRefreshTarget(",
+             "val INSTRUMENTS: List<ReplayInstrument>"):
+    assert text in provider, f"DukascopyProtocol.kt is missing {text}"
+assert "org.tukaani:xz" in read("app/build.gradle.kts"), "the bi5 decoder needs the xz LZMA reader"
+assert "fun importDay(" in store, "the store commits provider days"
+assert "replay-m1.db" in store, "the store is named after the replay, not the old vendor"
+for text in ("class DukascopyDownload", "fun cancel(", "class DayUnavailable", "fun month(", "fun range("):
+    assert text in downloader, f"DukascopyDownload.kt is missing {text}"
+# The chosen start must be honoured: a stored bar that is days away from the
+# requested start is "no data for this date", never a silent later start.
+assert 'put("reason", reason)' in routes and '"no-data-for-date"' in routes, \
+    "the open action must refuse a date the store does not cover"
+# Replay-only instruments: the catalog is the picker's source.
+assert 'get("history/instruments")' in routes, "the picker needs the instrument catalog"
+assert "code = DukascopyProtocol.resolve" in routes or "DukascopyProtocol.resolve(" in routes, \
+    "history routes must address instruments by their provider code"
+for source in (routes, store, provider):
+    for banned in ("HistDataProtocol", "HistDataStore", "HistDataDownload", "importHistDataPeriod", "histdata.com"):
+        assert banned not in source, f"{banned} must be gone from the replay data path"
+assert not (ROOT / "app/src/main/java/com/pricealert/dossier/backtest/HistDataProtocol.kt").exists(), \
+    "the HistData scraper file is deleted"
+for text in ("getHistoryProgress", "history/instruments", "Download range", "DUKASCOPY:"):
+    assert text in js_flows, f"bento/flows.js is missing {text}"
+assert "instrumentSelect" in js_flows, "the replay prompt needs its instrument picker"
+assert "rangeMonths(date.value, endDate.value || date.value)" in js_flows, \
+    "the download button must fetch exactly the chosen range"
 
 # --------------------------------------------------------------- web dashboard
 for text in ("context = Array.isArray(data.context)", "lookbackMonths", "setTimeframe",

@@ -911,11 +911,11 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Historical data / backtest groundwork
 
-`python3 tools/tests/histdata-prepare.py` tests the standalone HistData offline preparer using synthetic data. `bash tools/tests/run-backtest-simulation.sh` compiles and tests the pure Kotlin simulation with a stub Candle. Neither is connected to the chart; see `docs/backtest-history.md` for scope and assumptions.
+`bash tools/tests/run-backtest-simulation.sh` compiles and tests the pure Kotlin simulation with a stub Candle. Neither is connected to the chart; see `docs/backtest-history.md` for scope and assumptions.
 
 ### Android on-device historical replay
 
-`bash tools/tests/run-histdata-protocol.sh` tests the user-provided EURUSD 2000 ZIP, catalog and form parsing, local fake HTTP requests (including same-origin redirects and HTTP retries), annual-to-monthly fallback, resume, cancellation and reveal-only aggregation. `python3 tools/tests/histdata-sqlite.py` exercises the production schema and SQLite query/rollback assumptions. The older `run-histdata-ui-compile.sh` is stale (it references a removed UI source and obsolete stubs); use `run-native-replay.sh` for the focused state/prompt JVM-stub test below. Neither is an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
+The HistData protocol/retry/refresh harnesses (`run-histdata-*.sh`, `histdata-sqlite.py`, `histdata-prepare.py`, `tools/histdata/`) were deleted with the provider itself: the replay now reads Dukascopy day files, and `check-replay-timeframes.py` pins that URL shape, the 24-byte record layout and the LZMA reader. Use `run-native-replay.sh` for the focused state/prompt JVM-stub test below. Neither is an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
 
 ### Pine table merging
 
@@ -938,7 +938,7 @@ These are source guards, not a browser pixel test.
 
 ### Web historical replay
 
-`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the floating replay panel and fullscreen entry with mock APIs, including months of preloaded context, the main-chart timeframe selector, one-candle steps, speed control and polling live download/import status. `replay-web-behavior.mjs` checks every shared chart interval, fixed UTC−5 buckets and one-candle aggregation; `check-replay-timeframes.py` guards the same rules across phone Kotlin, browser JS and the extracted routes. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, lookback context, one-candle `next` chunks, gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
+`history-web-simulation.mjs` exercises browser simulation. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the floating replay panel and fullscreen entry with mock APIs, including months of preloaded context, the main-chart timeframe selector, one-candle steps, speed control and polling live download/import status. `replay-web-behavior.mjs` checks every shared chart interval, fixed UTC−5 buckets and one-candle aggregation; `check-replay-timeframes.py` guards the same rules across phone Kotlin, browser JS and the extracted routes. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, lookback context, one-candle `next` chunks, gap confirmation and download resume. Dukascopy retries are bounded inside `DukascopyDownload.retry`. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
 
 ### User-derived Pine v5 Order Blocks
 

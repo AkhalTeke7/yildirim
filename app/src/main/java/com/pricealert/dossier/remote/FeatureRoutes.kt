@@ -5,12 +5,10 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.PriceAlertApp
-import com.pricealert.dossier.backtest.HistDataDownload
-import com.pricealert.dossier.backtest.importHistDataPeriod
-import com.pricealert.dossier.backtest.HistDataProtocol
-import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.DukascopyDownload
+import com.pricealert.dossier.backtest.DukascopyProtocol
 import com.pricealert.dossier.backtest.ReplayClock
-import com.pricealert.dossier.backtest.isRefreshTarget
+import com.pricealert.dossier.backtest.ReplayStore
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
@@ -214,7 +212,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
     route("/api/markets") {
 
         /** Historical data remains in the phone's app-private database, separate from live feeds. */
-        fun contextJson(store: HistDataStore, symbol: String, before: Long, months: Int, minutes: Int): JSONObject {
+        fun contextJson(store: ReplayStore, symbol: String, before: Long, months: Int, minutes: Int): JSONObject {
             val from = ReplayClock.lookbackStart(before, months)
             val until = ReplayClock.bucketStart(before, minutes)
             val context = store.aggregate(symbol, from, until, minutes)
@@ -226,23 +224,49 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
 
         get("history") {
             call.require(deps) ?: return@get
-            val requested = call.query("symbol").orEmpty()
-            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
-            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            val symbol = DukascopyProtocol.resolve(call.query("symbol"))
             if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
-            val (first, last) = withContext(Dispatchers.IO) {
-                HistDataStore.instance(deps.app).first(symbol) to HistDataStore.instance(deps.app).last(symbol)
-            }
+            val store = ReplayStore.instance(deps.app)
+            val (first, last) = withContext(Dispatchers.IO) { store.first(symbol) to store.last(symbol) }
+            val instrument = DukascopyProtocol.instrument(symbol)
             call.json(JSONObject().put("symbol", symbol).put("available", first != null)
                 .put("first", first?.time ?: JSONObject.NULL)
                 .put("last", last?.time ?: JSONObject.NULL)
-                .put("differentFeed", symbol == "NSXUSD" || symbol == "SPXUSD"))
+                .put("label", instrument?.label ?: symbol)
+                .put("since", instrument?.since?.toString() ?: JSONObject.NULL)
+                .put("months", JSONArray(DukascopyProtocol.months(symbol)))
+                .put("differentFeed", instrument?.kind == DukascopyProtocol.Kind.INDEX))
+        }
+        /**
+         * Every instrument the replay can open, live-rail entry or not.
+         *
+         * This is the currency picker: Dukascopy lists far more than the phone's
+         * live market list, and a symbol TradingView does not carry is still a
+         * perfectly good replay — it just has no live price next to it.
+         */
+        get("history/instruments") {
+            call.require(deps) ?: return@get
+            val store = ReplayStore.instance(deps.app)
+            val today = LocalDate.now(ZoneOffset.UTC)
+            val rows = withContext(Dispatchers.IO) {
+                DukascopyProtocol.INSTRUMENTS.map { instrument ->
+                    val first = runCatching { store.first(instrument.code)?.time }.getOrNull()
+                    JSONObject()
+                        .put("code", instrument.code)
+                        .put("label", instrument.label)
+                        .put("kind", instrument.kind.name.lowercase())
+                        .put("liveSymbol", instrument.liveSymbol ?: JSONObject.NULL)
+                        .put("since", instrument.since.toString())
+                        .put("months", JSONArray(DukascopyProtocol.months(instrument.code, today)))
+                        .put("available", first != null)
+                        .put("first", first ?: JSONObject.NULL)
+                }
+            }
+            call.json(JSONObject().put("instruments", JSONArray(rows)))
         }
         get("history/progress") {
             call.require(deps) ?: return@get
-            val requested = call.query("symbol").orEmpty()
-            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
-            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            val symbol = DukascopyProtocol.resolve(call.query("symbol"))
             if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
             val message = historyDownloadProgress[symbol]
             call.json(JSONObject().put("active", message != null).put("message", message ?: JSONObject.NULL))
@@ -250,56 +274,75 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
         post("history") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
-            val requested = body.text("symbol", Limits.NAME)
-            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
-            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            val symbol = DukascopyProtocol.resolve(body.text("symbol", Limits.NAME))
             if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@post }
             val action = body.text("action", 16)
-            val store = HistDataStore.instance(deps.app)
+            val store = ReplayStore.instance(deps.app)
             try {
                 val result = when (action) {
                     "periods" -> {
-                        historyDownloadProgress[symbol] = "Contacting HistData catalog…"
+                        // The catalog already knows every month the provider has, so
+                        // there is nothing to scrape: only the stored days are checked.
                         val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
-                        try {
-                            withContext(Dispatchers.IO) {
-                                val job = currentCoroutineContext()
-                                val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
-                                val periods = HistDataDownload().availablePeriods(symbol, progress = report) { job.ensureActive() }
-                                // The trailing (still-growing) months are offered again even
-                                // when saved — re-fetching extends the store to today.
-                                JSONObject().put("periods", JSONArray(periods.filterNot { !isRefreshTarget(it, today) && store.downloaded(symbol, it) }))
+                        withContext(Dispatchers.IO) {
+                            val periods = DukascopyProtocol.months(symbol).filterNot { label ->
+                                store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(label, today)
                             }
-                        } finally { historyDownloadProgress.remove(symbol) }
+                            JSONObject().put("periods", JSONArray(periods))
+                                .put("since", DukascopyProtocol.instrument(symbol)?.since?.toString() ?: JSONObject.NULL)
+                        }
                     }
                     "download" -> {
-                        val period = body.text("period", 6)
-                        require(period.matches(Regex("\\d{4}(?:\\d{2})?"))) { "Invalid history period" }
-                        val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
-                        historyDownloadProgress[symbol] = "Waiting to download $period from HistData…"
+                        val period = body.text("period", 10)
+                        // A month (`YYYYMM`) keeps the prompt's period list honest, and a
+                        // day (`YYYY-MM-DD`) is what a chosen start/end range resolves to.
+                        val month = DukascopyProtocol.parseMonth(period)
+                        val day = DukascopyProtocol.parseDay(period)
+                        require(month != null || day != null) { "Invalid history period" }
+                        val from = month?.atDay(1) ?: day!!
+                        val to = month?.atEndOfMonth() ?: day!!
+                        historyDownloadProgress[symbol] = "Waiting to download $period from Dukascopy…"
                         try {
                             historyDownloadMutex.withLock {
                                 withContext(Dispatchers.IO) {
                                     val job = currentCoroutineContext()
-                                    val client = HistDataDownload()
+                                    val client = DukascopyDownload()
                                     val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
-                                    val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
+                                    val lastComplete = DukascopyProtocol.lastCompleteDay()
+                                    val until = minOf(to, lastComplete)
+                                    val imported = client.range(symbol, from, until,
                                         alreadyDownloaded = { label ->
-                                            store.downloaded(symbol, label) && !isRefreshTarget(label, today)
+                                            store.downloaded(symbol, label) &&
+                                                !DukascopyProtocol.isRefreshTarget(DukascopyProtocol.monthLabel(java.time.LocalDate.parse(label)), java.time.YearMonth.from(lastComplete))
                                         },
-                                        download = { label, file -> client.download(symbol, label, file, progress = report) { job.ensureActive() } },
-                                        importArchive = { label, file ->
-                                            store.importArchive(symbol, label, file,
-                                                progress = { count -> report("Importing $label · ${count} candles…") },
-                                                repeats = { count -> if (count > 0) report("Skipped $count repeated minutes in $label…") }) { job.ensureActive() }
+                                        importDay = { label, bars ->
+                                            store.importDay(symbol, label, bars,
+                                                progress = { count -> report("Importing $label · $count candles…") }) { job.ensureActive() }
                                         },
-                                        checkCancelled = { job.ensureActive() },
-                                        progress = report)
+                                        report = report,
+                                        checkCancelled = { job.ensureActive() })
                                     JSONObject().put("ok", true).put("period", period)
                                         .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
                                 }
                             }
                         } finally { historyDownloadProgress.remove(symbol) }
+                    }
+                    "probe" -> {
+                        // One day, decoded and summarised — so a feed that answers but
+                        // decodes wrongly can be diagnosed from the dashboard instead of
+                        // from a phone log.
+                        val day = DukascopyProtocol.parseDay(body.text("date", 10))
+                            ?: DukascopyProtocol.lastCompleteDay()
+                        withContext(Dispatchers.IO) {
+                            val bars = runCatching { DukascopyDownload().day(symbol, day) }
+                            JSONObject().put("ok", bars.isSuccess)
+                                .put("url", DukascopyProtocol.dayUrl(symbol, day))
+                                .put("date", day.toString())
+                                .put("candles", bars.getOrDefault(emptyList()).size)
+                                .put("first", bars.getOrNull()?.firstOrNull()?.let { RemoteJson.candle(it) } ?: JSONObject.NULL)
+                                .put("last", bars.getOrNull()?.lastOrNull()?.let { RemoteJson.candle(it) } ?: JSONObject.NULL)
+                                .put("error", bars.exceptionOrNull()?.message?.let { JSONObject().put("message", it) } ?: JSONObject.NULL)
+                        }
                     }
                     "open", "context", "next" -> withContext(Dispatchers.IO) {
                         val minutes = ReplayClock.normalize(body.optInt("timeframeMinutes", 1))
@@ -319,11 +362,22 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 val ceiling = end?.let { minOf(ReplayClock.reservedDayStart(it), requestedEnd) }
                                 require(requestedEnd > start) { "Replay end must be after start" }
                                 val first = if (ceiling != null && start < ceiling) store.atOrAfter(symbol, start) else null
-                                // A weekend or data gap can skip a valid requested day straight
-                                // into the reserved day. Neither the start nor the seed may
-                                // reveal those bars, even when the client is an older version.
-                                if (first == null || ceiling == null || first.time >= ceiling) {
+                                // The chosen date must actually be the date the replay opens on.
+                                // `atOrAfter` happily returned the next bar the store owns, so
+                                // asking for 2016 with only 2024 downloaded opened the replay in
+                                // 2024 and looked like a hard-coded start. Four days is the
+                                // widest legitimate gap (a weekend plus a bank holiday); beyond
+                                // that the honest answer is "no data for this date".
+                                val covered = first != null && first.time - start <= 4L * 86_400_000L
+                                if (first == null || !covered || ceiling == null || first.time >= ceiling) {
+                                    val reason = when {
+                                        first == null -> "no-data"
+                                        !covered -> "no-data-for-date"
+                                        else -> "reserved-day"
+                                    }
                                     JSONObject().put("found", false).put("gap", false)
+                                        .put("reason", reason)
+                                        .put("requestedStart", start)
                                         .put("end", JSONObject.NULL).put("start", JSONObject.NULL)
                                         .put("context", JSONArray()).put("contextStart", JSONObject.NULL)
                                         .put("candles", JSONArray())
@@ -457,7 +511,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 call.json(result)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                val message = if (e is SocketTimeoutException) "HistData timed out after 3 attempts. Check the connection or try again later; completed periods are kept."
+                val message = if (e is SocketTimeoutException) "Dukascopy timed out after 3 attempts. Check the connection or try again later; completed days are kept."
                     else e.message?.take(200) ?: "Historical request failed"
                 val status = if (e is IllegalArgumentException || e is java.time.DateTimeException) HttpStatusCode.BadRequest else HttpStatusCode.BadGateway
                 call.fail(status, message)
@@ -881,7 +935,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             val timeframe = ChartTimeframe.of(interval) ?: run { call.fail(HttpStatusCode.BadRequest, "Unknown interval '$interval'"); return@get }
             val bars = withContext(Dispatchers.IO) { CandleSnapshotter.recent(deps.app, meta.symbol, timeframe, limit) }
             if (bars.isEmpty()) {
-                call.fail(HttpStatusCode.ServiceUnavailable, "Could not load ${ChartTimeframe.label(interval)} bars for ${meta.pair} — check the network or HistData import")
+                call.fail(HttpStatusCode.ServiceUnavailable, "Could not load ${ChartTimeframe.label(interval)} bars for ${meta.pair} — check the network or the downloaded Dukascopy history")
                 return@get
             }
             call.json(JSONObject()

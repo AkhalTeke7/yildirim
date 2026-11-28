@@ -55,8 +55,15 @@ object InboxFormat {
 
     private val RTL = Regex("[\\u0590-\\u05FF\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
 
-    /** True when the first strong script is Persian/Arabic/Hebrew. */
-    fun isRtl(text: String): Boolean = RTL.containsMatchIn(text)
+    /**
+     * True when the *first* strong character is Persian/Arabic/Hebrew.
+     * First-strong, not "contains": "iPhone عرض شد" is an English sentence that
+     * happens to quote Persian, and must not be flipped because of it.
+     */
+    fun isRtl(text: String): Boolean {
+        val first = text.firstOrNull { it.isLetter() } ?: return false
+        return RTL.matches(first.toString())
+    }
 
     /** The admin's level as a word a reader understands. */
     fun levelLabel(level: String): String = when (level.lowercase(Locale.US)) {

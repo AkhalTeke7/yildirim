@@ -74,6 +74,9 @@ assert.equal(time.relative, '2h ago');
 assert(time.exact.length > 0 && time.label.startsWith('2h ago · '), 'the exact stamp rides along');
 
 assert.equal(direction('این یک پیام فارسی است'), 'rtl', 'a Persian message declares its own direction');
+assert.equal(direction('iPhone، عرض شد'), 'auto',
+  'and an English message that quotes Persian keeps English direction — first strong character, not "contains"');
+assert.equal(direction('123 — سلام'), 'rtl', 'digits are not strong, so the Persian behind them still decides');
 assert.equal(direction('Margin update'), 'auto', 'English stays resolved by the browser');
 assert.equal(direction(''), 'auto');
 

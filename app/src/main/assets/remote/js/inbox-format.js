@@ -51,9 +51,16 @@ export function excerpt(body, limit = 180) {
   return `${head}…`;
 }
 
-/** True when the first strong character is Persian/Arabic — used for `dir`. */
+const RTL = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+/**
+ * True when the *first* strong character is Persian/Arabic — used for `dir`.
+ * First-strong, not "contains": "iPhone عرض شد" is an English sentence quoting
+ * Persian, and must not be flipped just because it mentions it.
+ */
 export function isRtl(text) {
-  return /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(text ?? ''));
+  const first = String(text ?? '').match(/\p{L}/u);
+  return Boolean(first && RTL.test(first[0]));
 }
 
 /** The text's own direction, so a Persian message is not forced into an LTR box. */

@@ -300,10 +300,6 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun setActiveProvider(id: String) {
-        context.dataStore.edit { it[Keys.ACTIVE_PROVIDER] = id }
-    }
-
     suspend fun saveTelegram(token: String, chat: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.TELEGRAM_TOKEN] = token.trim()

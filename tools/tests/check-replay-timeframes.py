@@ -5,6 +5,9 @@ No Android SDK or browser is needed: this checks that the phone, the extracted
 HTTP routes, the dashboard modules, the stylesheet and the documentation all
 agree on the same fixed UTC−5 M1 bucket semantics.
 """
+import json
+import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,12 +28,14 @@ js_clock = read("app/src/main/assets/remote/js/replay-timeframes.js")
 js_sim = read("app/src/main/assets/remote/js/historical-simulation.js")
 js_backtest = read("app/src/main/assets/remote/js/views/historical-backtest.js")
 js_markets = read("app/src/main/assets/remote/js/views/markets.js")
+js_flows = read("app/src/main/assets/remote/js/bento/flows.js")
+js_sim_result = read("app/src/main/assets/remote/js/replay-simulation.js")
 css = read("app/src/main/assets/remote/styles/dossier.css")
 doc = read("docs/backtest-history.md")
 
 # ---------------------------------------------------------------- shared clock
 for text in ("LOOKBACK_MONTHS = 1", "MAX_LOOKBACK_MONTHS = 12", "SEED_BARS = 6",
-             "CONTEXT_MAX_BARS = 5_000", "MAX_CONTEXT_M1 = 400_000", "STEP_MS = 80L",
+             "CONTEXT_MAX_BARS = 5_000", "MAX_CONTEXT_M1 = 400_000", "STEP_MS = 1_000L",
              "OFFSET_MS = 5 * 60 * MINUTE_MS", "Math.floorDiv", "SUPPORTED_MINUTES"):
     assert text in clock, f"ReplayClock.kt is missing {text}"
 for minutes in ("2", "10", "45", "120", "180", "300", "MAX_MINUTES"):
@@ -39,7 +44,7 @@ assert "timeframe.barMs == 0L -> MAX_MINUTES" in clock
 assert "timeframe.barMs < MINUTE_MS -> 1" in clock
 for text in ("REPLAY_LOOKBACK_MONTHS = 1", "REPLAY_MAX_LOOKBACK_MONTHS = 12",
              "REPLAY_SEED_BARS = 6", "REPLAY_CONTEXT_MAX_BARS = 5_000",
-             "REPLAY_STEP_MS = 80", "REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120]",
+             "REPLAY_STEP_MS = 1000", "REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120]",
              "'1D': MAX_MINUTES", "'45M': 45", "Math.floor"):
     assert text in js_clock, f"replay-timeframes.js is missing {text}"
 assert "import { bucketStart, normalizeMinutes, SUPPORTED_MINUTES }" in js_sim
@@ -103,6 +108,27 @@ for text in ("historyDialog?.setTimeframe?.(chosen)", "historyDialog?.getTimefra
     assert text in js_markets, f"markets.js is missing {text}"
 assert ".history-timeframes" not in css, "the separate timeframe row is gone from CSS"
 
+# ------------------------------------------------------- the panel and its verdict
+# The replay panel is controls and three figures. The timeframe row belongs to the
+# chart's own rail, and the gap paragraph that sat under the buttons was reported
+# as extra text: neither may come back to the floating panel.
+panel = js_flows.split("function paintOverlay(", 1)[1].split("function paintPrompt(", 1)[0]
+assert "timeframeRow()" not in panel, "the replay panel must not carry a timeframe row"
+assert "may have been hit inside the gap" not in panel, "the gap paragraph is gone from the panel"
+assert "no missing bars were fabricated" not in js_flows, "the gap notice text is gone"
+assert "runToken" in js_flows, "Pause must invalidate the in-flight step"
+assert "playButton.disabled = !bars.length || pendingGap;" in js_flows, \
+    "Pause may never be disabled while a replay is running"
+# A simulated trade is settled by the replay itself; the journal must quote that
+# verdict (LOSS on a stop) instead of filing a stopped trade as OPEN.
+for text in ("export function simulationVerdict", "outcome: stopped", "result: loss ? 'LOSS'"):
+    assert text in js_sim_result, f"replay-simulation.js is missing {text}"
+assert "const simVerdict = simulationVerdict(simulation);" in js_flows
+assert "simulation.open ? 'OPEN'" not in js_flows, "the journal must not decide a simulation from `open`"
+assert "settleOpenPosition" in js_flows, "the newest revealed candle must settle the open simulation"
+assert "A stop or target may have been hit inside the gap" not in overlay, \
+    "the phone's gap paragraph is gone too"
+
 # ------------------------------------------------------------------ docs
 assert "execution clock always advances one minute/bar at a time" not in doc
 assert "The web replay is a separate historical chart" not in doc
@@ -110,4 +136,53 @@ for text in ("one *displayed* candle", "top timeframe rail/dropdown", "Speed 1×
              "inclusive **end date**", "no `1W` chip", "borrows the page's main chart"):
     assert text in doc, f"docs/backtest-history.md is missing {text}"
 
-print("OK — replay context, shared timeframes, one-candle steps and speed are wired on both surfaces")
+# ------------------------------------------- a stopped simulation files as LOSS
+# The replay settles a simulated trade on the revealed tape; the journal must
+# quote that same verdict. This runs the real modules, so a "still open" row for
+# a stopped trade is a failure here and not a matter of reading the source.
+node = shutil.which("node")
+if node:
+    verdict_url = (ROOT / "app/src/main/assets/remote/js/replay-simulation.js").as_uri()
+    sim_url = (ROOT / "app/src/main/assets/remote/js/historical-simulation.js").as_uri()
+    script = f"""
+import {{ simulationVerdict }} from {json.dumps(verdict_url)};
+import {{ openHistoryTrade, advanceHistoryTrade, closeHistoryTrade }} from {json.dumps(sim_url)};
+
+const minute = 60_000;
+const t0 = 1_700_000_000_000;
+const open = openHistoryTrade('LONG', {{ t: t0, c: 1.1000 }}, 1, 1.0950, 1.1100, 0, 0);
+
+const stopped = advanceHistoryTrade(open, {{ t: t0 + minute, o: 1.0990, h: 1.0995, l: 1.0940, c: 1.0952 }});
+if (!stopped.trade || stopped.trade.reason !== 'STOP') {{
+  throw new Error('the replay must settle a stop, got ' + JSON.stringify(stopped));
+}}
+const stoppedRow = simulationVerdict({{ ...stopped.trade, uncertain: false }});
+if (stoppedRow.result !== 'LOSS' || stoppedRow.outcome !== 'stop' || stoppedRow.open) {{
+  throw new Error('a stopped simulation must file as LOSS/stop, got ' + JSON.stringify(stoppedRow));
+}}
+if (!(stoppedRow.percent < 0)) throw new Error('a stopped simulation must not file a positive percent');
+if (stoppedRow.exit !== '1.095') throw new Error('the journal must quote the settled exit, got ' + stoppedRow.exit);
+
+const targeted = advanceHistoryTrade(open, {{ t: t0 + minute, o: 1.1000, h: 1.1105, l: 1.0985, c: 1.1100 }});
+if (!targeted.trade || targeted.trade.reason !== 'TARGET') {{
+  throw new Error('the replay must settle a target, got ' + JSON.stringify(targeted));
+}}
+const targetRow = simulationVerdict(targeted.trade);
+if (targetRow.result !== 'WIN' || targetRow.outcome !== 'target' || !(targetRow.percent > 0)) {{
+  throw new Error('a target hit must file as WIN/target, got ' + JSON.stringify(targetRow));
+}}
+
+const stillOpen = simulationVerdict({{ ...closeHistoryTrade(open, {{ t: t0, o: 1.1, h: 1.1002, l: 1.0998, c: 1.1001 }}), open: true }});
+if (stillOpen.result !== 'OPEN' || stillOpen.percent !== null) {{
+  throw new Error('a running simulation still files as OPEN, got ' + JSON.stringify(stillOpen));
+}}
+if (simulationVerdict(null) !== null) throw new Error('no simulation means no verdict');
+console.log('NODE_REPLAY_JOURNAL_OK');
+"""
+    res = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        capture_output=True, text=True, timeout=30, cwd=ROOT,
+    )
+    assert res.returncode == 0 and "NODE_REPLAY_JOURNAL_OK" in res.stdout, res.stdout + res.stderr
+
+print("OK — replay context, shared timeframes, one-candle steps, panel composition and simulated-trade verdicts")

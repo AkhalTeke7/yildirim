@@ -37,7 +37,10 @@ assert.equal(clampLookbackMonths('not a number'), 1);
 assert.deepEqual(REPLAY_SPEEDS, [1, 2, 5, 10, 20, 60, 120]);
 assert.equal(nextSpeed(1), 2);
 assert.equal(nextSpeed(120), 1);
-assert.equal(REPLAY_STEP_MS, 80);
+// One Play tick a second on both surfaces: 1× is one candle a second, and speed
+// multiplies candles per tick. 80 ms put twelve candles a second on a "1×" replay
+// and rebuilt the panel between a tap's press and release.
+assert.equal(REPLAY_STEP_MS, 1000);
 
 // Fixed UTC−5: 05:00 UTC is 00:00 EST, so 06:01 UTC belongs to the 01:00 EST hour.
 const minute = 60_000, offset = 5 * 3600_000;

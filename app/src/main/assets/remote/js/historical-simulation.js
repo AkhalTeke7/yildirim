@@ -1,4 +1,4 @@
-/** Replay uses only revealed HistData bid bars; the logic mirrors SimulatedPosition.kt. */
+/** Replay uses only revealed Dukascopy bid bars; the logic mirrors SimulatedPosition.kt. */
 import { bucketStart, normalizeMinutes, SUPPORTED_MINUTES } from './replay-timeframes.js';
 
 export function aggregateHistory(bars, minutes) {

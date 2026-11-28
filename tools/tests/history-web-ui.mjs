@@ -35,8 +35,8 @@ api.post=async(path,body)=>{
     const t=Number(body.after)+60000;
     return {found:true,gap:false,candles:[{t,o:102,h:112,l:101,c:108,v:0}]};
   }
-  if(body.action==='periods')return {periods:['2020','2021']};
-  if(body.action==='download'){downloads.push(body.period);await new Promise(r=>release=r);return {ok:true};}
+  if(body.action==='cancel')return {ok:true,cancelled:true};
+  if(body.action==='download'){downloads.push(body.period);await new Promise(r=>release=r);return {ok:true,imported:1,missing:[]};}
   throw Error('unexpected action');
 };
 
@@ -55,15 +55,15 @@ const dialog=openHistoricalBacktest('OANDA:XAUUSD', replayHost);const wait=()=>n
 const btn=name=>[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===name);
 const overlayBtn=name=>[...overlay.querySelectorAll('button')].find(x=>x.textContent.trim()===name);
 
-assert(btn('Download history')&&!btn('Start replay').disabled);
+assert(btn('Download range')&&!btn('Start replay').disabled);
 assert.equal(btn('Open backtest'), undefined, 'the second chart dialog is gone');
 assert.equal(document.querySelector('.history-replay'), null, 'no second chart inside the panel');
-// The red, English download advice the user asked for.
-const warning=[...document.querySelectorAll('.history-warning')].find(n=>n.textContent.includes('VPN'));
-assert(warning, 'the VPN note is present');
-assert(warning.classList.contains('history-warning'), 'the VPN note uses the red warning style');
-assert(warning.textContent.includes('turn on a VPN')&&/Europe or US/.test(warning.textContent));
-assert(/^[\x20-\x7E]+$/.test(warning.textContent.trim()), 'the VPN note is English only');
+// The HistData-era advice is gone with HistData: the panel names the feed it
+// actually reads, and no longer tells the user to hide behind a VPN.
+assert(!document.body.textContent.includes('HistData'), 'no HistData text reaches the panel');
+assert(![...document.querySelectorAll('.history-warning')].some(n=>n.textContent.includes('VPN')),
+  'the HistData VPN note is not shown for Dukascopy');
+assert(document.body.textContent.includes('Dukascopy bid M1'), 'the panel names the real source');
 assert(document.body.textContent.includes('One calendar month of earlier history is included automatically'),
   'the context month is fixed, not an editable field');
 assert(document.body.textContent.includes('End date (inclusive, UTC−5)'), 'the end date is offered');
@@ -82,7 +82,7 @@ assert.equal(opened.timeframeMinutes,1,'the replay starts at M1');
 assert(entered.length===1, 'the host is told a replay started');
 assert.equal(overlay.querySelector('.chart-replay').hidden,false, 'the floating panel is shown');
 assert(painted.length>0 && painted.at(-1).replay===true, 'the main chart is painted with replay data');
-assert(painted.at(-1).symbol==='HISTDATA:XAUUSD');
+assert(painted.at(-1).symbol==='DUKASCOPY:XAUUSD');
 assert.equal(painted.at(-1).interval,'1','the main chart interval is the replay interval');
 assert.equal(painted.at(-1).timeframeLabel,'1M REPLAY');
 assert(painted.at(-1).candles.length>6,'months of context are visible behind the chosen start');
@@ -143,29 +143,34 @@ assert.equal(overlay.children.length,0,'the panel is removed from the chart');
 
 // Downloading still reports live phone-side progress and stops cleanly.
 const second=openHistoricalBacktest('OANDA:XAUUSD', replayHost);await wait();
-btn('Download history').click();await new Promise(r=>setTimeout(r,360));
-assert.deepEqual(downloads,['2020']);
+btn('Download range').click();await new Promise(r=>setTimeout(r,360));
+// Only the months between the two seeded dates are asked for — never the catalogue.
+assert(downloads.length===1 && /^\d{6}$/.test(downloads[0]), `one month at a time, got ${downloads}`);
+assert(downloads[0]===dateInput.value.slice(0,7).replace('-',''), 'the first month is the start date\'s month');
 assert(document.body.textContent.includes('Importing 2020 · 10,000 candles'));
+const firstMonth=downloads[0];
 btn('Stop download').click();await wait();release();await wait();
-assert.deepEqual(downloads,['2020'],'stopping does not start another period');
+assert.deepEqual(downloads,[firstMonth],'stopping does not start another month');
+assert(calls.some(c=>c.action==='cancel'),'stopping tells the phone to stop the month in flight');
 // After stopping, the panel is usable again (the freeze report).
 assert(!btn('Stop download'),'the button returns to its idle label');
-assert.equal(btn('Download history').disabled,false,'download is usable after stopping');
+assert.equal(btn('Download range').disabled,false,'download is usable after stopping');
 assert(calls.length>0 && second,'the panel survives a stop');
 second.close();
 
 api.get=async()=>({symbol:'XAUUSD',available:false,differentFeed:false});
-api.post=async(path,body)=>body.action==='periods'?{periods:['2009']}:{ok:true,imported:0,missing:['200901','200902']};
+api.post=async(path,body)=>body.action==='cancel'?{ok:true,cancelled:true}:{ok:true,imported:0,missing:['2009-01-01','2009-01-02']};
 const partial=openHistoricalBacktest('OANDA:XAUUSD', replayHost);await wait();
-btn('Download history').click();await new Promise(r=>setTimeout(r,400));
-assert(document.body.textContent.includes('History partially downloaded. Unavailable: 200901, 200902'));
+btn('Download range').click();await new Promise(r=>setTimeout(r,400));
+assert(document.body.textContent.includes('Dukascopy had no file for 2 days (2009-01-01, 2009-01-02)'),
+  'unavailable days are named, from the months that were requested');
 partial.close();
 
 let checks=0;
 api.get=async()=>({symbol:'XAUUSD',available:++checks > 1,differentFeed:false});
-api.post=async(path,body)=>{if(body.action==='periods')return {periods:['2009']};throw Error('network timeout')};
+api.post=async(path,body)=>{if(body.action==='cancel')return {ok:true,cancelled:true};throw Error('network timeout')};
 const interrupted=openHistoricalBacktest('OANDA:XAUUSD', replayHost);await wait();
-btn('Download history').click();await new Promise(r=>setTimeout(r,400));
+btn('Download range').click();await new Promise(r=>setTimeout(r,400));
 assert(document.body.textContent.includes('network timeout'));
 assert(!btn('Start replay').disabled,'committed fallback months remain usable after failure');
 interrupted.close();

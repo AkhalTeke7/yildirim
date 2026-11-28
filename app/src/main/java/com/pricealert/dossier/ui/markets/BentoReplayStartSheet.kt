@@ -102,9 +102,10 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
 
     BentoSheet("Historical replay", symbol, { if (!state.downloading && !state.busy) onDismiss() }) {
+        BentoHint("Dukascopy bid M1 · fixed UTC−5 · simulated trades only.")
         BentoHint(
-            "Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Downloading fetches exactly the " +
-                "months between the start and end dates below.",
+            "Downloading fetches exactly the months between the start and end dates — no more. " +
+                "Stopping keeps completed days.",
         )
         if (state.differentFeed) {
             BentoHint("This index CFD is from a different provider than the live chart; quotes and contract details differ.")
@@ -128,7 +129,7 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
                     enabled = !state.busy && !state.downloading)
             }
         }
-        BentoHint("Keep this sheet open while downloading. Stopping keeps completed periods; the newest downloaded day stays on the live chart.")
+        BentoHint("Keep this sheet open while downloading; days already saved stay saved. The newest downloaded day stays on the live chart.")
         ReplayDateChoice(
             "Start date · UTC−5", chosen, earliest, latest,
             key = "date", expanded = expanded, onExpand = { expanded = it },

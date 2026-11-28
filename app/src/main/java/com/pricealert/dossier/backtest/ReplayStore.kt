@@ -28,9 +28,13 @@ internal class ReplayStore(context: Context) : SQLiteOpenHelper(context.applicat
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE bars (symbol TEXT NOT NULL, time INTEGER NOT NULL, o REAL NOT NULL, h REAL NOT NULL, l REAL NOT NULL, c REAL NOT NULL, v REAL NOT NULL, PRIMARY KEY(symbol,time)) WITHOUT ROWID")
         db.execSQL("CREATE TABLE periods (symbol TEXT NOT NULL, period TEXT NOT NULL, PRIMARY KEY(symbol,period)) WITHOUT ROWID")
+        // A revised minute is skipped, not raised: the provider re-publishes the
+        // trailing months on every download, and `RAISE(ABORT)` turned one changed
+        // bar into a failed day, a failed month and a download that stopped with
+        // SQLite's message on screen. The first copy of a bar still wins.
         db.execSQL("""CREATE TRIGGER reject_conflicting BEFORE INSERT ON bars WHEN EXISTS
             (SELECT 1 FROM bars WHERE symbol=NEW.symbol AND time=NEW.time AND (o!=NEW.o OR h!=NEW.h OR l!=NEW.l OR c!=NEW.c OR v!=NEW.v))
-            BEGIN SELECT RAISE(ABORT,'conflicting historical candle'); END""")
+            BEGIN SELECT RAISE(IGNORE); END""")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { error("Unsupported historical database upgrade") }
 
@@ -41,8 +45,9 @@ internal class ReplayStore(context: Context) : SQLiteOpenHelper(context.applicat
      *
      * [checkCancelled] is consulted every [CANCEL_STRIDE] rows, so pressing cancel
      * rolls the day back promptly instead of leaving the app busy until a whole
-     * day of minutes finished. A repeated minute is ignored, never overwritten:
-     * the first honest copy of a bar wins.
+     * day of minutes finished. A repeated *or revised* minute is ignored, never
+     * overwritten: the first honest copy of a bar wins, and a provider revision
+     * cannot abort the download it arrived in.
      */
     fun importDay(
         symbol: String,

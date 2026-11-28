@@ -1,7 +1,7 @@
 /**
  * Replay choices that must agree with the phone's `ChartTimeframe` rail.
  *
- * HistData is M1 in fixed UTC−5. Second-resolution chips therefore resolve to
+ * Dukascopy is M1 in fixed UTC−5. Second-resolution chips therefore resolve to
  * M1 (the archive has no finer bars); `1D` is 1440 minutes. The dashboard and
  * the phone use the same wire values, labels and bucket boundaries.
  */
@@ -22,6 +22,56 @@ export const REPLAY_CONTEXT_MAX_BARS = 5_000;
  */
 export const REPLAY_STEP_MS = 1000;
 export const REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120];
+
+/**
+ * The one sentence that describes what Download range does.
+ *
+ * Written once because it is shown on four surfaces — the classic and bento
+ * panels of both the phone and the dashboard. The two Kotlin prompts carry the
+ * same words literally; `check-replay-download-parity.py` compares them.
+ */
+export const DOWNLOAD_SENTENCE = 'Downloading fetches exactly the months between the start and end dates — no more. Stopping keeps completed days.';
+
+/**
+ * The day the provider has finished publishing: the previous UTC day.
+ *
+ * Dukascopy writes one file per finished day, so today's is still growing. This
+ * mirrors `DukascopyProtocol.lastCompleteDay()`; the download range and the
+ * phone's default prompt date both come from it, so neither surface can ask for
+ * a day the feed does not have yet.
+ */
+export const DAY_MS = 86_400_000;
+export function lastCompleteDay(now = Date.now()) {
+  return new Date(now - DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Month labels (`YYYYMM`) covering `[fromDay, toDay]` inclusive, oldest first.
+ *
+ * One provider month is the download unit on every surface (the phone's
+ * `YearMonth` sequence, the dashboard's request list): a month file list is what
+ * the catalogue counts, so a partial month would make "is it downloaded?" lie.
+ * A range that begins and ends inside one month is therefore one label, and a
+ * reversed or unparsable range is empty rather than a guess.
+ */
+export function rangeMonths(fromDay, toDay) {
+  const from = Date.parse(`${fromDay}T00:00:00Z`);
+  const to = Date.parse(`${toDay || fromDay}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return [];
+  const out = [];
+  const first = new Date(from);
+  const last = new Date(to);
+  // Iterating on the first of the month avoids the 31st-of-February overflow
+  // that `setUTCMonth` alone would silently turn into March.
+  for (let at = Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1),
+    end = Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), 1), guard = 0;
+    at <= end && guard < 1200;
+    at = Date.UTC(new Date(at).getUTCFullYear(), new Date(at).getUTCMonth() + 1, 1), guard += 1) {
+    const month = new Date(at);
+    out.push(`${month.getUTCFullYear()}${String(month.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  return out;
+}
 
 /**
  * The reveal cadence for a burst of [count] candles — shared by the chart and the

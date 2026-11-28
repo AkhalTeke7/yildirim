@@ -34,7 +34,7 @@ import { simulationVerdict } from '../replay-simulation.js';
 import {
   REPLAY_STEP_MS, REPLAY_SEED_BARS, SUPPORTED_MINUTES,
   MINUTE_MS, minutesForInterval, intervalForMinutes, labelForMinutes,
-  nextSpeed, normalizeMinutes,
+  nextSpeed, normalizeMinutes, lastCompleteDay, rangeMonths, DOWNLOAD_SENTENCE,
 } from '../replay-timeframes.js';
 import {
   btn, chip, continuous, crumb, el, eyebrow, hint, icon, input, label, mono, numberTile, openSheet, render,
@@ -1088,30 +1088,15 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     paint();
   }
 
-  /** Month labels (`YYYYMM`) covering [fromDay, toDay], inclusive. */
-  function rangeMonths(fromDay, toDay) {
-    const from = Date.parse(`${fromDay}T00:00:00Z`);
-    const to = Date.parse(`${toDay || fromDay}T00:00:00Z`);
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return [];
-    const out = [];
-    const cursor = new Date(from);
-    const start = Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), 1);
-    const end = new Date(to);
-    const last = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1);
-    for (let at = start, guard = 0; at <= last && guard < 600; at = Date.UTC(new Date(at).getUTCFullYear(), new Date(at).getUTCMonth() + 1, 1), guard += 1) {
-      const month = new Date(at);
-      out.push(`${month.getUTCFullYear()}${String(month.getUTCMonth() + 1).padStart(2, '0')}`);
-    }
-    return out;
-  }
-
-  const picker = replayPicker('2000-01-01', '00:00');
+  // The same month list the classic panel and the phone build, from one module:
+  // three surfaces computing a range three ways is how they drift apart.
+  const picker = replayPicker(lastCompleteDay(), '00:00');
   const { date, time, endDate } = picker;
   const rangeNote = hint('');
   rangeNote.hidden = true;
   const indexWarning = hint('This index CFD is from a different provider than the live chart; quotes and contract details differ.');
   indexWarning.hidden = true;
-  const vpnNote = hint('Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Every instrument Dukascopy publishes can be replayed here, whether the live rail carries it or not.');
+  const sourceNote = hint('Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Every instrument Dukascopy publishes can be replayed here, whether the live rail carries it or not.');
 
   const downloadButton = btn('Download range', { sm: true, variant: 'ghost', onClick: () => download() });
   const openButton = btn('Open replay', { sm: true, onClick: () => openReplay() });
@@ -1298,14 +1283,15 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     sheet.repaint(
       back,
       titleRow(`Historical replay · ${symbol}`),
-      vpnNote, indexWarning, hint(message), rangeNote,
+      sourceNote, indexWarning, hint(message), rangeNote,
       tile({ wide: true, pad: 'lg', class: 'b-replay-instrument' }, label('Instrument'),
         instrumentSelect,
         hint('Dukascopy serves every instrument here. One TradingView also quotes keeps its live chart; the rest are replay-only.')),
       tile({ wide: true, pad: 'lg', class: 'b-replay-archive' }, label('Archive'),
         picker.node,
         el('div', { class: 'b-row b-row--wrap' }, downloadButton, openButton),
-        hint('Downloading fetches exactly the months between the start and end dates — no more. Stopping keeps completed days.')),
+        hint(DOWNLOAD_SENTENCE)),
+      hint('Keep this sheet open while downloading; days already saved stay saved.'),
       started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
         bar(ratio * 100, { color: 'var(--accent)' }),
         el('div', { class: 'b-row b-row--between' }, mono(`${Math.round(ratio * 100)}%`),
@@ -1375,12 +1361,13 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       }
       endDate.min = date.min;
       endDate.max = date.max;
-      if (!endDate.value || endDate.value === '2000-01-01' || (endDate.max && endDate.value > endDate.max)) endDate.value = endDate.max || date.value;
+      if (!endDate.value || (endDate.max && endDate.value > endDate.max)) endDate.value = endDate.max || date.value;
       if (endDate.min && endDate.value < endDate.min) endDate.value = endDate.min;
       syncControls();
     };
     applyWindow();
-    if (!date.value || date.value === '2000-01-01') date.value = date.min || utcMinus5Day(oldestMs || Date.now());
+    if (!date.value) date.value = date.min || lastCompleteDay();
+    if (!endDate.value || endDate.value < date.value) endDate.value = date.value;
     syncControls();
     paint();
   }
@@ -1404,7 +1391,10 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     if (downloading) {
       stopDownload = true;
       window.clearTimeout(progressTimer);
-      setMessage('Stopping after the current day finishes on the phone…');
+      setMessage('Stopping the month in flight on the phone…');
+      // The request cannot be aborted from the browser, so the phone is told to end
+      // the run where it is — the same stop the phone's own button performs.
+      request('cancel').catch(() => { /* the progress poll still reports the stop */ });
       syncControls(); paint();
       return false;
     }

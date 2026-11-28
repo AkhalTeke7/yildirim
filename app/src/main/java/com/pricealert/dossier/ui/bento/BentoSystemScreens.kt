@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.AppSettings
@@ -60,6 +62,9 @@ import com.pricealert.dossier.data.admin.FeedbackRelay
 import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
 import com.pricealert.dossier.ui.admin.InboxArticleSheet
+import com.pricealert.dossier.ui.admin.InboxFormat
+import com.pricealert.dossier.ui.admin.inboxTextAlignFor
+import com.pricealert.dossier.ui.admin.inboxTextDirection
 import com.pricealert.dossier.remote.RemoteFeatures
 import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.components.ColorPickerDialog
@@ -511,7 +516,8 @@ fun BentoInboxScreen() {
     // the open sheet bound to the current read state rather than a stale copy.
     LaunchedEffect(selectedId, selected) { if (selectedId != null && selected == null) selectedId = null }
     val unread = items.count { !it.read }
-    val date = SimpleDateFormat("d MMM yyyy", Locale.US)
+    // One clock for the whole list: every card's "ago" comes from the same instant.
+    val now = remember(items) { System.currentTimeMillis() }
 
     BentoPage {
         // 24_P2 Inbox Header
@@ -559,13 +565,21 @@ fun BentoInboxScreen() {
                     pad = BentoPad.LARGE,
                     onClick = { selectedId = item.id },
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BentoFlowerMark(
                             size = 44.dp,
                             color = if (isUnread) b.accent else b.surface2,
                             glyphIcon = "bell",
                             glyphColor = if (isUnread) b.onAccent else b.inkSoft,
                         )
+                        // Severity in words, so "Critical" is readable without opening it.
+                        if (InboxFormat.hasLevel(item.level)) {
+                            BentoTag(
+                                InboxFormat.levelLabel(item.level).uppercase(Locale.US),
+                                tone = if (item.level == "critical") BentoTone.ROSE else BentoTone.SURFACE,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
                         if (isUnread) BentoTag("NEW", tone = BentoTone.LIME)
                     }
                     preview?.let { bitmap ->
@@ -582,10 +596,32 @@ fun BentoInboxScreen() {
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp,
                         color = bentoSystemInk(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            textDirection = inboxTextDirection,
+                            textAlign = inboxTextAlignFor(item.title),
+                        ),
                     )
-                    BentoHint(item.body.take(160))
+                    // The card shows an excerpt, not the article: markdown marks
+                    // are stripped and the cut lands on a word boundary.
+                    val excerpt = remember(item.body) { InboxFormat.excerpt(item.body, 180) }
+                    if (excerpt.isNotBlank()) {
+                        Text(
+                            excerpt,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = bentoSystemInk().copy(alpha = 0.78f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                textDirection = inboxTextDirection,
+                                textAlign = inboxTextAlignFor(excerpt),
+                            ),
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        BentoMono(date.format(Date(item.publishedAt * 1000L)), color = bentoSystemInk().copy(alpha = 0.65f))
+                        BentoMono(InboxFormat.metaLine(now, item.publishedAt), color = bentoSystemInk().copy(alpha = 0.65f))
                         BentoCircleButton("chevronRight", { selectedId = item.id }, size = 34.dp, variant = BentoCircleVariant.PLAIN)
                     }
                 }

@@ -234,22 +234,22 @@ body { background: var(--page); }
 .b-session-hours__track { height: 9px; border-radius: 999px; background: var(--ghost); position: relative; overflow: hidden; }
 .b-session-hours__segment { position: absolute; height: 100%; border-radius: inherit; background: var(--accent); }
 
-/* Calendar: week strip across the workspace, release rows and selection aside. */
-.b-workspace--news { grid-template-columns: minmax(0, 1fr) minmax(280px, 30%); }
-.b-workspace--news > .b-region--week { grid-column: 1; grid-row: 1; }
-.b-workspace--news .b-region--week .b-tile__value { font-size: 25px; }
-.b-workspace--news > .b-region--filters { grid-column: 2; grid-row: 1; }
-.b-workspace--news > .b-region--notice { grid-column: 1 / -1; }
-.b-workspace--news > .b-region--events { grid-column: 1; }
-.b-workspace--news > .b-region--selection { grid-column: 2; grid-row: 2 / 5; position: sticky; top: 18px; }
-.b-region--events > .b-tile { padding: 12px; background: transparent; border: 0; }
-.b-region--events .b-tile .b-tile:not(.b-news-event) { background: var(--surface); color: var(--ink); border-radius: 16px; margin-top: 9px; padding: 15px; }
-.b-region--events .b-tile .b-tile .b-tile { background: var(--ghost); padding: 8px; margin-top: 0; }
-.b-region--events .b-tile__value { font-size: 22px; }
-.b-region--events .b-tile__value--md { font-size: 15px; }
-.b-region--events > .b-tile > .b-row :is(.b-label, .b-mono) { color: var(--ink-dim); }
-.b-news-event__values .b-label { color: inherit; opacity: .68; }
-.b-news-event__values .b-tile { background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; }
+/* Calendar: the phone's column — violet week card, its pill filters, then the
+   day feed — with the selected release beside it. The card anatomy never turns
+   into a table row: the phone is the design source at every width. */
+.b-workspace--news { grid-template-columns: minmax(0, 1fr) minmax(280px, 30%); align-items: start; }
+.b-workspace--news > .b-region--heading { grid-column: 1 / -1; grid-row: 1; }
+.b-workspace--news > .b-region--week { grid-column: 1 / -1; grid-row: 2; }
+.b-workspace--news > .b-region--filters { grid-column: 1 / -1; grid-row: 3; }
+.b-workspace--news > .b-region--notice { grid-column: 1 / -1; grid-row: 4; }
+.b-workspace--news > .b-region--events { grid-column: 1; grid-row: 5; }
+.b-workspace--news > .b-region--selection { grid-column: 2; grid-row: 5; position: sticky; top: 18px; }
+.b-workspace--news .b-news-week__range { font-size: 32px; }
+.b-workspace--news .b-news-week__status { font-size: 12px; }
+.b-workspace--news .b-news-pills { max-width: 560px; }
+.b-region--events .b-news-event { width: 100%; }
+.b-region--events .b-news-event__values { max-width: 560px; }
+.b-region--events .b-news-event.is-selected { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 /* Console: skill rail, conversation, provider context. */
 .b-workspace--ai { grid-template-columns: 210px minmax(0, 1fr) 260px; }
@@ -519,18 +519,6 @@ body { background: var(--page); }
   .b-workspace--alerts > .b-region--feed, .b-workspace--alerts > .b-region--editor { grid-column: 1; grid-row: auto; }
   .b-route-view--settings .b-grid:has(> .b-theme-card) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-/* Desktop news rows keep time / title / release values aligned like a table. */
-.b-region--events .b-news-event { display: grid; grid-template-columns: 100px minmax(0, 1fr) 220px; gap: 14px; align-items: center; text-align: left; width: 100%; }
-.b-region--events .b-news-event > .b-row { grid-column: 1; grid-row: 1; gap: 4px; }
-.b-region--events .b-news-event > .b-news-event__copy { grid-column: 2; grid-row: 1; min-width: 0; }
-.b-region--events .b-news-event > .b-news-event__values { grid-column: 3; grid-row: 1; margin: 0 !important; }
-.b-region--events .b-news-event .b-tile__value--md { font-size: 13px; }
-.b-region--events .b-news-event .b-chip { font-size: 9px; padding: 4px 7px; }
-.b-region--events .b-news-event.is-selected { outline: 1px solid var(--accent); outline-offset: -1px; }
-@media (max-width: 1279px) {
-  .b-region--events .b-news-event { grid-template-columns: 80px minmax(0, 1fr); }
-  .b-region--events .b-news-event > .b-news-event__values { grid-column: 1 / -1; grid-row: 2; }
-}
 
 .b-pairing-form input[inputmode="numeric"]::placeholder { font-size: 20px; letter-spacing: .08em; }
 
@@ -673,10 +661,9 @@ body { background: var(--page); }
 .b-workspace--chart-style .b-region--candles > .b-tile > .b-tile { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
 
 /* Filters and selected events cannot insert empty rows into the calendar feed. */
-.b-workspace--news > .b-workspace-column--calendar { grid-column: 1; grid-row: 1; }
-.b-workspace--news > .b-workspace-column--context { grid-column: 2; grid-row: 1; }
+.b-workspace--news > .b-workspace-column--calendar { grid-column: 1; grid-row: 2; }
+.b-workspace--news > .b-workspace-column--context { grid-column: 2; grid-row: 2; align-self: start; }
 .b-workspace--news .b-region--selection { position: static; }
-.b-workspace--news .b-region--events > .b-tile { padding-block: 8px; }
 
 /* Every endpoint: a column-flow board. Each tile is exactly as tall as its
    endpoints, so no group leaves a hole under it while the tallest tile in its

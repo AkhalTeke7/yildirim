@@ -211,6 +211,99 @@ ornament takes its own corner, size and tilt from the seeded draw, so equal-heig
 rows never line up. `tools/tests/bento-news-art.mjs` (run by
 `check-bento-news-art.py`) proves the coverage and the placement.
 
+## The calendar is the phone's calendar
+
+The web News workspace is `BentoNewsScreen` element for element, at handset and
+desktop widths alike. The violet card is numbered `01 // WEEK` and carries the
+Monday–Sunday range, a status line reading `<n> events · <tz> · up to date`
+(`saved copy · saved <MMM d HH:mm>` when it is showing the cache), and seven
+day pills — a mono day name over the bold day number, the chosen one filled with
+the accent. Under it sit the two pill filters from the phone: `bell IMP MEDIUM+
+<n> ⌄` and `globe All countries ⌄`, both opening a bottom sheet instead of an
+inline select. The feed is one day at a time under `02 // EEE · MMM d`, with the
+`TODAY` chip and the day's count; each card prints the big local time over its
+`HH:mm UTC` line, the impact bars and the country chip, the bold title, the
+`period · unit` hint, and the three inset `ACTUAL / FORECAST / PREVIOUS` boxes
+that draw `—` for a blank. High-impact releases are plum; the rest rotate
+`navy → teal → violet → plum`. Desktop adds only the inspector beside the feed —
+the cards never turn into table rows. The 65-second request cap, the
+Monday-keyed week cache, the plum "Calendar unreachable" card with Retry / This
+week, and `/api/news/countries` are unchanged;
+`tools/tests/bento-news-layout.mjs` (run by `check-bento-news-layout.py`) drives
+all of it at both widths.
+
+### When the calendar is unreachable
+
+TradingView's calendar either answers quickly or not at all, and a proxy or a
+blocked host is the usual cause. Three things keep that from looking like the
+screen "fetches and errors all the time":
+
+* `EventsApi` tries `chartevents-reuters…` and then the site's own
+  `economic-calendar…` host with the same query and headers, at a 20-second read
+  timeout instead of 40, so a dead name fails while the spinner is still honest;
+* `/api/news/events` remembers a failure for two minutes and serves the saved
+  copy with the same warning instead of touching the network again — `refresh=1`
+  (the Retry button) always goes upstream;
+* the phone's `NewsViewModel` and the web view double their wait after a failure
+  (1, 2, 4, 8, then 15 minutes), and a background refresh no longer clears the
+  visible notice before the request has answered.
+
+The plum card says what happened and offers Retry, This week, and the
+TradingView calendar itself — the copy used to promise a link that did not
+exist, and its two half-width pills clipped "This week" to "This w…". Both
+actions are full-width halves of a grid now (a column on the phone), so a larger
+font scale cannot truncate a label.
+
+## A message reads the same everywhere
+
+The four inbox lists — Classic phone, Bento phone, Classic web, Bento web — share
+one grammar, and each keeps its own skin. `ui/admin/InboxFormat.kt` and
+`js/inbox-format.js` are the same rules twice (the platforms do not share code):
+
+* **One scannable line.** The excerpt drops the article's markdown (`**`, links,
+  headings, quotes, stray HTML), collapses whitespace and cuts on a word boundary
+  with an ellipsis. The old lists printed the marks as characters and cut with
+  `slice(0, 160)` / `take(160)`, which split words and left punctuation dangling.
+* **Severity in words.** `Critical` / `Warning` / `Update` sits on the card as a
+  chip (Bento) or an eyebrow (Classic). Before, severity was a border colour in
+  one list and invisible in the other, so it could not be read at a glance.
+* **Relative time first.** `2h ago` leads and the exact stamp (`14 Nov 10:30`)
+  follows, so "is this new?" is answered before "when was it sent?". One clock per
+  list keeps every card's "ago" from the same instant.
+* **Each message's own direction.** A Persian or Arabic paragraph is resolved and
+  aligned from its own first strong character (`TextDirection.Content` on the
+  phone, `dir="auto"` on the web), so it is not forced left inside an English
+  shell.
+* **Clamped type.** Titles and excerpts are two lines each with a real ellipsis,
+  never a wall of text pushing the next message off screen.
+
+`tools/tests/inbox-format.mjs` (run by `check-inbox-formatting.py`) drives both
+browser lists against one fixture and pins the rules above.
+
+## The sessions dial
+
+The 24-hour clock is four session rings around a readout, and "now" is a needle
+across them:
+
+* the hand runs from the innermost ring's inner edge to the outer rim (43 → 79
+  in the dial's 200-unit box, where the rings sit at 46 / 56 / 66 / 76 with a
+  7-unit stroke), with a soft halo of the tile's own ink under it and a bead on
+  the rim. It used to be a 38 → 52 stub with a dot on its tip: too short to read
+  as a hand, and it floated between the second and third ring as a speck;
+* a tapped session card **brightens** — it does not draw a box. The white inset
+  rectangle the web put on the clicked tile (`box-shadow: inset 0 0 0 2px`) and
+  the accent border the phone drew (`selected = true`) both read as a stray
+  quadrilateral on the card. The arc and the trading-hours row still light up
+  together, and the keyboard keeps the page's `:focus-visible` outline;
+* every coloured tile mixes its own ink for `.b-label`, `.b-hint`, `.b-mono` and
+  `.b-tile__note`. Rose had been left out of that list, so New York's
+  "16:30 – 01:30 · Closes in 7h 6m" was drawn in the page's grey `--ink-soft` on
+  an orange card — readable in no theme that ships.
+
+`tools/tests/sessions-clock.mjs` renders the dial and measures the needle
+(`check-sessions-clock.py` runs it and pins the stylesheet and the phone's
+mirror).
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the
@@ -307,10 +400,10 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | Indicators *(chart-scoped; not in the menu)* | `BentoIndicatorsScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import. Reached from the chart's indicators chip | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
 | Checklist | `BentoChecklistScreen` + controls: ticks, reset, plan, add/rename/remove/restore | `views/checklist.js`: ticks, plan, reset, restore defaults, group/item editor | `GET/PUT /api/checklist` |
 | Sessions | `BentoSessionsScreen` + controls: clock, overlap, session rows, note | `views/sessions.js`: 24-hour clock, overlap, session tiles | `/api/sessions`, `MarketSessions` |
-| News | `BentoNewsScreen` + controls: week nav, impact/country filters, refresh, day detail | `views/news.js`: 65-second request, week cache, stale notice, importance/country filters, day sheet | `/api/news/events`, `/api/news/countries` |
+| News | `BentoNewsScreen`: `01 // WEEK` card + seven day pills, `IMP`/`All countries` pill sheets, `02 // EEE · MMM d` header with TODAY, cards with local/UTC clock and three value boxes | `views/news.js`: the same anatomy, 65-second request, week cache, stale notice, impact/country sheets, event detail | `/api/news/events`, `/api/news/countries` |
 | AI | `BentoAiScreen` + controls: skills, thread, AI-motion deck, proposals, new chat, provider keys | `views/ai.js`: skills, threads, the AI-motion deck, proposals, provider save/test/activate/remove, skills | `/api/ai/*`, `/ws` stream events |
 | Settings | `BentoSettingsScreen` + controls: themes, bots, providers, skills, hidden instruments, UI style | `views/settings.js`: phone theme, Bento theme, bots, providers, skills, hidden instruments, connection, UI style | `/api/settings`, `/api/ai/providers`, `/api/ai/skills`, `/api/markets/hidden` |
-| Inbox | `BentoInboxScreen` + controls: unread, clear, mark read, article, notification permission, receipts | `views/inbox.js`: unread, clear, mark read, article sheet, CTA routing, share | `/api/inbox`, `/api/inbox/read`, `inbox-article.js` |
+| Inbox | `BentoInboxScreen` + controls: unread/total, level word, relative stamp, mark read, article, notification permission, receipts | `views/inbox.js`: the same message grammar in its own tile skin — level word, markdown-free excerpt, relative stamp, article sheet | `/api/inbox`, `/api/inbox/read`, `inbox-article.js`, `inbox-format.js` |
 | Feedback | `BentoFeedbackScreen` + controls: type, 4000-character message, image picker/clipboard, send | `views/feedback.js`: type, message, downscaled screenshot, clipboard, send | `/api/feedback`, `image-downscale.js` |
 | Desktop mode | `BentoServerScreen` + controls: start/stop, port, hostname, pairing, auto-start, revoke | `views/server.js`: status, QR, pairing, hostname, stop, paired devices, revoke, unpair | `/api/status`, `/api/devices`, `/api/remote/*`, `/api/auth/*` |
 | Every endpoint | `BentoCapabilityWorkspace` registry from `RemoteFeatures.all()` | `views/capabilities.js`: searchable feature/capability/operation registry | `/api/features` |
@@ -585,8 +678,8 @@ disposed routes, and one shared pair of media listeners handles live resize.
 | Journal | Hero + win-rate/profit-factor tiles over a folder rail and a two-column dossier gallery with a show-more tile; opening a card presents a dossier sheet at every width. |
 | Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
-| Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |
-| News | Week/feed and filter/selection columns flow independently, including loading/error notices. |
+| Sessions | Bounded radial clock with a needle across the rings; shorter city cards without clock-driven stretching; a tapped card brightens instead of drawing a box. |
+| News | The phone's column — week card, pill filters, day feed — with the selected release sticky beside it; cards keep the phone anatomy, never a table row. |
 | AI | Desktop conversation scrolls independently with skills/provider context and composer kept visible; handset uses a compact skill strip and bounded thread. |
 | Indicators | New-script action follows library, independently of editor height; usable 300px editor minimum. |
 | Server | Devices and live sessions flow independently of address/QR; no 440px empty device card. |

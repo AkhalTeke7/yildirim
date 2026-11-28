@@ -2,13 +2,8 @@
 import { report, getInbox, markInboxRead, clearInbox } from '../actions.js';
 import { openInboxArticleSheet } from '../flows.js';
 import { ADMIN_WORKER_ORIGIN, parseArticle, workerImageSrc } from '../../views/inbox-article.js';
+import { direction, excerpt, levelLabel, levelTone, timeText } from '../../inbox-format.js';
 import { btn, chip, el, hint, icon, label, mono, tile, titleRow } from '../kit.js';
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
-const dateText = (value) => {
-  const date = new Date(Number(value) * 1000);
-  return Number(value) > 0 && Number.isFinite(date.getTime()) ? dateFormat.format(date) : '';
-};
 
 export default async function inboxView(ctx) {
   const page = el('div', { class: 'b-stack b-inbox-page' });
@@ -41,17 +36,26 @@ export default async function inboxView(ctx) {
     const parsed = parseArticle(item.article, { workerOrigin: origin });
     const preview = workerImageSrc(item.imageUrl, origin) || workerImageSrc(parsed?.hero?.imageUrl, origin);
     const tone = !item.read ? 'violet' : index % 2 ? 'teal' : '';
+    const time = timeText(item.publishedAt);
+    // One line of running text, already stripped of the article's markdown and
+    // cut on a word boundary — the old `slice(0, 160)` split words in half.
+    const snippet = excerpt(item.body || parsed?.lead, 180);
     return tile({ tone, art: !item.read ? 'ab' : 'c', wide: true, pad: 'lg', class: 'b-inbox-card',
       attrs: { 'aria-label': `Open ${item.title || 'announcement'}${item.read ? '' : ', unread'}`, 'data-inbox-id': item.id },
       click: () => open(item) },
       el('div', { class: 'b-inbox-card__head' },
-        icon('bell', 32), item.read ? null : chip('NEW', { sm: true, active: true })),
+        el('span', { class: 'b-inbox-card__mark' }, icon('bell', 32)),
+        el('span', { class: 'b-inbox-card__grow' }),
+        chip(levelLabel(item.level).toUpperCase(), { sm: true, class: `b-inbox-card__level b-inbox-card__level--${levelTone(item.level)}` }),
+        item.read ? null : chip('NEW', { sm: true, active: true })),
       preview ? el('img', { class: 'b-inbox-card__image', src: preview, alt: '',
         loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
-      el('strong', { class: 'b-inbox-card__title', text: item.title || 'Announcement' }),
-      el('p', { class: 'b-inbox-excerpt', text: (item.body || parsed?.lead || '').slice(0, 160) }),
+      el('strong', { class: 'b-inbox-card__title', text: item.title || 'Announcement', dir: direction(item.title) }),
+      snippet ? el('p', { class: 'b-inbox-excerpt', text: snippet, dir: direction(snippet) }) : null,
       el('div', { class: 'b-inbox-card__foot' },
-        mono(dateText(item.publishedAt)),
+        el('div', { class: 'b-inbox-card__stamp' },
+          time.relative ? el('span', { class: 'b-inbox-card__ago' }, mono(time.relative)) : null,
+          time.exact ? el('span', { class: 'b-inbox-card__exact' }, mono(time.exact)) : null),
         icon('chevronRight', 20)));
   }
   function paint() {

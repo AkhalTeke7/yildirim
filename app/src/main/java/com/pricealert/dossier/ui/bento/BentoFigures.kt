@@ -677,12 +677,17 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
                     )
                 }
             }
-            // Keep the hand well inside the outer numeral ring; a shorter tip
-            // never touches the 00 / 06 / 12 / 18 labels at cardinal angles.
-            val handTip = Offset(center.x + cos(angle) * px(52f), center.y + sin(angle) * px(52f))
-            val handStart = Offset(center.x + cos(angle) * px(38f), center.y + sin(angle) * px(38f))
-            drawLine(b.onViolet, handStart, handTip, px(1.5f))
-            drawCircle(b.onViolet, radius = px(3f), center = handTip)
+            // The hand is a needle across the whole band of session rings, not a
+            // stub between two of them: 38–52 with a dot on its tip floated in the
+            // middle of the dial and read as a speck. The rings run 44–74 with a
+            // 7-unit stroke, so 41–77 spans the band, and the bead sits on the
+            // outer rim just inside the 00 / 06 / 12 / 18 labels.
+            val handTip = Offset(center.x + cos(angle) * px(77f), center.y + sin(angle) * px(77f))
+            val handStart = Offset(center.x + cos(angle) * px(41f), center.y + sin(angle) * px(41f))
+            // The halo lifts the needle off the arcs it crosses, in every theme.
+            drawLine(b.onViolet.copy(alpha = 0.28f), handStart, handTip, px(7f), cap = StrokeCap.Round)
+            drawLine(b.onViolet.copy(alpha = 0.95f), handStart, handTip, px(1.9f), cap = StrokeCap.Round)
+            drawCircle(b.onViolet, radius = px(2.6f), center = handTip)
         }
         Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)
         Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)

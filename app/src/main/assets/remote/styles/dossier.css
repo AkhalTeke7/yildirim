@@ -3103,7 +3103,14 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 @media (hover: none) { .chart-tool-sidebar .chart-drawing-pin { opacity: 1; pointer-events: auto; } }
 
 /* ---- Inbox: announcements from the admin panel ------------------------------------ */
+/* A message is an eyebrow, a headline, one scannable line and a stamp. The
+   excerpt arrives already stripped of markdown by `js/inbox-format.js`, so this
+   only decides how much of it a card shows: two lines, clamped, never a wall. */
 .inbox-page { display: grid; gap: 14px; margin-top: 14px; }
+.inbox-toolbar { padding: 2px 2px 0; }
+.inbox-toolbar__count { display: inline-flex; align-items: center; gap: 7px; }
+.inbox-toolbar__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.inbox-toolbar__dot.is-live { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .inbox-list { display: grid; gap: 14px; }
 .inbox-card {
   overflow: hidden;
@@ -3114,10 +3121,25 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .inbox-card.is-new { border-color: var(--line-strong); }
 .inbox-card--warning.is-new { border-color: var(--bone); }
 .inbox-card--critical.is-new { border-color: var(--red); }
-.inbox-card__image { display: block; width: 100%; max-height: 320px; object-fit: cover; background: var(--line-faint); }
+.inbox-card--critical { border-left: 2px solid var(--red); }
+.inbox-card__image { display: block; width: 100%; height: 148px; max-height: 148px; object-fit: cover; background: var(--line-faint); }
 .inbox-card__body { display: grid; gap: 8px; padding: 14px 16px; }
-.inbox-card__title { margin: 0; font-size: 16px; font-weight: 600; }
-.inbox-card__text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+.inbox-card__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inbox-card__grow { flex: 1; }
+.inbox-card__flag { flex: none; padding: 3px 8px; border-radius: 999px; font: 600 9.5px/1 'JetBrains Mono', monospace;
+  letter-spacing: .12em; text-transform: uppercase; border: 1px solid var(--line); color: var(--muted); }
+.inbox-card__flag--critical { border-color: color-mix(in srgb, var(--red) 60%, transparent); color: var(--red); }
+.inbox-card__flag--warning { border-color: var(--line-strong); color: var(--bone); }
+.inbox-card__title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.inbox-card__text { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.inbox-card__meta { display: flex; align-items: center; gap: 8px; margin-top: 2px; min-width: 0;
+  padding-top: 8px; border-top: 1px solid var(--line-faint, var(--line)); }
+.inbox-card__ago { flex: none; color: var(--bone); display: inline-flex; align-items: center; }
+.inbox-card__exact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); opacity: .8; }
+.inbox-card__more { margin-left: auto; flex: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.pill--inbox-new { background: color-mix(in srgb, var(--bone) 14%, transparent); color: var(--bone); border-color: transparent; }
 
 /* The card is a door now: the whole tile opens the message, so it needs the
    affordances a link has — a pointer, and a visible focus ring for the keyboard. */

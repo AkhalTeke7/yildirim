@@ -50,8 +50,7 @@ import com.pricealert.dossier.data.admin.AdminImages
 import com.pricealert.dossier.data.admin.InboxItem
 import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.ui.theme.Dossier
-import java.text.DateFormat
-import java.util.Date
+import java.util.Locale
 
 /** Everything the admin has announced to this device, newest first. */
 @Composable
@@ -59,6 +58,9 @@ fun InboxScreen() {
     val p = Dossier.colors
     val context = LocalContext.current
     val list by InboxStore.items.collectAsState()
+    // One clock for the whole list, so every card's "ago" is measured from the
+    // same instant; a card is not re-timed by an unrelated recomposition.
+    val now = remember(list) { System.currentTimeMillis() }
 
     // Opening a message is what marks it read (the sheet queues the `opened`
     // receipt), so the dots clear one card at a time instead of all at once when
@@ -119,7 +121,7 @@ fun InboxScreen() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(list, key = { it.id }) { item ->
-                    InboxCard(item, onOpen = { openId = item.id })
+                    InboxCard(item, now, onOpen = { openId = item.id })
                 }
             }
         }
@@ -127,7 +129,7 @@ fun InboxScreen() {
 }
 
 @Composable
-private fun InboxCard(item: InboxItem, onOpen: () -> Unit) {
+private fun InboxCard(item: InboxItem, now: Long, onOpen: () -> Unit) {
     val p = Dossier.colors
     val picture by produceState<ImageBitmap?>(null, item.imageUrl) {
         value = AdminImages.load(item.imageUrl, maxDim = 256)?.asImageBitmap()
@@ -137,6 +139,9 @@ private fun InboxCard(item: InboxItem, onOpen: () -> Unit) {
         "warning" -> p.accent
         else -> p.muted
     }
+    // The list shows an excerpt, not the article: the body's markdown marks are
+    // stripped and the cut lands on a word boundary.
+    val excerpt = remember(item.body) { InboxFormat.excerpt(item.body, 200) }
     // The whole card is the tap target now that the article lives behind it; the
     // separate "Open link" button that used to sit here moved into the sheet,
     // where it is one of the article's own buttons and can be styled or omitted
@@ -150,7 +155,7 @@ private fun InboxCard(item: InboxItem, onOpen: () -> Unit) {
     ) {
         val thumb = picture
         if (thumb != null) {
-            Box(Modifier.size(52.dp).clip(Dossier.corner(10.dp)).background(p.panel2)) {
+            Box(Modifier.size(56.dp).clip(Dossier.corner(11.dp)).background(p.panel2)) {
                 Image(
                     thumb,
                     contentDescription = null,
@@ -158,32 +163,68 @@ private fun InboxCard(item: InboxItem, onOpen: () -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(12.dp))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!item.read) {
-                    Box(Modifier.padding(end = 7.dp).size(7.dp).clip(CircleShape).background(accent))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            // Eyebrow: severity in words (skipped for a plain update) and, for a
+            // message nobody has opened yet, the dot that makes it findable.
+            if (InboxFormat.hasLevel(item.level) || !item.read) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (!item.read) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+                    }
+                    if (InboxFormat.hasLevel(item.level)) {
+                        BasicText(
+                            InboxFormat.levelLabel(item.level).uppercase(Locale.US),
+                            Modifier
+                                .clip(Dossier.corner(999.dp))
+                                .border(1.dp, if (item.level == "critical") p.red else p.line, Dossier.corner(999.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = TextStyle(
+                                color = if (item.level == "critical") p.red else p.muted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                            ),
+                        )
+                    }
                 }
-                BasicText(
-                    item.title,
-                    Modifier.weight(1f),
-                    style = TextStyle(color = p.bone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
-            if (item.body.isNotBlank()) {
+            BasicText(
+                item.title,
+                Modifier.fillMaxWidth(),
+                style = TextStyle(
+                    color = p.bone,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp,
+                    textDirection = inboxTextDirection,
+                    textAlign = inboxTextAlignFor(item.title),
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (excerpt.isNotBlank()) {
                 BasicText(
-                    item.body,
-                    style = TextStyle(color = p.muted, fontSize = 12.5.sp, lineHeight = 17.sp),
+                    excerpt,
+                    Modifier.fillMaxWidth(),
+                    style = TextStyle(
+                        color = p.muted,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        textDirection = inboxTextDirection,
+                        textAlign = inboxTextAlignFor(excerpt),
+                    ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             BasicText(
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.publishedAt * 1000)),
-                style = TextStyle(color = p.muted, fontSize = 11.sp),
+                InboxFormat.metaLine(now, item.publishedAt),
+                Modifier.fillMaxWidth(),
+                style = TextStyle(color = p.muted, fontSize = 10.5.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(6.dp))

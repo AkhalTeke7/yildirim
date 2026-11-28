@@ -1106,6 +1106,13 @@ export function radialClock(sessions = [], clock = clockNow()) {
   const [hours, minutes] = clock.split(':').map(Number);
   const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
   const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
+  // Radii of the drawn rings are 76 / 66 / 56 / 46 with a 7-unit stroke, so the
+  // band spans 42.5 to 79.5: the needle starts inside the innermost ring and its
+  // bead sits just outside the outermost one.
+  const hand = (radius) => ({
+    x1: 100 + Math.cos(angle) * radius, y1: 100 + Math.sin(angle) * radius,
+    x2: 100 + Math.cos(angle) * 79, y2: 100 + Math.sin(angle) * 79,
+  });
   // Stable city colors: the same palette is used by each city card and the
   // trading-hours strip, so an arc can always be traced back to its session.
   const sessionColors = {
@@ -1137,11 +1144,15 @@ export function radialClock(sessions = [], clock = clockNow()) {
       svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
       ...[76, 66, 56, 46].map((radius) => svgEl('circle', { cx: 100, cy: 100, r: radius, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 7 })),
       ...arcs,
-      // Keep the hand well inside the numeral ring; the tip cannot touch any
-      // of the four labels even when the current time is exactly on an hour.
-      svgEl('line', { x1: 100 + Math.cos(angle) * 38, y1: 100 + Math.sin(angle) * 38, x2: 100 + Math.cos(angle) * 52, y2: 100 + Math.sin(angle) * 52,
-        stroke: 'var(--on-violet)', 'stroke-width': 1.4, 'pointer-events': 'none' }),
-      svgEl('circle', { cx: 100 + Math.cos(angle) * 52, cy: 100 + Math.sin(angle) * 52, r: 3, fill: 'var(--on-violet)', 'pointer-events': 'none' }),
+      // The hand is a needle across the whole band of session rings, not a stub
+      // between two of them: the old 38–52 segment with a dot on its tip floated
+      // in the middle of the dial and read as a speck. A soft halo lifts it off
+      // the coloured arcs it crosses, and the bead rests on the outer rim where
+      // the 00 / 06 / 12 / 18 labels are, so the tip cannot hide behind one.
+      svgEl('line', { ...hand(43), class: 'b-clock__hand-halo', 'pointer-events': 'none' }),
+      svgEl('line', { ...hand(43), class: 'b-clock__hand', 'pointer-events': 'none' }),
+      svgEl('circle', { cx: 100 + Math.cos(angle) * 79, cy: 100 + Math.sin(angle) * 79, r: 2.8,
+        class: 'b-clock__hand-tip', 'pointer-events': 'none' }),
       svgEl('text', { x: 100, y: 16, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
       svgEl('text', { x: 188, y: 104, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
       svgEl('text', { x: 100, y: 194, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),

@@ -754,6 +754,12 @@ p { margin: 0; }
    always black-on-lime and a violet tile is always white-on-violet. */
 .b-tile--lime { background: var(--accent); color: var(--on-accent); }
 .b-tile--lime .b-label, .b-tile--lime .b-hint, .b-tile--lime .b-mono { color: color-mix(in srgb, var(--on-accent) 68%, transparent); }
+/* Rose is the one tile whose ink is dark orange-black (#2a0c18) in every theme,
+   so the page's grey `--ink-soft` disappeared on it: New York's "16:30 – 01:30 ·
+   Closes in 7h 6m" was invisible on the orange card. Mix from the tile's own ink
+   instead, exactly as lime does. */
+.b-tile--rose .b-label, .b-tile--rose .b-hint, .b-tile--rose .b-mono,
+.b-tile--rose .b-tile__note { color: color-mix(in srgb, var(--on-rose) 78%, transparent); }
 .b-tile--violet { background: var(--violet); color: var(--on-violet); }
 .b-tile--plum { background: var(--plum); color: var(--on-plum); }
 .b-tile--teal { background: var(--teal); color: var(--on-teal); }
@@ -1154,6 +1160,12 @@ p { margin: 0; }
 .b-clock { position: relative; width: 100%; aspect-ratio: 1; }
 .b-clock svg { width: 100%; height: 100%; }
 .b-clock__center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+/* The 24h hand: a needle across the four session rings, a soft halo so it stays
+   legible over every arc colour, and a bead on the outer rim. The ink is the
+   clock tile's own (--on-violet), so each theme draws it in that theme's ink. */
+.b-clock__hand { stroke: var(--on-violet); stroke-width: 1.9; stroke-linecap: round; opacity: .95; }
+.b-clock__hand-halo { stroke: var(--on-violet); stroke-width: 7; stroke-linecap: round; opacity: .28; }
+.b-clock__hand-tip { fill: var(--on-violet); }
 .b-clock__time { font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; }
 
 .b-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
@@ -2319,12 +2331,26 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-inbox-summary { align-items: stretch; }
 .b-inbox-summary > .b-tile { display: grid; gap: 8px; }
 .b-inbox-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.b-inbox-card { display: flex; flex-direction: column; gap: 12px; align-items: stretch; min-width: 0; }
-.b-inbox-card__head, .b-inbox-card__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.b-inbox-card__title { font: 700 19px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.b-inbox-card { display: flex; flex-direction: column; gap: 12px; align-items: stretch; min-width: 0; text-align: left; }
+.b-inbox-card__head, .b-inbox-card__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
+.b-inbox-card__mark { display: grid; place-items: center; flex: none; }
+.b-inbox-card__grow { flex: 1 1 auto; }
+/* The level is a word on the card, not only a border colour: "Critical" and
+   "Warning" must be readable before the message is opened. */
+.b-inbox-card__level { flex: none; border: 1px solid var(--hairline); background: transparent;
+  color: color-mix(in srgb, currentColor 72%, transparent); font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.b-inbox-card__level--critical { border-color: color-mix(in srgb, var(--rose) 55%, transparent); color: var(--rose); }
+.b-inbox-card__level--warning { border-color: var(--hairline-strong); color: inherit; }
+.b-inbox-card__title { font: 700 19px/1.18 'Space Grotesk', sans-serif; letter-spacing: -.035em; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .b-inbox-card__image { width: 100%; height: 160px; border-radius: 16px; object-fit: cover; }
-.b-inbox-card .b-inbox-excerpt { margin: 0; font: 13px/1.5 'Inter', sans-serif; color: inherit; opacity: .78; overflow-wrap: anywhere; }
+.b-inbox-card .b-inbox-excerpt { margin: 0; font: 13px/1.55 'Inter', sans-serif; color: inherit; opacity: .78; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .b-inbox-card__foot .b-mono { color: inherit; opacity: .7; }
+.b-inbox-card__stamp { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.b-inbox-card__ago { flex: none; display: inline-flex; align-items: center; opacity: 1 !important; }
+.b-inbox-card__ago .b-mono { font-weight: 600; opacity: 1; }
+.b-inbox-card__exact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
 .b-article-image img { display: block; max-height: 480px; object-fit: contain; }
 
 /* Timeframes are compact horizontal families, not tall uneven columns. Each
@@ -2690,32 +2716,113 @@ body { font-size: 16px; }
 .b-realised-curve__svg { width: 100%; height: 120px; overflow: visible; color: var(--on-violet); }
 .b-realised-curve > .b-hint { margin: 0; font-size: 11px; }
 /* Field badges are sized by their frame, not just the SVG's width attribute. */
-.b-analysis-filter .b-field__badge, .b-workspace--news .b-region--filters .b-field__badge { width: 29px; height: 29px; }
-.b-analysis-filter .b-field__chev, .b-workspace--news .b-region--filters .b-field__chev { width: 24px; height: 24px; }
-.b-analysis-filter .b-field, .b-workspace--news .b-region--filters .b-field { min-height: 66px; padding: 10px; gap: 9px; }
+.b-analysis-filter .b-field__badge { width: 29px; height: 29px; }
+.b-analysis-filter .b-field__chev { width: 24px; height: 24px; }
+.b-analysis-filter .b-field { min-height: 66px; padding: 10px; gap: 9px; }
 .b-journal-search-tile .b-field--search .b-field__badge { width: 34px; height: 34px; }
 .b-journal-search-tile .b-field--search { min-height: 66px; gap: 12px; }
 
-/* News filters use the same compact controls as the phone; the native select
-   remains the hit target, with the visual chevron centered inside its frame. */
-.b-workspace--news .b-region--filters .b-news-filters { padding: 16px; }
-.b-workspace--news .b-region--filters .b-news-filters > .b-row { gap: 8px; }
-.b-workspace--news .b-region--filters .b-news-filter { flex: 1 1 140px; min-width: 0; min-height: 52px;
-  gap: 8px; padding: 6px 10px; border-radius: 999px; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__badge { width: 26px; height: 26px; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__chev { display: grid; place-items: center; overflow: hidden;
-  width: 20px; height: 20px; flex: none; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__chev > svg { display: block; width: 100%; height: 100%; }
-.b-workspace--news .b-region--filters .b-news-filter .b-field__value { min-width: 0; font-size: 13px; }
+/* The weekly calendar is the phone's `BentoNewsScreen` at every width: violet
+   `01 // WEEK` card with seven day pills, two pill filters, a `02 // EEE · MMM d`
+   header, and event cards whose three inset boxes print `—` for a blank. */
+.b-row--tight { gap: 8px; }
 
-/* Importance bars and card copy mirror the Bento phone's economic-event rows. */
-.b-news-event__copy { display: grid; gap: 5px; min-width: 0; }
-.b-news-event__name { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.b-news-event__name > strong { min-width: 0; margin-top: 0; }
+.b-news-week-card { display: grid; gap: 4px; }
+.b-news-week__kicker { color: color-mix(in srgb, var(--on-violet) 70%, transparent);
+  font: 600 9.5px/1 'JetBrains Mono', monospace; letter-spacing: .18em; }
+.b-news-week__range { display: block; margin-top: 2px; color: var(--on-violet);
+  font: 700 clamp(24px, 7.4vw, 30px)/1.05 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
+.b-news-week__status { margin: 0; color: color-mix(in srgb, var(--on-violet) 78%, transparent); font-size: 11.5px; }
+.b-news-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 2px; }
+.b-news-week__day { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0;
+  padding: 8px 0; border: 0; border-radius: 16px; background: rgba(0, 0, 0, .2);
+  color: var(--on-violet); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.b-news-week__dow { font: 600 8.5px/1 'JetBrains Mono', monospace; letter-spacing: .04em;
+  color: color-mix(in srgb, var(--on-violet) 72%, transparent); }
+.b-news-week__num { font: 700 14px/1 'Space Grotesk', sans-serif; }
+.b-news-week__day.is-active { background: var(--accent); color: var(--on-accent); }
+.b-news-week__day.is-active .b-news-week__dow { color: var(--on-accent); }
+
+.b-news-pills { display: flex; gap: 9px; min-width: 0; }
+.b-news-pill { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 11px 8px;
+  border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface);
+  color: var(--ink); cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+.b-news-pill--impact { flex: 1.25 1 0; }
+.b-news-pill--country { flex: 1 1 0; }
+.b-news-pill__icon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
+.b-news-pill__icon > svg { display: block; width: 14px; height: 14px; }
+.b-news-pill__kicker { flex: none; color: var(--ink-dim); font: 600 9.5px 'JetBrains Mono', monospace;
+  letter-spacing: .1em; }
+.b-news-pill__value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 11.5px 'Inter', sans-serif; }
+.b-news-pill--country .b-news-pill__value { font-weight: 600; }
+.b-news-pill__count { flex: none; color: var(--accent); font: 700 10.5px 'JetBrains Mono', monospace; }
+.b-news-pill__chev { display: grid; place-items: center; flex: none; width: 14px; height: 14px; color: var(--ink-dim); }
+.b-news-pill__chev > svg { display: block; width: 13px; height: 13px; }
+
+.b-news-day-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 2px 0; }
+.b-news-day-head > .b-mono { color: var(--ink-dim); font: 600 10px 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.b-news-day-head__count { color: var(--ink-soft); font: 600 11px 'JetBrains Mono', monospace; }
+.b-news-today { padding: 4px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent); font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .14em; }
+
+.b-news-event { display: grid; gap: 8px; text-align: left; }
+/* Decorative art is the card's first child; the copy stays above it. */
+.b-news-week-card > :not(.b-tile__art):not(.b-motif),
+.b-news-event > :not(.b-tile__art):not(.b-motif),
+.b-news-error > :not(.b-tile__art):not(.b-motif) { position: relative; z-index: 1; }
+.b-news-event__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.b-news-event__clock { display: grid; gap: 2px; min-width: 0; }
+.b-news-event__time { font: 700 26px/1 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
+.b-news-event__utc { color: color-mix(in srgb, currentColor 65%, transparent);
+  font: 600 9.5px 'JetBrains Mono', monospace; letter-spacing: .1em; }
+.b-news-event__marks { display: flex; align-items: center; gap: 10px; flex: none; }
+.b-news-event__country { padding: 5px 10px; border-radius: 10px; background: rgba(0, 0, 0, .25);
+  font: 600 10px 'JetBrains Mono', monospace; letter-spacing: .1em; }
+.b-news-event__title { margin: 0; font: 700 18px/1.16 'Space Grotesk', sans-serif; letter-spacing: -.02em; }
+.b-news-event__period { margin: 0; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 11px; }
+.b-news-event__values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.b-news-event__value { display: grid; gap: 3px; min-width: 0; padding: 8px 10px;
+  border-radius: 14px; background: rgba(0, 0, 0, .24); }
+.b-news-event__value-key { color: color-mix(in srgb, currentColor 62%, transparent);
+  font: 600 8.5px 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.b-news-event__value-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 12px 'JetBrains Mono', monospace; }
+
 .b-news-impact { display: inline-flex; flex: none; align-items: flex-end; gap: 2.5px; height: 14px;
   color: var(--impact-active, var(--accent)); }
 .b-news-impact > i { display: block; width: 3.5px; border-radius: 2px; background: color-mix(in srgb, currentColor 22%, transparent); }
 .b-news-impact > i.is-on { background: currentColor; }
+
+.b-news-error { display: grid; gap: 12px; }
+.b-news-error__head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.b-news-error__mark { display: grid; place-items: center; flex: none; width: 42px; height: 42px;
+  border-radius: 50%; background: color-mix(in srgb, var(--rose) 22%, transparent); color: var(--rose); }
+.b-news-error__copy { display: grid; gap: 4px; min-width: 0; }
+.b-news-error__title { font: 700 19px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.03em; }
+.b-news-error__hint { margin: 0; color: color-mix(in srgb, currentColor 74%, transparent); font-size: 11px; }
+/* Two equal halves, never a label squeezed to "This w…": the row is a grid, so
+   both buttons take the same width whatever the font scale. */
+.b-news-error__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.b-news-error__actions > .b-btn { width: 100%; min-width: 0; }
+/* The card promised "open the calendar below" and then offered nothing; this is
+   the way out, under the two actions rather than in one of their columns. */
+.b-news-error__link { display: inline-block; color: inherit; opacity: .82; font: 600 10px 'JetBrains Mono', monospace;
+  letter-spacing: .1em; text-decoration: none; border-bottom: 1px solid color-mix(in srgb, currentColor 35%, transparent); padding-bottom: 2px; }
+.b-news-error__link:hover { opacity: 1; }
+
+.b-news-detail__body { gap: 12px; }
+.b-news-detail__values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.b-news-detail__value { display: grid; gap: 4px; min-width: 0; }
+.b-news-detail__value-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 18px/1.1 'JetBrains Mono', monospace; }
+
+.b-news-sheet > .b-news-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 14px 2px; border: 0; border-bottom: 1px solid var(--hairline);
+  background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
+.b-news-sheet-row__label { font: 700 15px 'Space Grotesk', sans-serif; letter-spacing: -.02em; }
+.b-news-sheet-row__check { display: grid; place-items: center; color: var(--accent); }
+.b-news-sheet-row__check > svg { display: block; width: 18px; height: 18px; }
 
 /* A compact, touch-friendly HSV picker used instead of the browser's native popup. */
 .color-picker-layer--bento { position: fixed; inset: 0; z-index: 2400; display: grid; place-items: center; padding: 16px;
@@ -3715,8 +3822,12 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-session-arc { cursor: pointer; pointer-events: visibleStroke; transition: filter .22s ease, stroke-width .22s ease, opacity .22s ease; }
 .b-session-arc.is-active { stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); opacity: 1; }
 .b-session-arc:focus-visible { outline: none; stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); }
-.b-session-card { cursor: pointer; transition: filter .22s ease, box-shadow .22s ease; }
-.b-session-card.is-active { filter: brightness(1.16); box-shadow: inset 0 0 0 2px #ffffffb3, 0 0 20px #fff4; }
+.b-session-card { cursor: pointer; transition: filter .22s ease; }
+/* A tapped card brightens; it does not sprout a white inset rectangle. The ring
+   was the "selected" marker on hover/click and read as a stray box drawn on the
+   tile. The arc and the trading-hours row carry the pairing, and the keyboard
+   keeps the page's global `:focus-visible` outline. */
+.b-session-card.is-active { filter: brightness(1.12) saturate(1.03); }
 .b-session-hours__row { transition: filter .22s ease; cursor: pointer; }
 .b-session-hours__row.is-active { filter: brightness(1.25); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .b-session-arc, .b-session-card, .b-session-hours__row { transition: none; } }

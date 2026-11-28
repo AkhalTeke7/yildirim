@@ -127,6 +127,18 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     /** True once the user walked to another week by hand. */
     private var pinnedWeek = false
 
+    /**
+     * A calendar that fails is not asked again every minute.
+     *
+     * The screen polls once a minute and reloads a list older than five minutes.
+     * When TradingView is unreachable every one of those attempts spends the
+     * full timeout and reports the same failure, so the screen looked like it was
+     * "fetching and erroring" all the time. The wait after a failure doubles up to
+     * fifteen minutes; any explicit Retry or week change clears it.
+     */
+    private var failures = 0
+    private var backoffUntil = 0L
+
     val timeZoneLabel: String get() = TimeZone.getDefault().id
 
     fun rangeLabel(offset: Int = 0): String {
@@ -179,7 +191,7 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cacheKey(offset: Int = 0): String = container.newsEventCache.key(currentWeekRange(offset).first)
 
-    fun load(): Job {
+    fun load(background: Boolean = false): Job {
         val serial = ++requestSerial
         loadJob?.cancel()
         return viewModelScope.launch {
@@ -194,7 +206,9 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }
         loadedRange = from to to
         _loading.value = true
-        _error.value = null
+        // A background refresh keeps the current notice on screen instead of
+        // blinking it away for the length of the request.
+        if (!background) _error.value = null
         if (_events.value.isEmpty()) {
             val cached = withContext(Dispatchers.IO) { container.newsEventCache.read(from, to) }
             if (serial == requestSerial && _weekOffset.value == offset && cached.isNotEmpty()) {
@@ -221,22 +235,28 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
                 .sortedBy { it.time }
             _events.value = ordered
             _showingCache.value = false
+            // A successful background refresh clears the notice it kept on screen.
+            _error.value = null
             // Bind the write to the range requested above. Recomputing it after
             // a slow fetch could save the old response under a newly rolled week.
             withContext(Dispatchers.IO) { container.newsEventCache.write(from, ordered) }
             if (serial != requestSerial || _weekOffset.value != offset) return@launch
             loadedRange = from to to
             loadedAt = System.currentTimeMillis()
+            failures = 0
+            backoffUntil = 0L
             _savedAt.value = container.newsEventCache.savedAt(from)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
             if (serial != requestSerial || _weekOffset.value != offset) return@launch
             val reason = if (e is SocketTimeoutException) {
-                "TradingView's economic calendar timed out. Check the device network/proxy and retry, or open the TradingView calendar below."
+                "TradingView's calendar timed out. A proxy or a blocked calendar host is the usual cause — Retry, or open the calendar in a browser."
             } else {
                 e.message ?: "Could not load events — check your connection"
             }
+            failures += 1
+            backoffUntil = System.currentTimeMillis() + FAILURE_BACKOFF_MS[minOf(failures, FAILURE_BACKOFF_MS.size) - 1]
             _showingCache.value = _events.value.isNotEmpty()
             _error.value = if (_events.value.isNotEmpty()) "$reason Showing saved events below." else reason
         } finally {
@@ -253,6 +273,8 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshIfStale() {
         // Never stack requests: init already started one.
         if (_loading.value) return
+        // A host that just failed gets a quieter retry, not the same error every minute.
+        if (System.currentTimeMillis() < backoffUntil) return
         // Follow the calendar without asking: on Saturday/Sunday, or after the
         // week rolls over while the app is in memory, jump to the next week.
         if (!pinnedWeek) {
@@ -270,7 +292,12 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         val (from, to) = currentWeekRange(offset)
         val weekChanged = loadedRange != (from to to)
         val age = System.currentTimeMillis() - loadedAt
-        if (weekChanged || age > 5 * 60_000L) load()
+        if (weekChanged || age > 5 * 60_000L) load(background = true)
+    }
+
+    private companion object {
+        /** 1, 2, 4, 8, then 15 minutes between automatic retries. */
+        val FAILURE_BACKOFF_MS = longArrayOf(60_000L, 120_000L, 240_000L, 480_000L, 900_000L)
     }
 }
 

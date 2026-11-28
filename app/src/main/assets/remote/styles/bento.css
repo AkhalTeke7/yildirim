@@ -2956,13 +2956,15 @@ body { font-size: 16px; }
 .b-send-card--ink { background: linear-gradient(160deg,#23232e,#16161e); }
 .b-send-card--amber { background: linear-gradient(160deg,#7a5320,#4e3514); }
 .b-send-card__top { display: flex; justify-content: space-between; align-items: flex-start; }
-.b-send-card__badge { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 40%; background: #f4f6ff; color: #2d2350; }
-.b-send-card--blue .b-send-card__badge { background: #c5daff; color: #173a7a; }
-.b-send-card--green .b-send-card__badge { background: #c9f53a; color: #123d25; }
-.b-send-card--lime .b-send-card__badge, .b-send-card--ink .b-send-card__badge { background: #101014; color: #c9f53a; }
-.b-send-card--rose .b-send-card__badge { background: #f7c2d2; color: #7a2f49; }
-.b-send-card--teal .b-send-card__badge { background: #bff3e2; color: #124a44; }
-.b-send-card--amber .b-send-card__badge { background: #ffe3af; color: #5a3b12; }
+/* The card's mark is the handset's: the scalloped flower with the sheet's
+   drawing on it, at the same 70 % the phone prints it. The pair is fixed rather
+   than themed — these cards are their own tinted surfaces, so a flower that
+   followed the page palette would vanish on half of them — and only the two
+   darkest cards invert it, exactly as the phone's sheet does. */
+.b-send-card__badge { display: grid; place-items: center; width: 48px; height: 48px; }
+.b-send-card__badge .b-icon-badge { --i-badge-fill: #f4f6ff; --i-badge-ink: #2d2350; }
+.b-send-card--lime .b-send-card__badge .b-icon-badge,
+.b-send-card--ink .b-send-card__badge .b-icon-badge { --i-badge-fill: #101014; --i-badge-ink: #c9f53a; }
 .b-send-card__index { color: currentColor; opacity: .4; font-size: 11px; font-weight: 600; }
 .b-send-card__label { opacity: .72; font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .b-send-snapshot { display: block; width: 100%; border-radius: 10px; }

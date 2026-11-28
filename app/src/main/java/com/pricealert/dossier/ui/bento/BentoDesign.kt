@@ -2274,12 +2274,19 @@ fun BentoBottomNav(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    BentoGlyph(
-                        tab.icon,
-                        size = 19.dp,
-                        tint = if (isActive) b.onAccent else b.inkDim,
-                        state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
-                    )
+                    // The same seals the web's bottom bar wears: the four tabs are
+                    // destinations, not controls, so they keep their own drawing in
+                    // both states and the pill carries the selection.
+                    if (hasNavSeal(tab.id)) {
+                        BentoNavSeal(tab.id, size = if (isActive) 26.dp else 24.dp)
+                    } else {
+                        BentoGlyph(
+                            tab.icon,
+                            size = 19.dp,
+                            tint = if (isActive) b.onAccent else b.inkDim,
+                            state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
+                        )
+                    }
                     if (isActive) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -2378,13 +2385,20 @@ fun BentoDrawer(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        BentoGlyph(
-                                            route.icon,
-                                            size = 26.dp,
-                                            tint = if (isActive) b.onAccent else b.inkSoft,
-                                            flower = if (isActive) b.onAccent else null,
-                                            flowerInk = if (isActive) b.accent else null,
-                                        )
+                                        // The supplied seal, the same drawing the web
+                                        // drawer wears; the two chart pages that stay
+                                        // out of the menu keep the kit's glyph.
+                                        if (hasNavSeal(route.id)) {
+                                            BentoNavSeal(route.id, size = 30.dp)
+                                        } else {
+                                            BentoGlyph(
+                                                route.icon,
+                                                size = 26.dp,
+                                                tint = if (isActive) b.onAccent else b.inkSoft,
+                                                flower = if (isActive) b.onAccent else null,
+                                                flowerInk = if (isActive) b.accent else null,
+                                            )
+                                        }
                                         Text(
                                             route.title,
                                             Modifier.weight(1f),

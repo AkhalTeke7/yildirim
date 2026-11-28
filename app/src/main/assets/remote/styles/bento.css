@@ -3604,6 +3604,18 @@ html[data-bento-ui='bento'] .chart-text-editor {
   padding: 0;
   gap: 0;
 }
+/* bentoSheet mounts its repaint root as a second .b-stack inside the sheet's
+   own stack. Without a bounded height passed through that inner stack, the
+   dossier article sizes to its full content, .b-dossier-body never has
+   anything to overflow, and the sheet clips instead of scrolling. */
+.b-sheet.b-dossier-sheet > .b-stack > .b-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0;
+}
 .b-sheet.b-dossier-sheet .b-dossier--tiles {
   display: flex;
   flex-direction: column;

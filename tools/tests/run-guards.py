@@ -24,6 +24,7 @@ recorded one.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -90,6 +91,14 @@ def main(argv: list[str]) -> int:
     if new or fixed:
         if new:
             print(f"\n{len(new)} guard(s) regressed: {', '.join(new)}")
+            # The CI log is unreadable from inside a session (`jobs/<id>/logs` only
+            # returns the blob header), but annotations are: a workflow command on
+            # stdout turns the summary line into something `check-runs/<id>/annotations`
+            # can answer, so a red run can be triaged without the log.
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                for name in new:
+                    first = failures[name].strip().splitlines[-1:] or [""]
+                    print(f"::error title=guard regressed: {name}::{first[0][:800]}")
         if fixed:
             print(
                 f"\n{len(fixed)} guard(s) now pass but are still recorded as broken: "

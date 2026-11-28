@@ -1359,6 +1359,14 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
         date.removeAttribute('min');
         rangeNote.hidden = true;
       }
+      // The provider's first day floors the window too. A month before it has no
+      // file on the feed, so the picker must not offer it — the phone snaps such a
+      // date to the series start and says which day that is.
+      const sinceDay = /^\d{4}-\d{2}-\d{2}$/.test(String(info.since || '')) ? String(info.since) : '';
+      if (sinceDay) {
+        if (!date.min || date.min < sinceDay) date.min = sinceDay;
+        if (date.value && date.value < sinceDay) date.value = sinceDay;
+      }
       endDate.min = date.min;
       endDate.max = date.max;
       if (!endDate.value || (endDate.max && endDate.value > endDate.max)) endDate.value = endDate.max || date.value;

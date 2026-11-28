@@ -72,6 +72,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # Two guards do not grep their module, they run it: the instrument picker and
+      # the calendar's card art are executed under jsdom. Missing it fails them
+      # rather than turning them into a skip — but it has to be installed here, and
+      # pinned, or the run is red for the wrong reason.
+      - name: jsdom for the guards that run the browser
+        run: npm install --no-save --package-lock=false jsdom@24
       - name: no guard may regress
         run: python3 tools/tests/run-guards.py
 

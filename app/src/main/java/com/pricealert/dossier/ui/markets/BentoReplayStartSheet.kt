@@ -71,8 +71,13 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
-    val earliest = state.firstBarMs.takeIf { it > 0L }
+    // The calendar can never offer a day the provider does not have. With an empty
+    // archive the floor used to be *nothing*, so a trader could pick 1 Jan 2000 for
+    // a series that starts in 2003 and get "Invalid history period 200001" back.
+    val storeFloor = state.firstBarMs.takeIf { it > 0L }
         ?.let { replayDate(ReplayClock.earliestStartWithLookback(it, ReplayClock.LOOKBACK_MONTHS)) }
+    val seriesFloor = state.seriesStartMs.takeIf { it > 0L }?.let { replayDate(it) }
+    val earliest = listOfNotNull(storeFloor, seriesFloor).maxOrNull()
     val latest = state.lastBarMs.takeIf { it > 0L }?.let { replayDate(ReplayClock.maxStartMillis(it)) }
     val hasRange = earliest != null && latest != null && earliest <= latest
     val chosen = runCatching { LocalDate.parse(state.startDate) }.getOrNull()
@@ -88,7 +93,9 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
     // Bound both dates to what the archive can serve: the earliest start still
     // carries the context month, the latest is the day before the reserved one.
     LaunchedEffect(earliest, latest) {
-        if (earliest != null && latest != null && earliest <= latest) state.boundChoice()
+        // Seeded even on an empty archive: `boundChoice` falls back to the newest
+        // complete day, so the sheet opens on a real date instead of two blanks.
+        if (earliest != null && (latest == null || earliest <= latest)) state.boundChoice()
     }
     // The end date can never sit before the chosen start.
     LaunchedEffect(chosen) {
@@ -120,11 +127,6 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
         if (!state.marketHasSeries) {
             BentoHint("This market has no Dukascopy series; the replay opens the instrument above.")
         }
-        BentoHint("Dukascopy bid M1 · fixed UTC−5 · simulated trades only.")
-        BentoHint(
-            "Downloading fetches exactly the months between the start and end dates — no more. " +
-                "Stopping keeps completed days.",
-        )
         if (state.differentFeed) {
             BentoHint("This index CFD is from a different provider than the live chart; quotes and contract details differ.")
         }

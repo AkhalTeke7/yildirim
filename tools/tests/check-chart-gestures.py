@@ -63,7 +63,7 @@ assert "chart-tool-sidebar__scroll" in css
 assert ".chart-body > .chart-grid { grid-column: 2;" in css
 assert ".chart-card--full .chart-body" in css
 # The floating palette is icon-only, left-glued and drags on the Y axis only.
-assert "function updatePinnedTools()" in markets and "icon(entry.icon, 18)" in markets
+assert "function updatePinnedTools()" in markets and "toolIcon(entry.icon, 18)" in markets
 assert "chart-pinned-tool__label" not in markets
 # The starred-tools palette is dragged freely over the whole chart: the drag
 # records both axes and clamps against the chart surface, not a fixed left edge.

@@ -14,6 +14,7 @@
 import { t } from './i18n.js';
 import { iconBadge } from './bento/icon-badge.js';
 import { SHEET } from './bento/icon-sheet.js';
+import { BAR_ART, TOOL_ART, TOOL_ART_EXTRA, iconArt } from './icon-art.js';
 
 const ICONS = {
   inbox: ['M3 13l3-8h12l3 8', 'M3 13v6h18v-6', 'M3 13h5l1 3h6l1-3h5'],
@@ -123,7 +124,60 @@ const SHEET_BY_NAME = Object.fromEntries(
 );
 
 /** True while the Bento document is the one being drawn. */
-const isBentoDocument = () => document.documentElement.dataset.bentoUi === 'bento';
+export const isBentoDocument = () => document.documentElement.dataset.bentoUi === 'bento';
+
+/**
+ * The chart's drawing names → the supplied mono set (`drawing-icons.zip`).
+ *
+ * Sixteen tools, sixteen glyphs, and the pairing is the one the drawings were
+ * made for: the pointer is the cursor, the ray keeps its arrowhead, "Extended
+ * line" is the double-headed line, a level is the line with the knob, and the
+ * Fibonacci ladder is the stacked-lines glyph. Parallel channel is the one tool
+ * the set has no drawing for — its spare is `expand`, which is chrome — so that
+ * glyph is authored in `icon-art.js` on the set's own grid rather than borrowed
+ * from a neighbour, and two tools never wear one mark.
+ */
+const TOOL_ART_NAMES = {
+  cursor: 'cursor', trend: 'trend-line', ray: 'arrow', extended: 'extended-line',
+  hline: 'horizontal-line', vline: 'vertical-line', rect: 'rectangle', ellipse: 'ellipse',
+  fib: 'lines', channel: 'channel', brush: 'brush', text: 'text', measure: 'ruler',
+  longPosition: 'long-position', shortPosition: 'short-position', eraser: 'eraser',
+};
+
+/**
+ * A drawing tool's mark, in both documents.
+ *
+ * The mono set is one weight and one `currentColor`, so it is the same drawing
+ * on Classic's dark panel and inside Bento's card; there is nothing to re-tint
+ * and nothing that can fall out of step with the palette. A name the set does
+ * not know still gets Classic's line, never an empty box.
+ */
+export function toolIcon(name, size = 18) {
+  const key = TOOL_ART_NAMES[name];
+  const art = TOOL_ART[key] || TOOL_ART_EXTRA[key];
+  return iconArt(art, size) || classicIcon(name, size);
+}
+
+/**
+ * The chart's action strip → the supplied seal badges (`toolbar-icons.zip`).
+ *
+ * Bento's top section wears the coloured seals; Classic keeps the plain line
+ * glyphs it was designed with, which is the one place the two documents are
+ * meant to disagree. The table is keyed by the names this strip's controls
+ * already pass (Replay asks for `rewind`, Send to journal for `image`), and a
+ * name it does not know stays Classic, so an action outside the strip — undo,
+ * redo, clear — is untouched.
+ */
+const BAR_ART_NAMES = {
+  refresh: 'refresh', sliders: 'settings', function: 'indicators', alert: 'alert',
+  rewind: 'replay', history: 'replay', image: 'journal', journal: 'journal',
+  columns: 'layout', expand: 'fullscreen',
+};
+
+export function chartBarIcon(name, size = 18) {
+  if (isBentoDocument()) return iconArt(BAR_ART[BAR_ART_NAMES[name]], size) || classicIcon(name, size);
+  return classicIcon(name, size);
+}
 
 /** Shared surfaces normally follow the document's icon style. */
 export function icon(name, size = 15) {

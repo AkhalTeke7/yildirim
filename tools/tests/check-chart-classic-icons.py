@@ -45,11 +45,22 @@ assert len(web['eraser']) == 3 and web['eraser'][1] == 'M9 9l6 6' and web['erase
 web_tools = set(re.findall(r"icon: '([A-Za-z][\w]*)'", chart))
 assert len(web_tools) >= 16 and web_tools <= web.keys(), 'Each web tool needs a real Classic path'
 assert 'classicIcon as icon' in markets
-assert 'sharedIconButton(name, { ...options, iconFactory: icon })' in markets
+assert 'sharedIconButton(name, { ...options, iconFactory: chartBarIcon })' in markets
 reload_action = markets.split('function renderChartActions()', 1)[1].split('\n  }', 1)[0]
 assert "iconButton('refresh'," in reload_action, 'recreated reload uses the chart icon factory'
 for name in ('rewind', 'image', 'alert'):
-    assert re.search(rf"icon: '{name}', iconFactory: icon", markets), f'{name} toolbar must use Classic'
+    assert re.search(rf"icon: '{name}', iconFactory: chartBarIcon", markets), \
+        f'{name} toolbar must draw through the strip factory'
+# The strip factory is where the two documents differ: Bento wears the supplied
+# seals, Classic keeps the bare glyphs every other chart control still uses.
+assert 'export function chartBarIcon(name, size = 18) {' in ui
+assert 'if (isBentoDocument()) return iconArt(BAR_ART[BAR_ART_NAMES[name]], size)' in ui
+assert '  return classicIcon(name, size);\n}' in ui.split('export function chartBarIcon', 1)[1], \
+    'Classic must keep its own glyphs in the strip'
+# Drawing tools are the one place both documents share the supplied mono set.
+assert 'export function toolIcon(name, size = 18) {' in ui and 'const TOOL_ART_NAMES = {' in ui
+for name in ('entry.icon', 'tools[0].icon'):
+    assert f'toolIcon({name}' in markets, f'{name} must be drawn by the mono set'
 assert 'iconFactory = icon' in ui, 'Shared buttons retain document-aware icons by default'
 assert 'return iconBadge(' in ui and 'return classicIcon(name, size)' in ui
 assert 'iconBadge' not in chart and 'iconFactory: chartIcon' in chart
@@ -59,7 +70,10 @@ assert "svg.setAttribute('stroke-width', '1.6')" in ui
 button = modes.split('internal fun ChartIconButton(', 1)[1].split('\n}\n', 1)[0]
 rail = modes.split('internal fun ChartToolRail(', 1)[1].split('\n}\n', 1)[0]
 row = modes.split('private fun ToolRow(', 1)[1].split('\n}\n', 1)[0]
-for name, section in [('button', button), ('rail', rail), ('tool row', row)]:
+# The strip's own marks (appearance, undo, redo, the pencil, layout, journal,
+# full screen) are the handset's mono set in both modes — never Bento's badges.
+assert 'ChartBarMark(' in button and 'BentoGlyph(' not in button, 'the strip must draw the bar\'s mono marks'
+for name, section in [('rail', rail), ('tool row', row)]:
     assert 'LineIcon(' in section and 'BentoGlyph(' not in section, f'{name} must use Classic glyphs'
 assert 'chartActiveInk(' in button and 'chartActiveInk(' in rail and 'chartActiveInk(' in row
 assert 'size = size * 0.55f' in button and 'size = ChartModeSpec.activeTile * 0.55f' in rail

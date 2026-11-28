@@ -672,7 +672,11 @@ internal fun ChartIconButton(
             .semantics { this.contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(
+        // The chart's own marks (undo, redo, the pencil, layout, journal, full
+        // screen, appearance) are the bar's mono set in both modes; the bell and
+        // the bin this composable also draws are not part of it and keep their
+        // line glyphs.
+        ChartBarMark(
             icon,
             size = size * 0.55f,
             tint = when {

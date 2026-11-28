@@ -556,6 +556,10 @@ p { margin: 0; }
 .b-tile--tall { min-height: 150px; }
 .b-tile--hero { min-height: 218px; display: flex; flex-direction: column; justify-content: space-between; }
 
+/* A destination's supplied seal fills its own 64-unit box, so it sits on the
+   link's line the way a badge does rather than on a glyph's baseline. */
+.icon-art { display: block; flex: none; }
+
 /* Keep the original 20px badge slot in labeled chart actions while drawing the
    15px Classic glyph inside it. The button widths and label positions stay put. */
 .b-classic-chart .chart-card:not(.chart-card--full) .chart-toolbar__tools > .button:not(.button--icon) > svg {

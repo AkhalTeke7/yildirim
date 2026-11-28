@@ -2078,6 +2078,22 @@ td.mono-cell {
 .chart-select::after { content: ''; position: absolute; inset-inline-end: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 .chart-toolbar__tools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .chart-card .chart-toolbar__tools > .button.button--icon { position: relative; width: 40px; height: 40px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
+/* The supplied drawings carry their own box: a seal fills all 64 units, while a
+   line glyph is padded inside a 24-unit grid. Sized by the number a line glyph
+   takes, a seal reads as a miniature of itself, so the chart sizes each slot for
+   the drawing that fills it. The mono tool glyphs need none of this: they are
+   padded inside their 48-unit box by the same proportion Classic's are. */
+.icon-art { display: block; flex: none; }
+/* Bento's top section wears the coloured seals. Classic keeps the line glyphs
+   this card was designed with, so these rules only ever match inside the scoped
+   Classic surface Bento mounts around the shared chart. */
+.b-classic-chart .chart-card .chart-toolbar__tools > .button.button--icon > svg.icon-art,
+.b-classic-chart .chart-card .chart-toolbar__tools > .button.chart-expand-button > svg.icon-art {
+  width: 22px; height: 22px;
+}
+.b-classic-chart .chart-card .chart-toolbar__tools > .button:not(.button--icon) > svg.icon-art {
+  width: 20px; height: 20px; margin-inline: 0;
+}
 .button__badge { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
 .button__badge[hidden] { display: none; }
 /* The chart is the page: it takes most of the viewport, and the price axis on its

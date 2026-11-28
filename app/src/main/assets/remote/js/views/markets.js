@@ -19,7 +19,7 @@ import {
   conditionHelp, DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
 } from '../alert-condition.js';
 import {
-  button, chip, clear, el, field, fmt, classicIcon as icon, icon as themedIcon, iconButton as sharedIconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
+  button, chartBarIcon, chip, clear, el, field, fmt, classicIcon as icon, toolIcon, icon as themedIcon, iconButton as sharedIconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, TOOL_SHORTCUTS, timeAlertLabel } from '../chart.js';
 import { createIndicatorListState } from '../indicator-list-state.js';
@@ -28,7 +28,7 @@ import { openHistoricalBacktest } from './historical-backtest.js';
 
 // These controls belong to the shared chart, even when it is hosted by Bento.
 // Other shared UI still follows the document's normal icon style.
-const iconButton = (name, options = {}) => sharedIconButton(name, { ...options, iconFactory: icon });
+const iconButton = (name, options = {}) => sharedIconButton(name, { ...options, iconFactory: chartBarIcon });
 
 const NOTE_POSITION_CHOICES = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const NOTE_POSITION_LABELS = Object.fromEntries(NOTE_POSITION_CHOICES.map(value => [value, value.split('-').map(part => part.toUpperCase()).join(' ')]));
@@ -572,7 +572,7 @@ export default async function marketsView(ctx, container, feature) {
     const payload = await api.get(`/api/markets/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`);
     return payload?.candles || [];
   }
-  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', iconFactory: icon, title: 'Replay', onClick: () => {
+  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', iconFactory: chartBarIcon, title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^(?:HISTDATA|DUKASCOPY):/i, '');
     snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
@@ -630,7 +630,7 @@ export default async function marketsView(ctx, container, feature) {
   historyButton.setAttribute('aria-label', 'Replay backtest');
   // Send to journal: the same action the phone puts on the chart rail. The chart
   // argument is resolved lazily because the canvas is created further down.
-  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', iconFactory: icon, title: 'Send to journal', onClick: () => {
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', iconFactory: chartBarIcon, title: 'Send to journal', onClick: () => {
     sendToJournal({
       chart,
       snapshot: snapshotForJournal(replaying === true),
@@ -669,7 +669,7 @@ export default async function marketsView(ctx, container, feature) {
   const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart() },
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
-  const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', iconFactory: icon, onClick: () => {
+  const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', iconFactory: chartBarIcon, onClick: () => {
     closeObjectMenu();
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
@@ -895,7 +895,7 @@ export default async function marketsView(ctx, container, feature) {
             event.stopPropagation();
             selectDrawingTool(id);
           },
-        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 18))),
+        }, el('span', { class: 'chart-pinned-tool__icon' }, toolIcon(entry.icon, 18))),
         el('button', {
           class: 'chart-pinned-tool__remove',
           type: 'button',
@@ -1028,7 +1028,7 @@ export default async function marketsView(ctx, container, feature) {
         if (openGroup === label) closeGroupSheet();
         else openGroupSheet(label);
       },
-    }, icon(tools[0].icon, 18));
+    }, toolIcon(tools[0].icon, 18));
     groupButtons.set(label, trigger);
     const sheet = el('div', { class: 'chart-tool-flyout', role: 'menu', 'aria-label': `${label} tools` });
     // Header + one row per tool. Each row reads icon · name · shortcut · star,
@@ -1048,7 +1048,7 @@ export default async function marketsView(ctx, container, feature) {
           selectDrawingTool(entry.id);
           closeGroupSheet();
         },
-      }, el('span', { class: 'chart-tool-flyout__icon' }, icon(entry.icon, 17)),
+      }, el('span', { class: 'chart-tool-flyout__icon' }, toolIcon(entry.icon, 17)),
          el('span', { class: 'chart-tool-flyout__label', text: entry.label }),
          entry.key
            ? el('kbd', { class: 'chart-tool-flyout__key', text: `Alt + ${entry.key}` })

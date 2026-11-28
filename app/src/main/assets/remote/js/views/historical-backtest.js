@@ -285,6 +285,12 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
           rangeNote.hidden = true;
         }
       }
+      // The provider's first day floors the window: no file exists before it.
+      const sinceDay = /^\d{4}-\d{2}-\d{2}$/.test(String(info.since || '')) ? String(info.since) : '';
+      if (sinceDay) {
+        if (!date.input.min || date.input.min < sinceDay) date.input.min = sinceDay;
+        if (date.input.value && date.input.value < sinceDay) date.input.value = sinceDay;
+      }
       endDate.input.min = date.input.min;
       endDate.input.max = date.input.max;
       // Same seed as the phone and bento: an untouched prompt starts on the

@@ -88,7 +88,9 @@ for path, text in ((CLASSIC_WEB, classic_web), (BENTO_WEB, bento_web), (PICKER_W
           f"{path} still carries the HistData-era VPN advice")
 
 check("Dukascopy bid M1" in classic_web, "the classic dashboard must name Dukascopy as the source")
-check("Dukascopy bid M1" in classic_phone, "the classic phone prompt must name Dukascopy as the source")
+# The classic phone prompt names the feed on its picker row now, not in a paragraph.
+check("Instrument · Dukascopy · " in classic_phone,
+      "the classic phone prompt must name Dukascopy on the instrument row")
 check("DUKASCOPY · FIXED UTC−5" in picker_web, "the bento calendar footer must say DUKASCOPY")
 
 # ---------------------------------------------------- 2. the same button, four times
@@ -112,11 +114,16 @@ def prose(text: str) -> str:
     return " ".join(joined.split())
 
 
+# The phone's two prompts deliberately do *not* repeat those two paragraphs: at
+# 400 dp wide they pushed the date fields below the fold, and both facts are
+# already on screen — the picker row names the feed, and every date field says
+# UTC−5. What must not happen is losing the feed name with them.
 for path, text in ((CLASSIC_PHONE, classic_phone), (BENTO_PHONE, bento_phone)):
     body = prose(text)
-    check(SENTENCE in body, f"{path} must carry the shared download sentence verbatim")
-    check("Dukascopy bid M1 · fixed UTC−5 · simulated trades only." in body,
-          f"{path} must name the same source and clock as the dashboard")
+    check("Instrument · Dukascopy" in body,
+          f"{path} must name the feed on the picker row, now that the source note is gone")
+    check("UTC−5" in body, f"{path} must keep the fixed clock on its date fields")
+    check(SENTENCE not in body, f"{path} no longer carries the long download sentence")
 
 # --------------------------------------- 3. the same amount of history, everywhere
 # One shared month list, and the classic dashboard must use it instead of asking

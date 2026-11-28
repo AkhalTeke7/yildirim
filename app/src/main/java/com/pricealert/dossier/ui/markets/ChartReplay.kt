@@ -84,6 +84,18 @@ internal class ChartReplayState(
      */
     var symbol by mutableStateOf(initialSymbol); private set
 
+    /**
+     * The provider's first day for [symbol], in fixed UTC−5 millis; 0 when unknown.
+     *
+     * Dukascopy's FX and metals series begin on 2003-05-05. A prompt that offers the
+     * year 2000 lets a trader ask for months the feed does not have, and the phone
+     * answered that with the raw label (`Invalid history period 200001`).
+     */
+    val seriesStartMs: Long
+        get() = DukascopyProtocol.instrument(symbol)?.since?.let {
+            it.atStartOfDay().toInstant(java.time.ZoneOffset.ofHours(-5)).toEpochMilli()
+        } ?: 0L
+
     /** The provider's own decimal convention for [symbol] — the data's, not the market's. */
     val digits: Int get() = DukascopyProtocol.instrument(symbol)?.digits ?: 2
 
@@ -263,10 +275,25 @@ internal class ChartReplayState(
                     message = "Pick a start date on or before the end date."
                     return@launch
                 }
+                // A date before the instrument's first day is not a typo, it is a
+                // month the feed does not have: say which day the series starts
+                // instead of sending it and reporting SQLite's or the parser's words.
+                val since = DukascopyProtocol.instrument(symbol)?.since
+                if (since != null && to.isBefore(since)) {
+                    message = "Dukascopy's $symbol series starts ${replayDayLabel(since)}; " +
+                        "there is nothing to download before that."
+                    return@launch
+                }
+                val first = if (since != null && from.isBefore(since)) since else from
+                if (first != from) {
+                    // Snap the field, so the prompt shows the range being downloaded.
+                    startDate = first.toString()
+                    message = "Dukascopy's $symbol series starts ${replayDayLabel(first)}; the range starts there."
+                }
                 val periods = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
                     job?.ensureActive()
-                    generateSequence(java.time.YearMonth.from(from)) { it.plusMonths(1) }
+                    generateSequence(java.time.YearMonth.from(first)) { it.plusMonths(1) }
                         .takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }
                         .map { DukascopyDownload.label(it) }
                         .filterNot { label ->
@@ -781,6 +808,9 @@ internal class ChartReplayState(
         private val DAY_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
         fun money(value: Double): String = String.format(Locale.US, "%.2f", value)
+        /** `5 May 2003`, the way a prompt says a series starts. */
+        fun replayDayLabel(day: java.time.LocalDate): String =
+            day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US))
         fun formatPrice(value: Double, digits: Int): String =
             String.format(Locale.US, "%.${digits.coerceIn(0, 8)}f", value)
     }

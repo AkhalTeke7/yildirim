@@ -5,7 +5,6 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.time.LocalDate
 import java.time.YearMonth
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -100,7 +99,10 @@ internal class DukascopyDownload(
         pause: () -> Unit = {},
     ): DukascopyImportResult {
         val instrument = DukascopyProtocol.instrument(code) ?: return DukascopyImportResult(0, listOf(period))
-        val month = DukascopyProtocol.parseMonth(period) ?: throw IllegalArgumentException("Invalid history period $period")
+        // One parser, one label format: `DukascopyProtocol.monthLabel` writes what
+        // `parseMonth` reads, and both are `YYYYMM`.
+        val month = DukascopyProtocol.parseMonth(period)
+            ?: throw IllegalArgumentException("$period is not a month Dukascopy can serve")
         val days = DukascopyProtocol.daysIn(month.atDay(1)).filter { !it.isBefore(instrument.since) }
         var imported = 0
         val missing = mutableListOf<String>()
@@ -206,6 +208,6 @@ internal class DukascopyDownload(
         /** The first day of [period] as a `LocalDate`, or null when malformed. */
         fun monthStart(period: String): LocalDate? = DukascopyProtocol.parseMonth(period)?.atDay(1)
 
-        fun label(month: YearMonth): String = "%04d%02d".format(Locale.US, month.year, month.monthValue)
+        fun label(month: YearMonth): String = DukascopyProtocol.monthLabel(month)
     }
 }

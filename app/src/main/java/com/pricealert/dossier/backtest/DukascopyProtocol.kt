@@ -207,10 +207,34 @@ internal object DukascopyProtocol {
     /** The same URL a human can open in a browser, for the probe route. */
     fun dayUrlFor(symbol: String, day: LocalDate): String? = resolve(symbol)?.let { dayUrl(it, day) }
 
-    fun monthLabel(day: LocalDate): String = "%04d%02d".format(Locale.US, day.year, day.monthValue)
+    /** The month label everything in the app sends: six digits, `201603`. */
+    fun monthLabel(month: YearMonth): String = "%04d%02d".format(Locale.US, month.year, month.monthValue)
 
-    fun parseMonth(label: String): YearMonth? =
-        runCatching { YearMonth.parse(label) }.getOrNull()?.takeIf { label.matches(Regex("\\d{6}")) }
+    fun monthLabel(day: LocalDate): String = monthLabel(YearMonth.from(day))
+
+    /**
+     * A month label, in either spelling.
+     *
+     * `YYYYMM` is what this app produces — [monthLabel], `months()` below,
+     * `DukascopyDownload.label()` on the phone and `rangeMonths()` in the browser
+     * all emit six digits — and `YYYY-MM` is what a hand-written request sends.
+     *
+     * `YearMonth.parse` only understands the dashed form. The old body handed it
+     * the six-digit label *and* demanded `\\d{6}` on the way out, so it could never
+     * return anything: the two conditions exclude each other. Every download then
+     * died on "Invalid history period 200001", on the phone and from the dashboard,
+     * and `isRefreshTarget` was permanently false, so the trailing months were
+     * never refreshed either.
+     */
+    fun parseMonth(label: String): YearMonth? {
+        val text = label.trim()
+        if (text.matches(Regex("\\d{6}"))) {
+            return runCatching {
+                YearMonth.of(text.substring(0, 4).toInt(), text.substring(4).toInt())
+            }.getOrNull()
+        }
+        return runCatching { YearMonth.parse(text) }.getOrNull()
+    }
 
     fun parseDay(label: String): LocalDate? =
         runCatching { LocalDate.parse(label) }.getOrNull()?.takeIf { label.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
@@ -234,7 +258,7 @@ internal object DukascopyProtocol {
         var month = YearMonth.from(instrument.since)
         val end = YearMonth.from(last)
         while (!month.isAfter(end)) {
-            out.add("%04d%02d".format(Locale.US, month.year, month.monthValue))
+            out.add(monthLabel(month))
             month = month.plusMonths(1)
         }
         return out

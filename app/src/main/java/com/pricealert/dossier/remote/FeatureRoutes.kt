@@ -316,8 +316,16 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         // day (`YYYY-MM-DD`) is what a chosen start/end range resolves to.
                         val month = DukascopyProtocol.parseMonth(period)
                         val day = DukascopyProtocol.parseDay(period)
-                        require(month != null || day != null) { "Invalid history period" }
-                        val from = month?.atDay(1) ?: day!!
+                        require(month != null || day != null) {
+                            "Send a month like 201603 or a day like 2016-03-15, not '$period'"
+                        }
+                        // A month before the instrument's first day has nothing to
+                        // fetch: clamp it to the series start, which makes the range
+                        // empty and the answer honest (`imported: 0`), instead of
+                        // failing the whole run on its first month.
+                        val since = DukascopyProtocol.instrument(symbol)?.since
+                        val requestedFrom = month?.atDay(1) ?: day!!
+                        val from = if (since != null && requestedFrom.isBefore(since)) since else requestedFrom
                         val to = month?.atEndOfMonth() ?: day!!
                         historyDownloadStops.remove(symbol)
                         historyDownloadProgress[symbol] = "Waiting to download $period from Dukascopy…"

@@ -173,6 +173,13 @@ internal fun ReplayStartDialog(
     val scope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
     var instrumentOpen by remember { mutableStateOf(false) }
+    // The provider's first day, and whether the typed start sits before it. A line
+    // appears only in that case — the prompt itself stays free of standing notes.
+    val seriesStartDay = state.seriesStartMs.takeIf { it > 0L }?.let {
+        java.time.Instant.ofEpochMilli(it).atOffset(java.time.ZoneOffset.ofHours(-5)).toLocalDate()
+    }
+    val chosenStartDay = runCatching { java.time.LocalDate.parse(state.startDate) }.getOrNull()
+    val startBeforeSeries = seriesStartDay != null && chosenStartDay != null && chosenStartDay.isBefore(seriesStartDay)
     // Keep the prompt's coroutine scope alive until opening succeeds. Closing it
     // immediately after launch cancels the open and also hides validation errors.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
@@ -194,7 +201,9 @@ internal fun ReplayStartDialog(
             // The picker is how a market card reaches the 60+ instruments Dukascopy
             // publishes, including every one TradingView does not quote.
             DossierButton(
-                text = "Instrument · ${state.instrumentTitle}",
+                // The feed, the code and the picker in one row: dropping the source
+                // paragraph must not drop the name of the feed being replayed.
+                text = "Instrument · Dukascopy · ${state.symbol}",
                 onClick = { instrumentOpen = !instrumentOpen },
                 enabled = !state.downloading && !state.busy && !state.active,
             )
@@ -214,15 +223,10 @@ internal fun ReplayStartDialog(
                     color = palette.muted, fontSize = 10.sp,
                 )
             }
-            // The same three fields and the same sentence as the web panel and
-            // Bento: the download unit is the month, and only the months between
-            // the two dates are fetched.
-            Text("Dukascopy bid M1 · fixed UTC−5 · simulated trades only.", color = palette.muted, fontSize = 11.sp)
-            Text(
-                "Downloading fetches exactly the months between the start and end dates — no more. " +
-                    "Stopping keeps completed days.",
-                color = palette.muted, fontSize = 11.sp,
-            )
+            // No source or download paragraph here, and none in the Bento sheet: the
+            // instrument row already names Dukascopy, every date field already says
+            // UTC−5, and "Keep this sheet open" already explains the download. Two
+            // grey paragraphs pushed the date fields below the fold on a phone.
             Text(
                 "One calendar month of earlier candles loads automatically; the replay borrows the " +
                     "main chart and its top timeframe rail. Live alerts are not touched.",
@@ -274,6 +278,13 @@ internal fun ReplayStartDialog(
                 label = "End date (YYYY-MM-DD, UTC−5, inclusive)",
                 placeholder = "Newest complete day",
             )
+            if (startBeforeSeries && seriesStartDay != null) {
+                Text(
+                    "Dukascopy's ${state.symbol} series starts " +
+                        "${ChartReplayState.replayDayLabel(seriesStartDay)}; the download begins there.",
+                    color = palette.red, fontSize = 10.sp,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("Start replay", { state.open(scope) },
                     enabled = state.available && !state.downloading && !state.busy)

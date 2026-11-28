@@ -67,8 +67,13 @@ const kotlin = readFileSync('app/src/main/java/com/pricealert/dossier/backtest/D
 assert(/fun lastCompleteDay\(today: LocalDate = LocalDate\.now\(ZoneOffset\.UTC\)\): LocalDate = today\.minusDays\(1\)/
   .test(kotlin), 'DukascopyProtocol.lastCompleteDay must stay "the previous UTC day"');
 const replay = readFileSync('app/src/main/java/com/pricealert/dossier/ui/markets/ChartReplay.kt', 'utf8');
-assert(replay.includes('generateSequence(java.time.YearMonth.from(from)) { it.plusMonths(1) }')
+assert(/generateSequence\(java\.time\.YearMonth\.from\((?:from|first)\)\) \{ it\.plusMonths\(1\) \}/.test(replay)
   && replay.includes('.takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }'),
   'the phone must walk whole calendar months, the same unit as rangeMonths');
+// The range may be clipped to the instrument's first day, so the walk starts at
+// `first`, not at the raw `from`; the clip must never skip the whole range.
+assert(!/generateSequence\(java\.time\.YearMonth\.from\(from\)\)/.test(replay)
+  || replay.includes('val first = if (since != null && from.isBefore(since)) since else from'),
+  'a clipped range must still be walked month by month');
 
 console.log('OK — one month list for every surface, and a default date the feed really has');

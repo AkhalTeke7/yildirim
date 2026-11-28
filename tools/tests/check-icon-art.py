@@ -272,8 +272,10 @@ check(tabs and set(tabs) <= set(mapped_nav), f"a bottom-bar tab has no seal: {so
 
 # ---------------------------------- the send sheet wears the phone's badge
 flows = read(FLOWS_JS)
-check("const sendBadge = (glyph) => icon(glyph, 34, { shape: 'flower', tone: 'quiet' });" in flows,
-      "the send sheet's cards wear the handset's flower badge, at the phone's own size")
+check("const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });" in flows,
+      "the send sheet's cards wear the handset's badge, at the phone's own size")
+check("shape: 'flower'" not in flows,
+      "the silhouette belongs to the drawing; forcing one shape would be a different set")
 check(flows.count("sendBadge(glyph)") == 2,
       "both card builders (capture and manual trade) must use it")
 check("icon(glyph, 22, { bare: true })" not in flows,

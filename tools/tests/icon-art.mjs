@@ -51,6 +51,16 @@ const accented = ['cursor', 'rect', 'ellipse', 'measures', 'lines'].filter(
   (name) => name !== 'measures' && ui.toolIcon(name, 18).querySelector('[fill-opacity]'));
 assert.ok(accented.length >= 3, 'the mono set keeps its translucent accent shapes');
 
+// The parallel channel is the set's one gap: it must be its own drawing, not a
+// neighbour wearing a second meaning.
+const channel = ui.toolIcon('channel', 18);
+const expand = ui.toolIcon('expand', 18);
+assert.equal(box(channel), '8 8 48 48', 'the authored channel sits on the set’s 48-unit box');
+assert.equal(strokeOf(channel), 'currentColor');
+assert.ok(channel.querySelector('[fill-opacity]'), 'the channel keeps the family’s 25 % band');
+assert.notEqual(channel.innerHTML, expand.innerHTML,
+  'the channel is not the expand drawing: two tools must never share one mark');
+
 // Two tools never share one drawing, and the sixteenth is not a hole.
 const drawn = new Set(tools.map((name) => ui.toolIcon(name, 18).innerHTML));
 assert.equal(drawn.size, tools.length, 'every tool has its own glyph');

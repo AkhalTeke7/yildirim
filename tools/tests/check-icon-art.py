@@ -95,6 +95,7 @@ art = read(ART_JS)
 bar = block(art, "BAR_ART")
 nav = block(art, "NAV_ART")
 tool = block(art, "TOOL_ART")
+extra = block(art, "TOOL_ART_EXTRA")
 
 # --------------------------------------------------------------- every drawing
 check(len(keys(bar)) == len(archive_names("toolbar-icons.zip")) == 8,
@@ -103,7 +104,9 @@ check(len(keys(nav)) == len(archive_names("sidebar-icons.zip")) == 13,
       "the navigation set is the thirteen supplied seals")
 mono = archive_names("drawing-icons.zip", skip="/color/")
 check(len(keys(tool)) == len(mono) == 16, "the drawing set is the sixteen supplied mono glyphs")
-check(len(keys(bar)) + len(keys(nav)) + len(keys(tool)) == 37, "37 drawings, nothing dropped and nothing invented")
+check(len(keys(bar)) + len(keys(nav)) + len(keys(tool)) == 37, "37 supplied drawings, nothing dropped and nothing invented")
+check(keys(extra) == ["channel"],
+      "the only authored drawing is the parallel channel — the set's one gap, not a second icon set")
 check("gradientUnits=\\\"userSpaceOnUse\\\"" in art or "gradientUnits=\"userSpaceOnUse\"" in art,
       "the supplied seals keep their gradients")
 check("stop-color" in art, "the supplied gradient stops survive the copy")
@@ -111,13 +114,20 @@ check('fill-opacity' in art or "fill-opacity" in art,
       "the mono glyphs keep the 25 % accent shape that makes them read as solid")
 # The colour drawings are deliberately not shipped; the chart wants the mono set.
 check("g-draw" not in art, "the coloured drawing badges are not part of the mono tool set")
+check("export const TOOL_ART_EXTRA = {" in art,
+      "the channel is authored on the set's grid, next to the supplied drawings")
 
 # ------------------------------------------------- the mono set is one drawing
-for name in keys(tool):
-    source = entry(tool, name)
+for name in keys(tool) + keys(extra):
+    source = entry(tool, name) or entry(extra, name)
     check(source != "", f"tool glyph '{name}' is unreadable")
     check("'stroke': 'currentColor'" in source,
           f"tool glyph '{name}' must stroke currentColor so Classic and Bento share one drawing")
+    check("'stroke-width': '3.4'" in source, f"tool glyph '{name}' keeps the set's 3.4 stroke")
+    check("'stroke-linecap': 'round'" in source, f"tool glyph '{name}' keeps the set's round caps")
+    check("viewBox: '8 8 48 48'" in source, f"tool glyph '{name}' keeps the set's 48-unit box")
+check(entry(extra, "channel").count('fill-opacity') == 1,
+      "the authored channel keeps the family's 25 % accent shape")
 
 # ------------------------------------- sixteen tools, sixteen glyphs, one each
 chart = read(CHART_JS)
@@ -127,10 +137,12 @@ pairs = re.findall(r"(\w+):\s*'([\w-]+)'", wiring.group(1)) if wiring else []
 mapped = dict(pairs)
 check(len(mapped) == 16, f"all sixteen tools need a glyph, found {len(mapped)}")
 check(len(set(mapped.values())) == len(mapped), "two tools must not share one drawing")
-check(set(mapped.values()) == set(keys(tool)),
-      "every supplied glyph must be used, and only supplied ones: "
-      f"missing {sorted(set(keys(tool)) - set(mapped.values()))}, "
-      f"unknown {sorted(set(mapped.values()) - set(keys(tool)))}")
+available = set(keys(tool)) | set(keys(extra))
+check(set(mapped.values()) <= available,
+      f"the tools ask for drawings that do not exist: {sorted(set(mapped.values()) - available)}")
+check(set(keys(tool)) - set(mapped.values()) == {"expand"},
+      "the mono set's one spare is `expand` (chrome, not a tool): "
+      f"unused {sorted(set(keys(tool)) - set(mapped.values()))}")
 tools_offered = re.findall(r"\{ id: '([\w]+)', label: '[^']+', icon: '([\w]+)'", chart)
 check(len(tools_offered) == 16, f"chart.js offers sixteen tools, found {len(tools_offered)}")
 for tool_id, icon_name in tools_offered:
@@ -213,4 +225,5 @@ if FAILS:
         print(f"  {problem}")
     sys.exit(1)
 print("OK — the supplied sets are used as supplied: 8 seals on Bento's action strip, "
-      "16 mono glyphs on the drawing tools of both documents, 13 seals on the destinations")
+      "16 mono glyphs on the drawing tools of both documents (the channel drawn on the "
+      "set's own grid, its one gap), 13 seals on the destinations")

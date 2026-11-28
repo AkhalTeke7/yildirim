@@ -37,9 +37,30 @@ SETS = (
     ("BAR_ART", "toolbar-icons.zip", "*-icon.svg", "Seal badges for the chart's action strip."),
     ("NAV_ART", "sidebar-icons.zip", "nav-*.svg", "Seal badges for the navigation."),
     ("TOOL_ART", "drawing-icons.zip", "drawing-icons/mono/*.svg", "The mono drawing glyphs."),
+    ("TOOL_ART_EXTRA", None, None,
+     "The drawing the supplied set does not have: the parallel channel, drawn on\n"
+     " * the set's own grid (48 units, 3.4 stroke, round caps, a 25 % accent band)\n"
+     " * because `expand` is the mono set's one spare and is not a channel."),
 )
 
 SVG_RE = re.compile(r"<svg\b([^>]*)>(.*)</svg>\s*$", re.S)
+
+#: The set's one gap, drawn here instead of borrowed. The mono set carries no
+#: parallel-channel glyph — its sixteen drawings pair one-to-one with the chart's
+#: other fifteen tools and the spare is `expand`, which is chrome, not a tool.
+#: Squeezing the channel into that drawing (or into the Fibonacci ladder's
+#: stacked lines) would have made two different tools wear one mark, so this one
+#: is authored on the set's own grid: the same 48-unit box, the same 3.4 stroke,
+#: the same round caps, and the same 25 % accent shape every solid glyph in the
+#: family uses — two parallel edges with the band between them.
+CHANNEL_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 48 48" width="24" height="24" '
+    'fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" '
+    'stroke-linejoin="round">'
+    '<path fill="currentColor" fill-opacity=".25" stroke="none" d="M15 41 37 15 49 23 27 49Z"/>'
+    '<path d="M15 41 37 15M27 49 49 23"/>'
+    '</svg>'
+)
 ATTR_RE = re.compile(r"([\w:-]+)\s*=\s*\"([^\"]*)\"")
 DROP_ATTRS = {"width", "height", "role", "aria-label", "aria-hidden", "focusable", "class", "style",
               "xmlns", "viewBox"}
@@ -74,9 +95,27 @@ def key_for(name: str) -> str:
     return stem
 
 
+def parse_svg(text: str, name: str) -> dict:
+    """The artwork inside one supplied (or authored) <svg> document."""
+    match = SVG_RE.search(text.strip())
+    if not match:
+        raise SystemExit(f"{name}: not an <svg> document")
+    attrs = dict(ATTR_RE.findall(match.group(1)))
+    body = re.sub(r"\s*\n\s*", "", match.group(2)).strip()
+    for bad in ("`", "${", "\\"):
+        if bad in body:
+            raise SystemExit(f"{name}: cannot be embedded verbatim (contains {bad!r})")
+    if not attrs.get("viewBox"):
+        raise SystemExit(f"{name}: no viewBox, so it cannot scale")
+    root = {key: value for key, value in attrs.items() if key not in DROP_ATTRS}
+    return {"viewBox": attrs["viewBox"], "root": root, "body": body}
+
+
 def collect() -> dict[str, dict[str, dict]]:
     sets: dict[str, dict[str, dict]] = {}
     for const, archive, pattern, _ in SETS:
+        if archive is None:  # authored here, not taken from an archive
+            continue
         path = ICONS / archive
         if not path.exists():
             raise SystemExit(f"missing {path}")
@@ -89,6 +128,7 @@ def collect() -> dict[str, dict[str, dict]]:
             if not names:
                 raise SystemExit(f"{archive}: nothing matched {pattern}")
             sets[const] = {key_for(name): read_svg(zf, name) for name in names}
+    sets["TOOL_ART_EXTRA"] = {"channel": parse_svg(CHANNEL_SVG, "channel")}
     return sets
 
 

@@ -14,7 +14,7 @@
 import { t } from './i18n.js';
 import { iconBadge } from './bento/icon-badge.js';
 import { SHEET } from './bento/icon-sheet.js';
-import { BAR_ART, TOOL_ART, iconArt } from './icon-art.js';
+import { BAR_ART, TOOL_ART, TOOL_ART_EXTRA, iconArt } from './icon-art.js';
 
 const ICONS = {
   inbox: ['M3 13l3-8h12l3 8', 'M3 13v6h18v-6', 'M3 13h5l1 3h6l1-3h5'],
@@ -132,13 +132,15 @@ export const isBentoDocument = () => document.documentElement.dataset.bentoUi ==
  * Sixteen tools, sixteen glyphs, and the pairing is the one the drawings were
  * made for: the pointer is the cursor, the ray keeps its arrowhead, "Extended
  * line" is the double-headed line, a level is the line with the knob, and the
- * Fibonacci ladder is the stacked-lines glyph. Parallel channel is the last of
- * the sixteen and takes the only drawing left, the two arrows pulling apart.
+ * Fibonacci ladder is the stacked-lines glyph. Parallel channel is the one tool
+ * the set has no drawing for — its spare is `expand`, which is chrome — so that
+ * glyph is authored in `icon-art.js` on the set's own grid rather than borrowed
+ * from a neighbour, and two tools never wear one mark.
  */
 const TOOL_ART_NAMES = {
   cursor: 'cursor', trend: 'trend-line', ray: 'arrow', extended: 'extended-line',
   hline: 'horizontal-line', vline: 'vertical-line', rect: 'rectangle', ellipse: 'ellipse',
-  fib: 'lines', channel: 'expand', brush: 'brush', text: 'text', measure: 'ruler',
+  fib: 'lines', channel: 'channel', brush: 'brush', text: 'text', measure: 'ruler',
   longPosition: 'long-position', shortPosition: 'short-position', eraser: 'eraser',
 };
 
@@ -151,7 +153,9 @@ const TOOL_ART_NAMES = {
  * not know still gets Classic's line, never an empty box.
  */
 export function toolIcon(name, size = 18) {
-  return iconArt(TOOL_ART[TOOL_ART_NAMES[name]], size) || classicIcon(name, size);
+  const key = TOOL_ART_NAMES[name];
+  const art = TOOL_ART[key] || TOOL_ART_EXTRA[key];
+  return iconArt(art, size) || classicIcon(name, size);
 }
 
 /**

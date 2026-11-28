@@ -100,6 +100,14 @@ export const TOOL_ART = {
     `<path d="M32 13v12M32 39v12M25 13h14M25 51h14"/><circle cx="32" cy="32" r="5"/>` },
 };
 
+/** The drawing the supplied set does not have: the parallel channel, drawn on
+ * the set's own grid (48 units, 3.4 stroke, round caps, a 25 % accent band)
+ * because `expand` is the mono set's one spare and is not a channel. */
+export const TOOL_ART_EXTRA = {
+  'channel': { viewBox: '8 8 48 48', root: { 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, body:
+    `<path fill="currentColor" fill-opacity=".25" stroke="none" d="M15 41 37 15 49 23 27 49Z"/><path d="M15 41 37 15M27 49 49 23"/>` },
+};
+
 const NS = 'http://www.w3.org/2000/svg';
 /** Built on first use: a browser has one, and a headless test may not. */
 let parser = null;

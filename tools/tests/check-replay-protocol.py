@@ -49,6 +49,7 @@ STATE = "app/src/main/java/com/pricealert/dossier/ui/markets/ChartReplay.kt"
 OVERLAY = "app/src/main/java/com/pricealert/dossier/ui/markets/ReplayOverlay.kt"
 BENTO_PHONE = "app/src/main/java/com/pricealert/dossier/ui/markets/BentoReplayStartSheet.kt"
 PICKER_KT = "app/src/main/java/com/pricealert/dossier/ui/markets/ReplayInstrumentPicker.kt"
+TRADE_KT = "app/src/main/java/com/pricealert/dossier/ui/markets/ReplayTradeMenu.kt"
 MARKETS = "app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt"
 STORE = "app/src/main/java/com/pricealert/dossier/backtest/ReplayStore.kt"
 PROTOCOL = "app/src/main/java/com/pricealert/dossier/backtest/DukascopyProtocol.kt"
@@ -61,6 +62,7 @@ state = read(STATE)
 overlay = read(OVERLAY)
 bento_phone = read(BENTO_PHONE)
 picker_kt = read(PICKER_KT)
+trade_kt = read(TRADE_KT)
 markets = read(MARKETS)
 store = read(STORE)
 protocol = read(PROTOCOL)
@@ -181,7 +183,8 @@ declared |= set(re.findall(r"(?:^|,)\s*(?:private\s+)?val\s+([A-Za-z_]\w*)", cto
 declared |= set(re.findall(r"(?:^|,)\s*([A-Za-z_]\w*)\s*:", ctor))
 declared |= {"let", "apply", "run", "also", "takeIf", "takeUnless", "toString", "equals", "hashCode"}
 
-for path, text in ((OVERLAY, overlay), (BENTO_PHONE, bento_phone), (PICKER_KT, picker_kt)):
+for path, text in ((OVERLAY, overlay), (BENTO_PHONE, bento_phone), (PICKER_KT, picker_kt),
+                   (TRADE_KT, trade_kt)):
     used = set(re.findall(r"\bstate\.([A-Za-z_]\w*)", text))
     for member in sorted(used - declared):
         check(False, f"{path} uses state.{member}, which ChartReplayState does not declare")
@@ -236,7 +239,28 @@ for path in (PICKER_KT, OVERLAY, BENTO_PHONE):
         check("import com.pricealert.dossier.ui.theme.corner" in text,
               f"{path} calls Dossier.corner() without importing it")
 
-# --------------------------------------------------------------- 8. store paths
+# ------------------------------------- 8. the simulated trade is reachable
+# `openTrade`/`closeTrade` existed in the state and nothing in the UI called them,
+# so a phone replay could reveal history and never take a trade. The panel now
+# carries the web's chips and the menu behind them.
+for name in ("openTrade", "closeTrade", "moveLevels"):
+    check(f"fun {name}(" in state, f"ChartReplayState has no {name}()")
+    check(f"state.{name}(" in trade_kt,
+          f"the replay panel never calls {name}(): the phone cannot take a simulated trade")
+for label in ("Open long", "Open short", "Close now", "Move levels"):
+    check(f'"{label}"' in trade_kt, f"the phone's position menu must offer {label!r}, like the web")
+    check(f"'{label}'" in bento_web or f"'{label}'" in classic_web,
+          f"the web no longer offers {label!r}; the phone would be imitating nothing")
+for field in ("quantity", "spread", "fee", "stop", "target"):
+    check(f'label = "Simulated {field}"' in trade_kt,
+          f"the phone's position menu must label the {field} field the way the web does")
+    check(f"{field}: " in bento_web.split("const simulationDraft =", 1)[1].split("}", 1)[0],
+          f"the web's simulated draft no longer carries {field!r}")
+check("label: `Simulated ${key}`" in bento_web, "the web labels its order fields `Simulated <field>`")
+check("ReplayTradeToolbar(" in overlay and "ReplayTradeMenu(" in overlay,
+      "the floating replay panel must carry the position toolbar and its menu")
+
+# --------------------------------------------------------------- 9. store paths
 for name in ("first", "last", "atOrAfter", "next", "range", "aggregate", "importDay", "downloaded", "deleteSymbol"):
     check(f"fun {name}(" in store, f"ReplayStore has no {name}(), a path the replay needs")
 

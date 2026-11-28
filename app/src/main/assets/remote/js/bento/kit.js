@@ -117,22 +117,31 @@ export function titleRow(title, opts = {}) {
 /* ------------------------------------------------------------------- shapes */
 
 /**
- * A card's background is dealt from the original circle/flower/cloud marks and
- * the extended Journal/Dossier motif pool. News has a separate set: the classic
- * marks plus the attached Orkhon line art, never the Journal/Dossier motifs.
- * A page gets a random starting selection and each card in a paint takes the
- * next design, so adjacent cards stay varied.
+ * A card's background is dealt from one pool, on every surface: the original
+ * circle/flower/cloud marks, the ten geometric motifs, the 24 botanical leaf
+ * marks and the 24 Orkhon line ornaments.
+ *
+ * The calendar used to be handed a reduced set — the classic marks plus Orkhon
+ * only, "never the Journal/Dossier motifs" — so the plants and the geometric
+ * marks every other tile draws never appeared in it, and the 24 Orkhon ornaments
+ * it did get were pinned to one fixed bottom-right box, which put every news row's
+ * mark on the same invisible line. Both are gone: the pool is shared, and every
+ * ornament (Orkhon included) takes its corner, size and slight rotation from the
+ * same seeded draw.
+ *
+ * A page gets a random starting selection and each card in a paint takes the next
+ * design, so adjacent cards stay varied.
  */
 const CARD_PATTERNS = ['circle', 'flower', 'cloud'];
 const EXTENDED_CARD_MOTIFS = [
   'rings', 'grid', 'bars', 'fall', 'dots', 'clock', 'arrow', 'target', 'notes', 'plain',
   ...LEAF_MOTIF_MARKUP.map((_, index) => `leaf-${String(index + 1).padStart(2, '0')}`),
 ];
-const EXTENDED_CARD_ART = [...CARD_PATTERNS, ...EXTENDED_CARD_MOTIFS];
-const NEWS_CARD_ART = [
-  ...CARD_PATTERNS,
-  ...ORKHON_MOTIFS.map(({ number }) => `orkhon-${number}`),
-];
+const ORKHON_MOTIF_NAMES = ORKHON_MOTIFS.map(({ number }) => `orkhon-${number}`);
+/** Everything `motif()` can draw by name, minus the multi-shape classic marks. */
+const MOTIF_POOL = [...EXTENDED_CARD_MOTIFS, ...ORKHON_MOTIF_NAMES];
+/** The full dealing order for a card's background art. */
+const CARD_ART_POOL = [...CARD_PATTERNS, ...MOTIF_POOL];
 const ART_SEED = (() => {
   try {
     if (globalThis.crypto?.getRandomValues) {
@@ -189,10 +198,9 @@ function artSpots(count, random) {
 export function art(variant = 'ab') {
   const seat = artSeat();
   const newsCard = variant === 'news';
-  // News uses its own Orkhon pool so Journal/Dossier ornaments cannot leak into
-  // the calendar. Other Bento tiles keep their existing expanded selection.
-  const artPool = newsCard ? NEWS_CARD_ART : EXTENDED_CARD_ART;
-  const pattern = artPool[(ART_SEED + seat) % artPool.length];
+  // One pool for every card, so the calendar draws the plants, the geometric
+  // marks and the Orkhon line art exactly as often as the rest of Bento does.
+  const pattern = CARD_ART_POOL[(ART_SEED + seat) % CARD_ART_POOL.length];
   if (!CARD_PATTERNS.includes(pattern)) {
     return motif(pattern, { seed: `tile-${ART_SEED}-${seat}` });
   }
@@ -918,7 +926,7 @@ export function motif(name = 'random', options = {}) {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-  const selected = name === 'random' ? EXTENDED_CARD_MOTIFS[Math.floor(random() * EXTENDED_CARD_MOTIFS.length)] : name;
+  const selected = name === 'random' ? MOTIF_POOL[Math.floor(random() * MOTIF_POOL.length)] : name;
   const isLeaf = /^leaf-(?:0[1-9]|1\d|2[0-4])$/.test(selected);
   const leafIndex = isLeaf ? Number(selected.slice(5)) - 1 : -1;
   const orkhonMatch = selected.match(/^orkhon-(0[1-9]|1\d|2[0-4])$/);
@@ -934,8 +942,13 @@ export function motif(name = 'random', options = {}) {
     { top: null, right: '-7%', bottom: '-12%', left: null },
     { top: null, right: null, bottom: '-12%', left: '-7%' },
   ];
+  // Every ornament is dealt a corner, a size and a rotation from the same seeded
+  // draw. Orkhon used to be pinned (`right: -10%; bottom: -13%`, 84% × 90%) with a
+  // fixed −6° tilt, so on a column of equal-height cards — the news calendar —
+  // every mark landed on one fixed line.
   const ornamentStyle = isOrkhon
-    ? { top: 'auto', right: '-10%', bottom: '-13%', left: 'auto', width: '84%', height: '90%', opacity: '.11' }
+    ? { ...anchors[corner], width: `${Math.round(44 + random() * 22)}%`,
+        height: `${Math.round(58 + random() * 26)}%`, opacity: (.09 + random() * .05).toFixed(3) }
     : { ...anchors[corner], width: `${width}%`, height: `${height}%`, opacity: isLeaf ? '.18' : '.2' };
   const ornament = el('div', {
     class: `b-motif b-motif--${selected}${isOrkhon ? ' b-motif--orkhon' : ''}`,
@@ -955,7 +968,8 @@ export function motif(name = 'random', options = {}) {
     } : {}),
   });
   if (isOrkhon) {
-    svg.style.transform = 'rotate(-6deg)';
+    // The same seeded tilt and optional mirror the other motifs get.
+    svg.style.transform = `rotate(${rotation}deg)${mirror ? ' scaleX(-1)' : ''}`;
     svg.style.transformOrigin = '50% 50%';
   }
   if (isLeaf) svg.innerHTML = LEAF_MOTIF_MARKUP[leafIndex];

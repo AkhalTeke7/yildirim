@@ -200,6 +200,17 @@ stable across repaints; on the phone `remember(art)` keeps it stable across
 recomposition. `--pattern-*` positions the web silhouettes, while the phone draws
 them on the card's clipped canvas. Both inherit the card's ink at low opacity.
 
+Every card on every surface deals from **one** pool: the three classic marks, the
+ten geometric motifs, the 24 botanical leaf marks and the 24 Orkhon line
+ornaments. The news calendar used to be handed a reduced set — the classic marks
+plus Orkhon, "never the Journal/Dossier motifs" — so the plants and the geometric
+marks never appeared in it, and the Orkhon ornaments it did get were pinned to one
+fixed bottom-right box at 84% × 90% with a fixed −6° tilt, which put every row's
+mark on the same invisible line down the page. The pool is shared, and each
+ornament takes its own corner, size and tilt from the seeded draw, so equal-height
+rows never line up. `tools/tests/bento-news-art.mjs` (run by
+`check-bento-news-art.py`) proves the coverage and the placement.
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the

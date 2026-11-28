@@ -47,13 +47,18 @@ internal fun ReplayOverlay(
 ) {
     val palette = Dossier.colors
     val scope = rememberCoroutineScope()
+    // The position toolbar's menu opens in place, under the panel it belongs to.
+    var tradeOpen by remember { mutableStateOf(false) }
     Column(
         modifier
             .widthIn(max = 520.dp)
             .clip(Dossier.corner(10.dp))
             .background(palette.bg.copy(alpha = 0.94f))
             .border(1.dp, palette.red.copy(alpha = 0.55f), Dossier.corner(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            // The position menu is the only part of the panel that can grow past a
+            // short card; the panel scrolls instead of clipping the open trade.
+            .verticalScroll(rememberScrollState()),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -110,6 +115,11 @@ internal fun ReplayOverlay(
             OverlayButton("Journal", accent = true) { onSendToJournal() }
             OverlayButton("Exit") { state.exit() }
         }
+        // The position toolbar — the web's `Simulated position` chips — and the menu
+        // behind it. The panel stays four figures and its own controls; the trade
+        // controls live one tap below them.
+        ReplayTradeToolbar(state, tradeOpen, onToggle = { tradeOpen = !tradeOpen })
+        if (tradeOpen) ReplayTradeMenu(state)
         // No second paragraph under the buttons: "Continue across gap" appearing
         // is the whole signal, and the same sentence sat under the controls in the
         // web panel where it was reported as extra text.

@@ -1103,3 +1103,59 @@ unmounts when the turn completes; plain Bento bubbles remain. The committed
 companion guard is `tools/tests/check-ai-turn-deck.py`. No fabricated figures
 from the reference export (3,577 / 3,562.58 / "Loaded 240 candles") exist in
 either front end.
+
+## The Analysis equity hero — selectable points, on both front ends
+
+The Analysis hero is the same object in both front ends: the journal's own
+records, one point each, drawn as the cumulative realised P&L curve. The web
+(`bento/journal-equity.js` → `equityModel` + `createEquityChart`, used by
+`views/analysis.js`) has always let the trader pick a point; the phone used to
+paint a static sparkline, so the numbers could be read but the trades behind them
+could not be reached.
+
+`BentoAnalysisEquity.kt` ports the model and the interaction:
+
+- `bentoEquityModel(selected, all)` sorts by `journalTradeDate`, then `createdAt`,
+  then id (the browser's exact order), derives each record's outcome with
+  `journalOutcome`, its realised value with `journalPnl`, and numbers its dossier
+  with `journalRanks(all)` — so a filtered view still prints `#07`, the same
+  number the journal list shows.
+- The hero keeps the web's three summary rows under the net result: `N wins`
+  with the sum of the winning percentages, `N losses` with the losing sum, and
+  `N no result` for every open/analysis record. A loss marker is a square, a win
+  or undecided record a circle, as on the web.
+- Tapping the curve selects the nearest point and prints that day's panel
+  underneath: date and trade count, then one row per dossier (`WIN`/`LOSS`/`—`,
+  pair, `#rank · DIRECTION`, realised percentage), `+N more` when the day has
+  more than five, and the `Day ±x.xx%` / `Total ±x.xx%` footer. Tapping a row (or
+  the selected point again) opens `JournalBentoDossier` — the same dossier the
+  journal list opens, with share, duplicate, edit and delete.
+
+`tools/tests/check-native-analysis-equity.py` guards the port: the model fields,
+the ordering, the summary rows, the tap handler, the day-panel fields, the
+dossier wiring, and that `BentoRealisedCurve` is no longer the hero.
+
+## The trade sheet has one scroll owner
+
+`BentoJournalTradeEditor` used to sit inside `BentoWorkspaceSheet` while the
+shared form brought its own `verticalScroll` and a 720dp height cap. Two
+same-direction scrollers in one bottom sheet left the drag with the sheet, so
+opening a trade could not be scrolled to its later fields.
+
+The rule now: the sheet scrolls, the form grows. The Bento editor opens in
+`BentoSheet`, whose body is the single scroller (`weight(1f, fill = false)` +
+`verticalScroll`), and `JournalTradeForm(..., scrollable = false)` drops its own
+scroller and height cap there. Classic keeps `scrollable = true`, because its
+`ModalBottomSheet` has no body scroller of its own.
+
+## Capture retries a cold feed
+
+`captureTimeframeImages` (`js/timeframe-capture.js`) asks the phone for each
+picked timeframe. A feed the phone has not served yet can answer 503 while its
+series fills in, and that one miss was reported as "1 timeframe could not be
+rendered". Each pick is now tried twice (350ms apart, reading the feed the first
+call already opened), and the toast names what was actually lost —
+`… could not be rendered (15M)` — instead of only counting it. The phone's own
+`CandleSnapshotter` capture path retries once for the same reason.
+`tools/tests/bento-timeframe-capture.mjs` covers all three cases: a warm feed, a
+cold feed that recovers on the retry, and a timeframe that never arrives.

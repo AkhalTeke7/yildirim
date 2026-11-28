@@ -125,17 +125,47 @@ internal object HistDataProtocol {
         return seconds * 1_000L
     }
 
+    /**
+     * Recent stamps remembered for repeat detection. A repeated minute sits close
+     * to the row that introduces it — HistData's two yearly clock edges repeat one
+     * hour — so a small ring is enough and no per-row set of hundreds of
+     * thousands of timestamps is needed.
+     */
+    private const val REPEAT_WINDOW = 512
+
+    /**
+     * Streams one archive, validating and emitting M1 rows in published order.
+     *
+     * HistData's free archives are not clean: the provider stamps every row in
+     * fixed UTC−5 while the quoted market follows its own clock, so at the two
+     * yearly clock edges a minute is published twice and a small block steps
+     * back. Aborting the whole period on that (the old rule) is why "Duplicate or
+     * out-of-order candle" turned real years into undownloadable ones. The rules
+     * now are:
+     *
+     *  - a stamp already seen in this archive keeps its **first** published row;
+     *    the repeat is skipped and counted ([repeats]), so the period still
+     *    imports and a conflicting repeat never trips the store's trigger;
+     *  - a stamp that is merely out of order is real history and still emitted —
+     *    the store is keyed by `(symbol,time)` and reads back in time order.
+     */
     fun readArchive(
         stream: InputStream,
         symbol: String,
         period: String,
         progress: (Int) -> Unit = {},
+        repeats: (Int) -> Unit = {},
         emit: (Candle) -> Unit,
     ): Int {
         require(supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
         var found = false
         var count = 0
+        var rows = 0
+        var repeatedRows = 0
+        // Newest stamp emitted so far, and the ring that recognises repeats.
         var previous = Long.MIN_VALUE
+        val recent = LongArray(REPEAT_WINDOW)
+        var recentAt = 0
         ZipInputStream(stream).use { zip ->
             var entryCount = 0
             while (true) {
@@ -175,7 +205,7 @@ internal object HistDataProtocol {
                             }
                         }
                         if (length == 0) { if (eof) break else continue }
-                        require(++count <= 530_000) { "Invalid or oversized M1 data" }
+                        require(++rows <= 530_000) { "Invalid or oversized M1 data" }
                         // "YYYYMMDD HHMMSS;open;high;low;close;volume"
                         var at = if (length >= 3 && line[0] == 0xEF.toByte() && line[1] == 0xBB.toByte() && line[2] == 0xBF.toByte()) 3 else 0
                         val stampAt = at
@@ -222,10 +252,25 @@ internal object HistDataProtocol {
                             at++
                         }
                         val time = stampToEpochMillis(line, stampAt)
-                        require(time > previous) { "Duplicate or out-of-order candle" }
-                        previous = time
+                        // A repeated or backward minute no longer aborts the period
+                        // (see [readArchive]). A stamp published earlier keeps its
+                        // first row; anything else — including a genuine older block
+                        // after a clock-edge jump — is imported in time order.
+                        if (time <= previous) {
+                            var index = 0
+                            var published = false
+                            while (index < REPEAT_WINDOW) {
+                                if (recent[index] == time) { published = true; break }
+                                index++
+                            }
+                            if (published) { repeatedRows++; continue }
+                        }
+                        if (time > previous) previous = time
+                        recent[recentAt] = time
+                        recentAt = (recentAt + 1) % REPEAT_WINDOW
                         require(fields.all { it.isFinite() } && fields[2] > 0 && fields[2] <= minOf(fields[0], fields[3]) && fields[1] >= maxOf(fields[0], fields[3]) && fields[4] >= 0) { "Invalid OHLC data" }
                         emit(Candle(time, fields[0], fields[1], fields[2], fields[3], fields[4]))
+                        count++
                         if (count % 10_000 == 0) progress(count)
                     }
                 } else if (name.endsWith(".csv", true)) {
@@ -245,6 +290,7 @@ internal object HistDataProtocol {
         }
         require(found && count > 0) { "No M1 candles in archive" }
         progress(count)
+        repeats(repeatedRows)
         return count
     }
 }

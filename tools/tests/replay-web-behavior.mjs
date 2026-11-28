@@ -29,11 +29,11 @@ for (const minutes of SUPPORTED_MINUTES) {
 assert.equal(labelForMinutes(300), '5H');
 assert.equal(labelForMinutes(1440), '1D');
 assert.equal(labelForMinutes(1), '1M');
-assert.equal(REPLAY_LOOKBACK_MONTHS, 3);
+assert.equal(REPLAY_LOOKBACK_MONTHS, 1);
 assert.equal(REPLAY_MAX_LOOKBACK_MONTHS, 12);
 assert.equal(clampLookbackMonths(0), 1);
 assert.equal(clampLookbackMonths(99), 12);
-assert.equal(clampLookbackMonths('not a number'), 3);
+assert.equal(clampLookbackMonths('not a number'), 1);
 assert.deepEqual(REPLAY_SPEEDS, [1, 2, 5, 10, 20, 60, 120]);
 assert.equal(nextSpeed(1), 2);
 assert.equal(nextSpeed(120), 1);

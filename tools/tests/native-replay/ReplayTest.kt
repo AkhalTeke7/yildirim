@@ -37,7 +37,8 @@ fun main() = runBlocking {
     val ceiling = ms("2023-06-01T05:00:00Z")
     val store = HistDataStore().apply { bars = listOf(bar(oldest)) + (0..12).map { bar(base + it * minute) } + bar(ceiling) }
     val state = ChartReplayState("XAUUSD", store, File(System.getProperty("java.io.tmpdir")), JournalRepository())
-    state.startDate = "2023-05-20"; state.startTime = "13:40"
+    // The prompt offers a start and an inclusive end date, exactly like the web panel.
+    state.startDate = "2023-05-20"; state.startTime = "13:40"; state.endDate = "2023-05-31"
     state.open(this); until { !state.busy }; check(state.active && state.candles.size == 6)
     state.openTrade(SimSide.LONG, 2); check(state.position != null)
     state.setTimeframe(this, 5); yield(); until { state.timeframe == 5 && !state.busy }
@@ -50,14 +51,16 @@ fun main() = runBlocking {
 
     val boundaryStore = HistDataStore().apply { bars = listOf(bar(oldest), bar(ceiling - 2 * minute), bar(ceiling - minute), bar(ceiling)) }
     val boundary = ChartReplayState("XAUUSD", boundaryStore, File(System.getProperty("java.io.tmpdir")))
-    boundary.startDate = "2023-05-31"; boundary.startTime = "23:58"; boundary.setTimeframe(this, 300)
+    boundary.startDate = "2023-05-31"; boundary.startTime = "23:58"; boundary.endDate = "2023-05-31"
+    boundary.setTimeframe(this, 300)
     boundary.open(this); until { !boundary.busy }
     check(boundary.active && boundary.candles.map { it.time } == listOf(ceiling - 2 * minute, ceiling - minute))
     check(!boundary.advance() && boundary.candles.all { it.time < ceiling }) { "no reserved-day seed or fabricated burst" }
 
     val gapStore = HistDataStore().apply { bars = listOf(bar(oldest)) + (0..5).map { bar(base + it * minute) } + bar(base + 10 * minute) + bar(ceiling) }
     val gap = ChartReplayState("XAUUSD", gapStore, File(System.getProperty("java.io.tmpdir")))
-    gap.startDate = "2023-05-20"; gap.startTime = "13:40"; gap.open(this); until { !gap.busy }
+    gap.startDate = "2023-05-20"; gap.startTime = "13:40"; gap.endDate = "2023-05-31"
+    gap.open(this); until { !gap.busy }
     gap.openTrade(SimSide.LONG, 2)
     check(!gap.advance() && gap.pendingGap && gap.candles.last().time == base + 5 * minute)
     check(gap.advance(allowOpenPositionGap = true))
@@ -68,7 +71,8 @@ fun main() = runBlocking {
             (10..14).map { bar(base + it * minute) } + bar(ceiling)
     }
     val hole = ChartReplayState("XAUUSD", holeStore, File(System.getProperty("java.io.tmpdir")), JournalRepository())
-    hole.startDate = "2023-05-20"; hole.startTime = "13:40"; hole.open(this); until { !hole.busy }
+    hole.startDate = "2023-05-20"; hole.startTime = "13:40"; hole.endDate = "2023-05-31"
+    hole.open(this); until { !hole.busy }
     hole.setTimeframe(this, 5); yield(); until { hole.timeframe == 5 && !hole.busy }
     hole.openTrade(SimSide.LONG, 2)
     JournalResolver.batches.clear()
@@ -78,6 +82,21 @@ fun main() = runBlocking {
     check(!hole.advance() && hole.pendingGap) { "the missing tail remains detectable at the next bucket" }
     check(hole.advance(allowOpenPositionGap = true))
     hole.closeTrade(); check(hole.uncertainCount == 1)
+
+    // The chosen end date bounds the session: the replay stops at the end of that
+    // UTC−5 day even though newer bars are downloaded.
+    val shortStore = HistDataStore().apply { bars = listOf(bar(oldest)) + (0..12).map { bar(base + it * minute) } + bar(ceiling) }
+    val short = ChartReplayState("XAUUSD", shortStore, File(System.getProperty("java.io.tmpdir")))
+    short.startDate = "2023-05-20"; short.startTime = "13:40"
+    short.endDate = "2023-05-19"
+    short.open(this); until { !short.busy }
+    check(!short.active && short.message.contains("end date")) { "an end date before the start is refused" }
+    short.endDate = "2023-05-20"
+    short.open(this); until { !short.busy }
+    check(short.active) { "the session opens inside the chosen day" }
+    var steps = 0
+    while (short.advance() && steps < 200) steps++
+    check(short.candles.all { it.time < ms("2023-05-21T05:00:00Z") }) { "the end date is inclusive and never passed" }
 
     HistDataDownload.started = false; HistDataDownload.blockCatalog = true
     val download = ChartReplayState("XAUUSD", store, File(System.getProperty("java.io.tmpdir")))

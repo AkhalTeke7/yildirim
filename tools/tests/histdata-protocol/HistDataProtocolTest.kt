@@ -1,4 +1,5 @@
 package com.pricealert.dossier.backtest
+import com.pricealert.dossier.data.local.Candle
 import java.io.FileInputStream
 import java.time.Instant
 
@@ -32,8 +33,29 @@ fun main(args: Array<String>) {
         return bytes.toByteArray()
     }
     val valid = "20000530 172700;0.930200;0.930200;0.930200;0.930200;0"
-    val repeat = archive(valid, valid)
-    check(runCatching { HistDataProtocol.readArchive(repeat.inputStream(), "EURUSD", "2000") {} }.isFailure)
+    // HistData publishes a minute twice at its yearly clock edges. That repeat
+    // used to abort the whole period ("Duplicate or out-of-order candle"), which
+    // made real years undownloadable. The first published row now wins and the
+    // repeat is counted, so the period still imports.
+    val seen = mutableListOf<Candle>()
+    var repeated = -1
+    check(HistDataProtocol.readArchive(archive(valid, valid).inputStream(), "EURUSD", "2000",
+        repeats = { repeated = it }) { seen += it } == 1)
+    check(repeated == 1 && seen.single().open == 0.930200)
+    // A repeat that disagrees with the first row is skipped as well: it must never
+    // reach the store's conflict trigger, which guards history already on disk.
+    seen.clear(); repeated = -1
+    val conflicting = archive(valid, "20000530 172700;0.930300;0.930300;0.930300;0.930300;0")
+    check(HistDataProtocol.readArchive(conflicting.inputStream(), "EURUSD", "2000",
+        repeats = { repeated = it }) { seen += it } == 1)
+    check(repeated == 1 && seen.single().open == 0.930200)
+    // A backward jump is real history, not a repeat: the row is imported and the
+    // store's (symbol,time) key puts it in order.
+    seen.clear(); repeated = -1
+    val backward = archive(valid, "20000530 172600;0.930100;0.930100;0.930100;0.930100;0")
+    check(HistDataProtocol.readArchive(backward.inputStream(), "EURUSD", "2000",
+        repeats = { repeated = it }) { seen += it } == 2)
+    check(repeated == 0)
     check(runCatching { HistDataProtocol.readArchive(archive("x".repeat(257)).inputStream(), "EURUSD", "2000") {} }.isFailure)
     check(runCatching { HistDataProtocol.readArchive(archive(valid.replace("0.930200", "NaN")).inputStream(), "EURUSD", "2000") {} }.isFailure)
     check(runCatching { HistDataProtocol.readArchive("not a zip".byteInputStream(), "EURUSD", "2000") {} }.isFailure)

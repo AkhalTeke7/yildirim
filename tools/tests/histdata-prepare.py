@@ -55,4 +55,17 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringI
         pass
     with sqlite3.connect(unrelated) as con:
         assert [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")] == ['other']
+    # A provider archive may repeat a minute or step back at a clock edge; that
+    # must import (first row wins) instead of failing the whole file.
+    edge = tmp / 'DAT_NT_EURUSD_M1_2026.csv'
+    edge.write_text('20260102 120000;1.1;1.2;1.0;1.15;0\n'
+                    '20260102 120000;1.1;1.3;1.0;1.15;0\n'
+                    '20260102 115900;1.1;1.2;1.0;1.15;0\n')
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.prepare([edge], db)
+    with sqlite3.connect(db) as con:
+        assert con.execute('SELECT COUNT(*) FROM candles').fetchone()[0] == 4
+        kept = con.execute('SELECT high FROM candles WHERE time = ?',
+                           (int(dt.datetime(2026, 1, 2, 17, tzinfo=dt.timezone.utc).timestamp() * 1000),)).fetchone()
+        assert kept[0] == 1.2, 'the first published row of a repeated minute is kept'
 print('OK — streaming HistData import, fixed UTC-5, validation, deduplication and rollback')

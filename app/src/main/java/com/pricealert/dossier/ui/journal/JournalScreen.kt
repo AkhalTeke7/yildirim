@@ -2087,7 +2087,14 @@ private fun CalendarGrid(
     }
 }
 
-/** The same complete editor and image/validation contract, in a Bento sheet. */
+/**
+ * The same complete editor and image/validation contract, in a Bento sheet.
+ *
+ * [scrollable] is false when the host sheet already owns a vertical scroller
+ * (`BentoSheet`'s body): two same-direction scrollers nested inside one bottom
+ * sheet leave the drag owned by the outer one, and the form stops moving. The
+ * sheet keeps the scroller, the form keeps its full height.
+ */
 @Composable
 internal fun BentoJournalTradeEditor(
     initial: TradeEntity?,
@@ -2097,6 +2104,8 @@ internal fun BentoJournalTradeEditor(
     onAddStrategy: (String) -> Unit,
     onStoreImage: suspend (Uri) -> String?,
     onSave: (TradeEntity) -> Unit,
+    scrollable: Boolean = true,
+    showHeader: Boolean = true,
 ) {
     JournalTradeForm(
         initial = initial,
@@ -2107,6 +2116,8 @@ internal fun BentoJournalTradeEditor(
         onStoreImage = onStoreImage,
         onSave = onSave,
         includeBentoFields = true,
+        scrollable = scrollable,
+        showHeader = showHeader,
     )
 }
 
@@ -2128,6 +2139,9 @@ private fun JournalTradeForm(
     onStoreImage: suspend (Uri) -> String?,
     onSave: (TradeEntity) -> Unit,
     includeBentoFields: Boolean = false,
+    /** False when the host sheet scrolls; the form then grows inside it. */
+    scrollable: Boolean = true,
+    showHeader: Boolean = true,
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
@@ -2186,9 +2200,12 @@ private fun JournalTradeForm(
         }
     }
 
-    Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).verticalScroll(rememberScrollState())
-        .padding(horizontal = if (includeBentoFields) 0.dp else 18.dp).padding(bottom = 28.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        (if (scrollable) Modifier.fillMaxWidth().heightIn(max = 720.dp).verticalScroll(rememberScrollState())
+        else Modifier.fillMaxWidth())
+            .padding(horizontal = if (includeBentoFields) 0.dp else 18.dp).padding(bottom = 28.dp),
+    ) {
+        if (showHeader) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 if (includeBentoFields) BentoLabel(if (initial == null) "New trade dossier" else "Edit trade dossier")
                 else MonoLabel(if (initial == null) "NEW TRADE DOSSIER" else "EDIT TRADE DOSSIER", palette.red)

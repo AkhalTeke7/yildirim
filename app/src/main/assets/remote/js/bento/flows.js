@@ -722,6 +722,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       const typed = note.value.trim();
       // The automatic timeframe pictures — rendered offscreen with the chart's tools.
       let tfImages = [];
+      const skippedTimeframes = [];
       if (tfPicked.size && typeof fetchTimeframeCandles === 'function') {
         error.textContent = `Rendering ${tfPicked.size} timeframe${tfPicked.size > 1 ? 's' : ''}…`;
         tfImages = await captureTimeframeImages({
@@ -729,6 +730,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
           snapshot,
           picked: timeframeOptions.filter((option) => tfPicked.has(option.interval)),
           fetchCandles: fetchTimeframeCandles,
+          onSkipped: (label) => skippedTimeframes.push(label),
         });
       }
       const payload = {
@@ -762,8 +764,11 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       };
       const saved = await saveTrade(payload);
       sheet.close();
-      const shortfall = tfPicked.size - tfImages.length;
-      ctx.toast(`Pinned to journal · ${stamp}${shortfall > 0 ? ` · ${shortfall} timeframe${shortfall > 1 ? 's' : ''} could not be rendered` : ''}`, { tone: 'ok' });
+      const shortfall = skippedTimeframes.length || (tfPicked.size - tfImages.length);
+      // Name the timeframe that was dropped: "1 timeframe could not be rendered"
+      // left the trader with no idea whether it was the one they had picked.
+      const missing = skippedTimeframes.length ? ` (${skippedTimeframes.join(', ')})` : '';
+      ctx.toast(`Pinned to journal · ${stamp}${shortfall > 0 ? ` · ${shortfall} timeframe${shortfall > 1 ? 's' : ''} could not be rendered${missing}` : ''}`, { tone: 'ok' });
       await onSaved?.(saved);
     } catch (e) {
       error.textContent = e.message || 'Could not file the entry';

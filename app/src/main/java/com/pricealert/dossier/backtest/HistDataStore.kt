@@ -48,6 +48,7 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
         period: String,
         file: File,
         progress: (Int) -> Unit = {},
+        repeats: (Int) -> Unit = {},
         checkCancelled: () -> Unit,
     ): Int {
         val db = writableDatabase
@@ -57,7 +58,7 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
             var n = 0
             try {
                 stmt.bindString(1, symbol)
-                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period) { bar ->
+                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period, repeats = repeats) { bar ->
                     if (n % CANCEL_STRIDE == 0) checkCancelled()
                     n++
                     stmt.bindLong(2, bar.time)

@@ -46,30 +46,58 @@ export async function renderTimeframeImage({ symbol, interval, intervalLabel, pr
 
 /**
  * Render every picked timeframe. Failures are skipped, not fatal — the journal
- * entry files with whatever could be drawn.
+ * entry files with whatever could be drawn — but each pick is tried twice
+ * before it is given up on.
+ *
+ * The first attempt of a timeframe the phone has not served yet can come back
+ * empty: `/api/markets/candles` waits for a fresh feed and answers "empty" when
+ * that feed has not filled in yet. That one missing picture is what the toast
+ * reported as "1 timeframe could not be rendered", so a short retry (the phone's
+ * feed is cached by then) is worth more than a second failure message.
+ *
+ * @param {(label: string, error?: Error) => void} [onSkipped] told which label
+ *   could not be drawn, so the caller can name it instead of only counting it.
  * @returns {Promise<Array<{src: string, caption: string, slot: number}>>}
  */
-export async function captureTimeframeImages({ chart, snapshot, picked, fetchCandles }) {
+export async function captureTimeframeImages({
+  chart, snapshot, picked, fetchCandles, onSkipped = null, attempts = 2,
+}) {
   const drawings = typeof chart?.getDrawings === 'function' ? chart.getDrawings() : [];
   const style = typeof chart?.getStyle === 'function' ? chart.getStyle() : null;
+  const total = Math.max(1, attempts);
   const out = [];
   for (const pick of picked) {
-    try {
-      const candles = await fetchCandles(pick.interval);
-      const src = await renderTimeframeImage({
-        symbol: snapshot.symbol,
-        interval: pick.interval,
-        intervalLabel: pick.label + (snapshot.replay ? ' REPLAY' : ''),
-        precision: snapshot.precision,
-        replay: snapshot.replay === true,
-        candles,
-        drawings,
-        style,
-      });
-      if (src) out.push({ src, caption: pick.label + (snapshot.replay ? ' REPLAY' : ''), slot: -1 });
-    } catch (error) {
+    let captured = null;
+    let failure = null;
+    for (let attempt = 0; attempt < total && !captured; attempt += 1) {
+      try {
+        const candles = await fetchCandles(pick.interval);
+        captured = await renderTimeframeImage({
+          symbol: snapshot.symbol,
+          interval: pick.interval,
+          intervalLabel: pick.label + (snapshot.replay ? ' REPLAY' : ''),
+          precision: snapshot.precision,
+          replay: snapshot.replay === true,
+          candles,
+          drawings,
+          style,
+        });
+        if (!captured) failure = new Error(`${pick.label} had nothing the chart could draw`);
+      } catch (error) {
+        failure = error;
+      }
+      // A feed that has only just been opened needs a moment to fill; the retry
+      // then reads the same cached feed instead of opening a second one.
+      if (!captured && attempt + 1 < total) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+    }
+    if (captured) {
+      out.push({ src: captured, caption: pick.label + (snapshot.replay ? ' REPLAY' : ''), slot: -1 });
+    } else {
       // eslint-disable-next-line no-console
-      console.warn(`Could not capture ${pick.label} for the journal`, error);
+      console.warn(`Could not capture ${pick.label} for the journal`, failure);
+      if (typeof onSkipped === 'function') onSkipped(pick.label, failure || undefined);
     }
   }
   return out;

@@ -430,7 +430,11 @@ private fun BentoJournalEditorOverlay(
     dismissEditor: () -> Unit,
 ) {
     if (ui.editorOpen) {
-        BentoWorkspaceSheet(
+        // One scroller owns this sheet. `BentoSheet`'s body scrolls, so every
+        // field, strategy, image slot and the save button are reachable with a
+        // drag; the form grows inside it instead of nesting a second scroll
+        // container (the nested pair is what left the trade editor stuck).
+        BentoSheet(
             if (ui.editingTrade == null) "New trade" else "Edit trade",
             "Trading Journal",
             dismissEditor,
@@ -443,6 +447,8 @@ private fun BentoJournalEditorOverlay(
                 onAddStrategy = viewModel::addStrategy,
                 onStoreImage = { viewModel.storeImage(it) },
                 onSave = { trade -> viewModel.saveTrade(trade); dismissEditor() },
+                scrollable = false,
+                showHeader = false,
             )
         }
     }

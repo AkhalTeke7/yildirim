@@ -29,7 +29,7 @@ css = read("app/src/main/assets/remote/styles/dossier.css")
 doc = read("docs/backtest-history.md")
 
 # ---------------------------------------------------------------- shared clock
-for text in ("LOOKBACK_MONTHS = 3", "MAX_LOOKBACK_MONTHS = 12", "SEED_BARS = 6",
+for text in ("LOOKBACK_MONTHS = 1", "MAX_LOOKBACK_MONTHS = 12", "SEED_BARS = 6",
              "CONTEXT_MAX_BARS = 5_000", "MAX_CONTEXT_M1 = 400_000", "STEP_MS = 80L",
              "OFFSET_MS = 5 * 60 * MINUTE_MS", "Math.floorDiv", "SUPPORTED_MINUTES"):
     assert text in clock, f"ReplayClock.kt is missing {text}"
@@ -37,7 +37,7 @@ for minutes in ("2", "10", "45", "120", "180", "300", "MAX_MINUTES"):
     assert minutes in clock.split("SUPPORTED_MINUTES", 1)[1].split("\n", 1)[0], minutes
 assert "timeframe.barMs == 0L -> MAX_MINUTES" in clock
 assert "timeframe.barMs < MINUTE_MS -> 1" in clock
-for text in ("REPLAY_LOOKBACK_MONTHS = 3", "REPLAY_MAX_LOOKBACK_MONTHS = 12",
+for text in ("REPLAY_LOOKBACK_MONTHS = 1", "REPLAY_MAX_LOOKBACK_MONTHS = 12",
              "REPLAY_SEED_BARS = 6", "REPLAY_CONTEXT_MAX_BARS = 5_000",
              "REPLAY_STEP_MS = 80", "REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120]",
              "'1D': MAX_MINUTES", "'45M': 45", "Math.floor"):
@@ -71,13 +71,14 @@ assert "store.range(symbol, after, until, minutes)" not in routes, \
 assert "store.window(symbol, first.time, 5000)" not in routes, "the old tail-window open is gone"
 
 # ------------------------------------------------------------------ phone UI
-for text in ("var context by mutableStateOf", "var speed by mutableStateOf", "lookbackMonths",
+for text in ("var context by mutableStateOf", "var speed by mutableStateOf", "var endDate by mutableStateOf",
+             "ReplayClock.LOOKBACK_MONTHS", "fun boundChoice",
              "setTimeframeFromInterval", "cycleSpeed", "store.range(symbol, from, until, timeframe)",
              "ReplayClock.bucketEnd(next.time, timeframe)", "sessionStart = startMs",
              "val chartCandles: List<Candle>", "val timeframeLabel: String"):
     assert text in chart, f"ChartReplay.kt is missing {text}"
 for text in ("+1 candle", "Speed ${state.speed}×", "REPLAY · ${state.timeframeLabel}",
-             "Months of context before start", "top timeframe rail"):
+             "End date (YYYY-MM-DD, UTC−5, inclusive)", "top timeframe rail"):
     assert text in overlay, f"ReplayOverlay.kt is missing {text}"
 assert "listOf(1, 5, 15, 60, 240)" not in overlay, "the separate native timeframe row is gone"
 # The phone's replay anchors its window to the bucket too. Reading from the
@@ -106,7 +107,7 @@ assert ".history-timeframes" not in css, "the separate timeframe row is gone fro
 assert "execution clock always advances one minute/bar at a time" not in doc
 assert "The web replay is a separate historical chart" not in doc
 for text in ("one *displayed* candle", "top timeframe rail/dropdown", "Speed 1× / 2× / 5× / 10× / 20× / 60× / 120×",
-             "1–12 months of context", "no `1W` chip", "borrows the page's main chart"):
+             "inclusive **end date**", "no `1W` chip", "borrows the page's main chart"):
     assert text in doc, f"docs/backtest-history.md is missing {text}"
 
 print("OK — replay context, shared timeframes, one-candle steps and speed are wired on both surfaces")

@@ -34,11 +34,25 @@ assert "JmDNS.create(InetAddress.getByName(next.address), next.name)" in adverti
 assert "org.jmdns:jmdns:3.5.12" in gradle
 assert "android.permission.CHANGE_WIFI_MULTICAST_STATE" in manifest
 assert "createMulticastLock" in advertiser and "release()" in advertiser
-assert "aResponder.start(next.name, next.port)" in advertiser
+# The responder answers with the *advertised* address only. Answering with every
+# private IPv4 a phone holds (hotspot, USB tether, the carrier's NAT address) made
+# a browser try a dead address first, which is why x.local felt slower than the IP.
+assert "aResponder.start(next.name, next.port, next.address)" in advertiser
 responder = read("app/src/main/java/com/pricealert/dossier/remote/LocalMdnsResponder.kt")
 assert "created.reuseAddress = true" in responder and "created.bind(InetSocketAddress(MDNS_PORT))" in responder
 assert "joinGroup(InetSocketAddress(group, MDNS_PORT), iface)" in responder
 assert "name != hostName" in responder and "qtype != 1 && qtype != 255" in responder
+assert "fun start(name: String, port: Int, address: String" in responder
+assert "val ipv4 = LocalNetworkAddresses.of(address)" in responder
+assert "fun of(address: String): List<Inet4Address>" in responder
+# A dual-stack resolver asks AAAA too; silence makes it wait or retry, so the
+# phone answers "no such record" authoritatively and the A record is used at once.
+assert "if (qtype == 28) return emptyAnswer(query, offset)" in responder
+assert "private fun emptyAnswer(" in responder and "// QR + AA" in responder
+# Unsolicited announcements carry no question section, and unique records set the
+# cache-flush bit so a stale address cannot sit next to the current one.
+assert "return header + answers" in responder
+assert responder.count("0x80.toByte(), 1") >= 2
 assert "waitForAnnounced" in advertiser and "HostnameState.READY" in advertiser
 assert "actualHost != RemoteHostname.host(next.name)" in advertiser
 assert "@Volatile private var desired" in advertiser

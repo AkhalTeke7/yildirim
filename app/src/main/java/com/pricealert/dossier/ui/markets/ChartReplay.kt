@@ -100,7 +100,11 @@ internal class ChartReplayState(
     var pendingGap by mutableStateOf(false); private set
     var startDate by mutableStateOf(DEFAULT_START)
     var startTime by mutableStateOf("00:00")
-    var lookbackMonths by mutableStateOf(ReplayClock.LOOKBACK_MONTHS.toString())
+    /**
+     * Inclusive last day of the session (UTC−5), the same field the web prompt
+     * offers. Empty until the prompt bounds it to the downloaded range.
+     */
+    var endDate by mutableStateOf("")
     var quantity by mutableStateOf("1000")
     var spread by mutableStateOf("0")
     var fee by mutableStateOf("0")
@@ -120,6 +124,8 @@ internal class ChartReplayState(
     private var sessionEnd = 0L
 
     val hasPosition: Boolean get() = position != null
+    /** HistData's two indices are different provider CFDs, not the live OANDA feed. */
+    val differentFeed: Boolean get() = symbol == "NSXUSD" || symbol == "SPXUSD"
     val intervalValue: String get() = ReplayClock.intervalForMinutes(timeframe)
     val timeframeLabel: String get() = ReplayClock.labelForMinutes(timeframe)
     val chartCandles: List<Candle> get() = replayChartCandles(context, candles, timeframe)
@@ -186,6 +192,8 @@ internal class ChartReplayState(
                             importArchive = { label, file ->
                                 store.importArchive(symbol, label, file, progress = { count ->
                                     report("Importing $label · ${count} candles on the phone…")
+                                }, repeats = { count ->
+                                    if (count > 0) report("Skipped $count repeated minutes in $label…")
                                 }) { job?.ensureActive() }
                             },
                             checkCancelled = { job?.ensureActive() },
@@ -256,16 +264,60 @@ internal class ChartReplayState(
 
     // ---------------------------------------------------------------- replay
 
-    /** Opens the replay at the typed date and time (stamps are fixed UTC−5). */
+    /**
+     * Clamps both date fields to what the archive can serve.
+     *
+     * The earliest start still carries its one calendar month of context and the
+     * latest is the day before the reserved day; the end date defaults to that
+     * latest day and never precedes the start. Both prompts call this once the
+     * stored range is known, so neither can offer a session that would fail.
+     */
+    fun boundChoice() {
+        if (firstBarMs <= 0L || lastBarMs <= 0L) return
+        val zone = ZoneOffset.ofHours(-5)
+        val earliest = Instant.ofEpochMilli(
+            ReplayClock.earliestStartWithLookback(firstBarMs, ReplayClock.LOOKBACK_MONTHS),
+        ).atOffset(zone).toLocalDate()
+        val latest = Instant.ofEpochMilli(ReplayClock.maxStartMillis(lastBarMs)).atOffset(zone).toLocalDate()
+        if (earliest > latest) return
+        val picked = runCatching { LocalDate.parse(startDate) }.getOrNull()
+        val bounded = when {
+            picked == null || picked < earliest -> earliest
+            picked > latest -> latest
+            else -> picked
+        }
+        startDate = bounded.toString()
+        val end = runCatching { LocalDate.parse(endDate) }.getOrNull()
+        endDate = when {
+            end == null || end > latest -> latest.toString()
+            end < bounded -> bounded.toString()
+            else -> end.toString()
+        }
+    }
+
+    /**
+     * Opens the replay between the chosen UTC−5 start and the inclusive end date.
+     *
+     * One calendar month of earlier candles is the context on both surfaces, and
+     * the session ends at the chosen day (the reserved day still stays on the live
+     * chart when it comes first).
+     */
     fun open(scope: CoroutineScope) {
-        val start = runCatching {
-            LocalDate.parse(startDate).atTime(LocalTime.parse(startTime))
-                .toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
-        }.getOrNull()
-        if (start == null) {
-            message = "Enter the start as YYYY-MM-DD and HH:MM."
+        val zone = ZoneOffset.ofHours(-5)
+        val startDay = runCatching { LocalDate.parse(startDate) }.getOrNull()
+        val startClock = runCatching { LocalTime.parse(startTime) }.getOrNull()
+        val endDay = runCatching { LocalDate.parse(endDate) }.getOrNull()
+        if (startDay == null || startClock == null) {
+            message = "Choose the start as YYYY-MM-DD and HH:MM."
             return
         }
+        if (endDay == null || endDay < startDay) {
+            message = "Choose an end date on or after the start, within the available history."
+            return
+        }
+        val start = startDay.atTime(startClock).toInstant(zone).toEpochMilli()
+        // The end date is inclusive: the session stops at the end of that UTC−5 day.
+        val endExclusive = endDay.plusDays(1).atStartOfDay().toInstant(zone).toEpochMilli()
         busy = true
         scope.launch {
             try {
@@ -278,20 +330,22 @@ internal class ChartReplayState(
                         "${dayLabel(ReplayClock.maxStartMillis(newest))} — the final day stays on the chart."
                     return@launch
                 }
+                // The chosen end date and the reserved day both bound the session.
+                val ceiling = if (newest > 0L) minOf(ReplayClock.sessionCeiling(newest), endExclusive) else endExclusive
                 val first = withContext(Dispatchers.IO) { store.atOrAfter(symbol, start) }
-                if (first == null || (newest > 0L && first.time >= ReplayClock.sessionCeiling(newest))) {
-                    message = "No replayable bars at or after that moment; the final day stays on the chart."
+                if (first == null || first.time >= ceiling) {
+                    message = "No downloaded bars at or after this start within the chosen end date."
                     return@launch
                 }
-                // Whatever date the user picks, it must carry the months behind it.
-                if (oldest > 0L && !ReplayClock.hasPriorCoverage(oldest, first.time, months())) {
-                    message = "That date needs ${months()} months of earlier history. The earliest start " +
-                        "with that context is ${dayLabel(ReplayClock.earliestStartWithLookback(oldest, months()))}."
+                // Whatever date the user picks, it must carry its month of history.
+                if (oldest > 0L && !ReplayClock.hasPriorCoverage(oldest, first.time, ReplayClock.LOOKBACK_MONTHS)) {
+                    message = "That date needs ${ReplayClock.LOOKBACK_MONTHS} month of earlier history. The earliest start " +
+                        "with that context is ${dayLabel(ReplayClock.earliestStartWithLookback(oldest, ReplayClock.LOOKBACK_MONTHS))}."
                     return@launch
                 }
                 startMs = first.time
                 val seed = withContext(Dispatchers.IO) {
-                    store.range(symbol, startMs - 1, ReplayClock.sessionCeiling(newest), ReplayClock.SEED_BARS)
+                    store.range(symbol, startMs - 1, ceiling, ReplayClock.SEED_BARS)
                 }
                 val freshContext = withContext(Dispatchers.IO) { contextFor(timeframe) }
                 candles = seed
@@ -299,14 +353,14 @@ internal class ChartReplayState(
                 context = freshContext
                 // Progress begins at the chosen start; the context is only a lookback.
                 sessionStart = startMs
-                // The replay stops where the reserved day begins; it is never revealed.
-                sessionEnd = ReplayClock.sessionCeiling(newest).coerceAtLeast(first.time)
+                // The replay stops at the end date, or where the reserved day begins.
+                sessionEnd = ceiling
                 position = null; trades = emptyList(); pendingGap = false
                 openPositionHasGap = false; uncertainCount = 0
                 progress = 0f
                 active = true
                 updateProgress()
-                message = "Replay at ${firstLabel()} UTC−5 · ${freshContext.size} context candles · one $timeframeLabel candle per step."
+                message = "Replay ready · ${freshContext.size} context candles · one $timeframeLabel candle per step."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -357,15 +411,16 @@ internal class ChartReplayState(
         busy = true
         val previous = simTail.last()
         try {
-            // However long the session plays, the reserved day is never revealed.
+            // However long the session plays, neither the chosen end date nor the
+            // reserved day is ever revealed.
             if (previous.time >= sessionEnd) {
-                message = "End of the offered history — the newest downloaded day stays on the chart."
+                message = "End of the selected replay period."
                 running = false
                 return false
             }
             val next = withContext(Dispatchers.IO) { store.next(symbol, previous.time) }
             if (next == null || next.time >= sessionEnd) {
-                message = "End of the offered history — the newest downloaded day stays on the chart."
+                message = "End of the selected replay period."
                 running = false
                 return false
             }
@@ -574,12 +629,9 @@ internal class ChartReplayState(
         busy = false
     }
 
-    private fun months(): Int = (lookbackMonths.toIntOrNull() ?: ReplayClock.LOOKBACK_MONTHS)
-        .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
-
     /** Calendar lookback, aggregated to [minutes] and capped for the chart. */
     private fun contextFor(minutes: Int): List<Candle> {
-        val from = ReplayClock.lookbackStart(startMs, months())
+        val from = ReplayClock.lookbackStart(startMs, ReplayClock.LOOKBACK_MONTHS)
         val until = ReplayClock.bucketStart(startMs, minutes)
         return store.aggregate(symbol, from, until, minutes)
     }

@@ -1077,14 +1077,18 @@ private fun MarketCard(
                 // a one-shot feed for the timeframe — the tools ride along.
                 val tfCaptures = withContext(Dispatchers.IO) {
                     selectedTimeframes.mapNotNull { option ->
-                        val candles = if (replaying && replay != null) {
+                        val timeframe = ChartTimeframe.of(option.interval) ?: return@mapNotNull null
+                        var candles = if (replaying && replay != null) {
                             replay.candlesAt(ReplayClock.minutesForInterval(option.interval))
                         } else {
-                            CandleSnapshotter.recent(
-                                context,
-                                market.symbol,
-                                ChartTimeframe.of(option.interval) ?: return@mapNotNull null,
-                            )
+                            CandleSnapshotter.recent(context, market.symbol, timeframe)
+                        }
+                        // A feed that was only just opened can come back with the
+                        // series still filling in, and one missing picture became
+                        // the "N could not be rendered" toast. One retry reads the
+                        // feed the first call already opened.
+                        if (!replaying && candles.count { it.close.isFinite() && it.close > 0.0 } < 2) {
+                            candles = CandleSnapshotter.recent(context, market.symbol, timeframe)
                         }
                         if (candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
                         JournalTimeframeImage(

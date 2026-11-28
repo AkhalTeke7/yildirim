@@ -93,6 +93,9 @@ export const getProviders = () => get('/api/ai/providers');
 /** Classic saves with POST /api/ai/providers and a body that carries `id`. */
 export const saveProvider = (draft) => post('/api/ai/providers', draft);
 export const activateProvider = (id) => post('/api/ai/providers/activate', { id });
+/** A named credential is activated and removed by its own id. */
+export const activateKey = (keyId) => post('/api/ai/providers/activate', { keyId });
+export const removeKey = (keyId) => del(`/api/ai/providers/${encodeURIComponent(keyId)}`);
 export const testProvider = (id) => post('/api/ai/providers/test', { id });
 export const removeProvider = (id) => del(`/api/ai/providers/${encodeURIComponent(id)}`);
 

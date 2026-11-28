@@ -3311,6 +3311,18 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-provider-dialog__notice { padding: 10px 12px; border-radius: 12px; background: var(--ghost); }
 .b-provider-dialog__active { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
 .b-provider-dialog__actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+/* The key page: each stored credential is one named row, so "OpenAI" and
+   "OpenAI 2" are told apart before either is used. Ink stays on the sheet's
+   own surface, never a page token borrowed from another tile. */
+.b-provider-keys { display: grid; gap: 10px; }
+.b-provider-dialog__intro-copy { margin: 0; color: var(--ink-dim); font: 400 12px/1.5 'Inter', sans-serif; }
+.b-provider-key { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 13px 15px; border: 1px solid var(--hairline); border-radius: 18px; background: var(--surface-2); }
+.b-provider-key.is-active { border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline)); background: var(--ghost); }
+.b-provider-key__identity { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.b-provider-key__name { font: 700 15px/1.2 'Space Grotesk', sans-serif; color: var(--ink); overflow-wrap: anywhere; }
+.b-provider-key__meta { font: 500 10.5px/1.4 'JetBrains Mono', monospace; color: var(--ink-dim); overflow-wrap: anywhere; }
+.b-provider-key__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+@media (max-width: 420px) { .b-provider-key__actions { width: 100%; margin-inline-start: 0; } }
 @media (max-width: 400px) { .b-provider-card__description { max-width: 100%; } .b-provider-dialog__actions { grid-template-columns: 1fr 1fr; } }
 
 /* Checklist: Persian text stays legible and joins correctly, without Latin tracking. */

@@ -500,6 +500,22 @@ object RemoteJson {
                     .put("apiKey", maskKey(config.apiKey) ?: ""),
             )
         }
+        // Named credentials, masked: the list screen needs the names and which
+        // one is live, never the secrets.
+        val keys = JSONArray()
+        settings.keys.forEach { key ->
+            keys.put(
+                JSONObject()
+                    .put("id", key.id)
+                    .put("providerId", key.providerId)
+                    .put("name", key.name)
+                    .put("model", key.model)
+                    .put("baseUrl", key.baseUrl)
+                    .put("hasKey", key.apiKey.isNotBlank())
+                    .put("apiKey", maskKey(key.apiKey) ?: "")
+                    .put("active", key.id == settings.activeKey),
+            )
+        }
         return JSONObject()
             .put("themeMode", settings.themeMode.name)
             .put("uiStyle", settings.uiStyle.name)
@@ -510,6 +526,8 @@ object RemoteJson {
             .put("language", "en")
             .put("hiddenPairs", JSONArray(settings.hiddenPairs))
             .put("activeProvider", settings.activeProvider)
+            .put("activeKey", settings.activeKey)
+            .put("keys", keys)
             .put("providers", providers)
             .put("telegramConfigured", settings.telegramBotToken.isNotBlank())
             .put("telegramBotToken", maskKey(settings.telegramBotToken) ?: "")

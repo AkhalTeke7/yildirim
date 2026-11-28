@@ -79,6 +79,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
   let skills = [];
   let providers = [];
   let activeProvider = 'demo';
+  let activeKey = 'demo';
   let activeSkill = null;
   let messages = [];
   let streaming = null; // { runId, skillId, text, tools }
@@ -100,6 +101,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
   const providerPanel = createProviderPanel(providerRoot, (payload) => {
     providers = payload.providers || [];
     activeProvider = payload.active || 'demo';
+    activeKey = payload.activeKey || 'demo';
     renderComposer();
   });
 
@@ -351,9 +353,13 @@ export default async function aiView(ctx, container, feature, params = {}) {
   function providerLabel() {
     if (activeProvider === 'demo') return 'DEMO CHANNEL';
     const entry = providers.find((provider) => provider.id === activeProvider);
-    const name = entry?.requiresBaseUrl && entry?.customBaseUrl ? 'CUSTOM ENDPOINT' : (entry?.name || activeProvider);
-    const model = (entry?.model || entry?.defaultModel || '').trim();
-    return `${name}${model ? ` · ${model}` : ''}`.toUpperCase();
+    const keys = entry?.keys || [];
+    const key = keys.find((item) => item.id === activeKey) || keys[0] || null;
+    const name = entry?.requiresBaseUrl && (key?.baseUrl || entry?.customBaseUrl) ? 'CUSTOM ENDPOINT' : (entry?.name || activeProvider);
+    // With more than one key the label names the live one.
+    const model = (key?.model || entry?.model || entry?.defaultModel || '').trim();
+    const which = key && keys.length > 1 ? ` · ${key.name}` : '';
+    return `${name}${which}${model ? ` · ${model}` : ''}`.toUpperCase();
   }
 
   function renderComposer() {
@@ -512,6 +518,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
   off.push(ctx.bus.on('settings.changed', (data) => {
     if (!data?.activeProvider) return;
     activeProvider = data.activeProvider;
+    activeKey = data.activeKey || activeKey;
     renderComposer();
   }));
 

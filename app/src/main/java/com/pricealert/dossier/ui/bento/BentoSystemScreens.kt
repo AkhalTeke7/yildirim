@@ -61,6 +61,7 @@ import com.pricealert.dossier.data.admin.ArticleParser
 import com.pricealert.dossier.data.admin.FeedbackRelay
 import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
+import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.ui.admin.InboxArticleSheet
 import com.pricealert.dossier.ui.admin.InboxFormat
 import com.pricealert.dossier.ui.admin.inboxTextAlignFor
@@ -173,6 +174,10 @@ fun BentoSettingsScreen(
     var providerKeys by remember { mutableStateOf(emptyMap<String, String>()) }
     var providerModels by remember { mutableStateOf(emptyMap<String, String>()) }
     var providerUrls by remember { mutableStateOf(emptyMap<String, String>()) }
+    var providerNames by remember { mutableStateOf(emptyMap<String, String>()) }
+    // Which credential a provider card is editing: a key id, "" for a new key,
+    // absent when the card is just showing its list.
+    var providerEditing by remember { mutableStateOf(emptyMap<String, String>()) }
     var skillsSheet by remember { mutableStateOf(false) }
     var workspaceSheet by remember { mutableStateOf(false) }
     var skillName by remember { mutableStateOf("") }
@@ -339,16 +344,30 @@ fun BentoSettingsScreen(
                 if (focusedCustomProvider) {
                     BentoPillButton("All AI providers", { onNavigate("settings/ai") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "chevronLeft")
                 } else {
-                    BentoHint("All providers · " + PROVIDER_CATALOG.count { it.keyless || settings.providers[it.id]?.apiKey?.isNotBlank() == true } + " of " + PROVIDER_CATALOG.size + " ready. Add a key here to configure another provider.")
+                    BentoHint(
+                    "All providers · " + PROVIDER_CATALOG.count { catalog -> catalog.keyless || settings.keysFor(catalog.id).any { it.apiKey.isNotBlank() } } +
+                        " of " + PROVIDER_CATALOG.size + " ready · " +
+                        (if (settings.keys.size == 1) "1 key stored." else "${settings.keys.size} keys stored.") +
+                        " Add a key here to configure another provider.",
+                )
                 }
                 val providerCatalog = if (focusedCustomProvider) PROVIDER_CATALOG.filter { it.id == "custom" }
                     else PROVIDER_CATALOG
                 providerCatalog.forEach { catalog ->
-                    val savedConfig = settings.providers[catalog.id]
-                    val saved = savedConfig?.apiKey?.isNotBlank() == true
+                    val keys = settings.keysFor(catalog.id)
+                    val editingId = providerEditing[catalog.id]
+                    val editingKey = editingId?.let { id -> keys.firstOrNull { it.id == id } }
                     val isActive = catalog.id == settings.activeProvider
-                    val modelValue = providerModels[catalog.id] ?: savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel
-                    val baseUrlValue = providerUrls[catalog.id] ?: savedConfig?.baseUrl?.takeIf { it.isNotBlank() } ?: catalog.baseUrl
+                    val saved = keys.any { it.apiKey.isNotBlank() }
+                    // A blank field keeps what the credential already holds, so an
+                    // edited endpoint is never wiped by an untouched input.
+                    val modelValue = providerModels[catalog.id]
+                        ?: editingKey?.model?.takeIf { it.isNotBlank() }
+                        ?: catalog.defaultModel
+                    val baseUrlValue = providerUrls[catalog.id]
+                        ?: editingKey?.baseUrl?.takeIf { it.isNotBlank() }
+                        ?: catalog.baseUrl
+                    val nameValue = providerNames[catalog.id] ?: editingKey?.name.orEmpty()
                     BentoTileCard(
                         wide = true,
                         tone = if (isActive) BentoTone.LIME else BentoTone.SURFACE,
@@ -366,27 +385,132 @@ fun BentoSettingsScreen(
                                 BentoValue(catalog.name, fontSize = 19.sp)
                                 BentoHint(catalog.hint)
                             }
-                            BentoChip(if (isActive) "Active" else if (catalog.keyless) "No key needed" else if (saved) "Saved" else "No key", active = isActive || saved, outline = saved, sm = true)
+                            BentoChip(
+                                when {
+                                    isActive -> "Active"
+                                    catalog.keyless -> "No key needed"
+                                    keys.size > 1 -> "${keys.size} keys"
+                                    saved -> "Saved"
+                                    else -> "No key"
+                                },
+                                active = isActive || saved,
+                                outline = saved,
+                                sm = true,
+                            )
                         }
                         if (!catalog.keyless) {
-                            BentoInput(providerKeys[catalog.id].orEmpty(), { providerKeys = providerKeys + (catalog.id to it) }, "API key", password = true)
-                            BentoInput(modelValue, { providerModels = providerModels + (catalog.id to it) }, "Model")
-                            if (catalog.freeModel.isNotBlank()) {
-                                BentoPillButton(catalog.freeLabel, { providerModels = providerModels + (catalog.id to catalog.freeModel); providerUrls = providerUrls + (catalog.id to catalog.baseUrl) }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sparkles")
+                            // The credentials first, each under its own name — the
+                            // list is the part that says how many there are.
+                            if (keys.isEmpty()) {
+                                BentoHint("No keys yet — add the first one.")
                             }
-                            BentoHint(catalog.freeNote)
-                            if (catalog.requiresBaseUrl) {
-                                BentoInput(baseUrlValue, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
+                            keys.forEach { key ->
+                                val live = key.id == settings.activeKey
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            providerEditing = providerEditing + (catalog.id to key.id)
+                                            providerNames = providerNames + (catalog.id to key.name)
+                                            providerKeys = providerKeys + (catalog.id to "")
+                                            providerModels = providerModels + (catalog.id to key.model.ifBlank { catalog.defaultModel })
+                                            providerUrls = providerUrls + (catalog.id to key.baseUrl.ifBlank { catalog.baseUrl })
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        BentoHint(
+                                            (if (live) "● " else "○ ") + key.name,
+                                        )
+                                        BentoHint(
+                                            listOfNotNull(
+                                                key.apiKey.takeIf { it.isNotBlank() }?.let { maskKey(it) },
+                                                key.model.ifBlank { catalog.defaultModel }.ifBlank { null },
+                                            ).joinToString(" · "),
+                                        )
+                                    }
+                                    if (!live) {
+                                        BentoPillButton(
+                                            "Use",
+                                            { settingsViewModel.activateKey(key) },
+                                            Modifier,
+                                            BentoButtonVariant.QUIET,
+                                            "check",
+                                            enabled = key.apiKey.isNotBlank(),
+                                        )
+                                    }
+                                }
                             }
-                            BentoPillButton("Save provider", {
-                                settingsViewModel.saveProvider(
-                                    catalog,
-                                    providerKeys[catalog.id].orEmpty(),
-                                    modelValue.ifBlank { savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel },
-                                    baseUrlValue,
-                                    isActive,
+                            if (keys.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BentoPillButton("Add another key", {
+                                        providerEditing = providerEditing + (catalog.id to "")
+                                        providerNames = providerNames + (catalog.id to "")
+                                        providerKeys = providerKeys + (catalog.id to "")
+                                        providerModels = providerModels + (catalog.id to catalog.defaultModel)
+                                        providerUrls = providerUrls + (catalog.id to catalog.baseUrl)
+                                    }, Modifier.weight(1f), BentoButtonVariant.QUIET, "plus")
+                                    BentoPillButton("Clear provider", {
+                                        settingsViewModel.removeProvider(catalog)
+                                    }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
+                                }
+                            }
+                            if (editingId != null || keys.isEmpty()) {
+                                BentoInput(nameValue, { providerNames = providerNames + (catalog.id to it) }, "Key name")
+                                BentoInput(providerKeys[catalog.id].orEmpty(), { providerKeys = providerKeys + (catalog.id to it) }, "API key", password = true)
+                                BentoInput(modelValue, { providerModels = providerModels + (catalog.id to it) }, "Model")
+                                if (catalog.freeModel.isNotBlank()) {
+                                    BentoPillButton(catalog.freeLabel, { providerModels = providerModels + (catalog.id to catalog.freeModel); providerUrls = providerUrls + (catalog.id to catalog.baseUrl) }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sparkles")
+                                }
+                                BentoHint(catalog.freeNote)
+                                if (catalog.requiresBaseUrl) {
+                                    BentoInput(baseUrlValue, { providerUrls = providerUrls + (catalog.id to it) }, "Base URL")
+                                }
+                                val keyModel = modelValue.ifBlank { editingKey?.model ?: catalog.defaultModel }
+                                BentoPillButton(
+                                    if (editingKey == null) "Add key" else "Save key",
+                                    {
+                                        val target = editingKey
+                                        val asNew = target == null
+                                        val typedKey = providerKeys[catalog.id].orEmpty()
+                                        val typedModel = keyModel
+                                        val typedUrl = baseUrlValue
+                                        val typedName = providerNames[catalog.id].orEmpty()
+                                        // Saving closes the editor: the card goes back to
+                                        // its list, with the new name on it.
+                                        providerEditing = providerEditing - catalog.id
+                                        providerKeys = providerKeys - catalog.id
+                                        providerModels = providerModels - catalog.id
+                                        providerUrls = providerUrls - catalog.id
+                                        providerNames = providerNames - catalog.id
+                                        settingsViewModel.saveProvider(
+                                            catalog,
+                                            typedKey,
+                                            typedModel,
+                                            typedUrl,
+                                            makeActive = asNew && keys.isEmpty() || target?.id == settings.activeKey,
+                                            keyId = target?.id,
+                                            newKey = asNew,
+                                            name = typedName,
+                                        )
+                                    },
+                                    Modifier.fillMaxWidth(),
+                                    if (editingKey == null) BentoButtonVariant.ACTION else BentoButtonVariant.QUIET,
+                                    "key",
                                 )
-                            }, Modifier.fillMaxWidth(), if (isActive) BentoButtonVariant.QUIET else BentoButtonVariant.ACTION, "key")
+                                if (editingKey != null) {
+                                    BentoPillButton("Cancel", {
+                                        providerEditing = providerEditing - catalog.id
+                                        providerKeys = providerKeys - catalog.id
+                                        providerModels = providerModels - catalog.id
+                                        providerUrls = providerUrls - catalog.id
+                                        providerNames = providerNames - catalog.id
+                                    }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "chevronLeft")
+                                }
+                            }
                         } else {
                             BentoHint("This provider works without an API key.")
                         }
@@ -395,13 +519,21 @@ fun BentoSettingsScreen(
                                 settingsViewModel.testProvider(
                                     catalog,
                                     providerKeys[catalog.id].orEmpty(),
-                                    modelValue.ifBlank { savedConfig?.model?.takeIf { it.isNotBlank() } ?: catalog.defaultModel },
+                                    modelValue.ifBlank { catalog.defaultModel },
                                     baseUrlValue,
+                                    keyId = editingKey?.id ?: keys.firstOrNull()?.id,
                                 )
                             }, Modifier.weight(1f), BentoButtonVariant.GHOST, "send")
-                            BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "check", enabled = !isActive && (saved || catalog.keyless))
-                            if (savedConfig != null) {
-                                BentoPillButton("Remove", { settingsViewModel.removeProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
+                            BentoPillButton("Activate", {
+                                val target = keys.firstOrNull { it.apiKey.isNotBlank() }
+                                if (target != null) settingsViewModel.activateKey(target)
+                                else settingsViewModel.activateProvider(catalog)
+                            }, Modifier.weight(1f), BentoButtonVariant.QUIET, "check", enabled = !isActive && (saved || catalog.keyless))
+                            if (keys.isNotEmpty()) {
+                                BentoPillButton("Remove", {
+                                    keys.firstOrNull { it.id == settings.activeKey }?.let { settingsViewModel.removeKey(it) }
+                                        ?: keys.firstOrNull()?.let { settingsViewModel.removeKey(it) }
+                                }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
                             }
                         }
                     }

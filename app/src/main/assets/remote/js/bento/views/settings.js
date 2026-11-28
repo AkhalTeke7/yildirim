@@ -11,6 +11,7 @@
 import {
   report, getSettings, getChannels, testChannel, saveMessaging,
   getProviders, saveProvider, activateProvider, testProvider, removeProvider,
+  activateKey, removeKey,
   getSkills, saveSkill, deleteSkill,
 } from '../actions.js';
 import { createStyleChoices } from '../../ui-style.js';
@@ -232,6 +233,11 @@ async function bots(ctx) {
 
 /* -------------------------------------------------------- AI provider keys */
 
+/**
+ * Every provider owns a *list* of named credentials. The provider tile answers
+ * "how many keys"; the key page answers "which ones", with the names the user
+ * gave them, and the editor writes exactly one of those keys.
+ */
 async function providers(ctx, focusedProviderId = null) {
   const payload = await getProviders();
   const page = el('div', { class: 'b-stack' });
@@ -242,11 +248,12 @@ async function providers(ctx, focusedProviderId = null) {
     const readyRows = allRows.filter(ready);
     const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
     const artworks = settingsArtworks(rows.length);
+    const keyTotal = allRows.reduce((sum, entry) => sum + (entry.keys || []).length, 0);
     return [
       crumb('Settings / AI', () => ctx.go('settings')),
       titleRow(focusedProviderId === 'custom' ? 'Custom API endpoint' : 'AI providers'),
       focusedProviderId ? btn('All AI providers', { sm: true, variant: 'ghost', icon: 'chevronLeft', onClick: () => ctx.go('settings/ai') })
-        : hint(`${readyRows.length} of ${allRows.length} providers have a key or need none. Configure any provider here; keys stay on the phone.`),
+        : hint(`${readyRows.length} of ${allRows.length} providers are ready · ${keyTotal === 1 ? '1 key stored' : `${keyTotal} keys stored`}. Each key keeps its own name, model and endpoint; one of them is live in chat.`),
       ...rows.map((provider, index) => tile({
         tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, pad: 'lg', class: 'b-provider-card',
       },
@@ -255,19 +262,21 @@ async function providers(ctx, focusedProviderId = null) {
           el('span', { class: 'b-provider-card__mark', 'aria-hidden': 'true', text: provider.name.slice(0, 1).toUpperCase() }),
           el('div', { class: 'b-provider-card__identity' },
             el('strong', { class: 'b-provider-card__name', text: provider.name }),
-            el('span', { class: 'b-provider-card__status', text: provider.keyless ? 'No key needed' : provider.hasKey ? 'Key saved on phone' : 'no key · not configured' })),
+            el('span', { class: 'b-provider-card__status', text: provider.keyless ? 'No key needed' : keySummary(provider) })),
           provider.active ? chip('active', { sm: true, active: true }) : null),
         el('p', { class: 'b-provider-card__description', text: provider.hint || 'Connect a provider to your workspace' }),
         el('div', { class: 'b-provider-card__footer' },
           el('span', { class: 'b-provider-card__model', text: provider.model || provider.defaultModel || 'Choose a model' }),
           el('div', { class: 'b-row b-row--wrap' },
-            provider.keyless ? null : btn('Configure', { sm: true, variant: 'ghost', onClick: () => openProvider(ctx, provider, reload) }),
+            provider.keyless ? null : btn(provider.hasKey ? `Keys · ${(provider.keys || []).length}` : 'Add a key', {
+              sm: true, variant: 'ghost', onClick: () => openKeys(ctx, provider.id, reload),
+            }),
             provider.active || !ready(provider) ? null : btn('Activate', { sm: true, onClick: () => report(ctx,
               () => activateProvider(provider.id), `${provider.name} is the active provider`).then(reload) }),
             provider.hasKey ? btn('Test', { sm: true, variant: 'ghost', onClick: () => report(ctx,
               () => testProvider(provider.id), 'The provider answered') }) : null,
-            provider.saved ? btn('Remove', { sm: true, variant: 'ghost', onClick: () => report(ctx,
-              () => removeProvider(provider.id), `${provider.name} key removed`).then(reload) }) : null)))),
+            provider.saved ? btn('Remove all', { sm: true, variant: 'ghost', onClick: () => report(ctx,
+              () => removeProvider(provider.id), `${provider.name} keys removed`).then(reload) }) : null)))),
     ];
   }
 
@@ -280,16 +289,84 @@ async function providers(ctx, focusedProviderId = null) {
   render(page, ...body());
   if (focusedProviderId) {
     const provider = (payload.providers || []).find((entry) => entry.id === focusedProviderId);
-    if (provider) openProvider(ctx, provider, reload);
+    if (provider) openKeys(ctx, provider.id, reload);
   }
   return page;
 }
 
-/** Classic's provider dialog, drawn with Bento tiles. */
-export function openProvider(ctx, provider, reload) {
+function keySummary(provider) {
+  const keys = provider.keys || [];
+  if (!keys.length) return 'no key · not configured';
+  if (keys.length === 1) return '1 key saved on phone';
+  return `${keys.length} keys saved on phone`;
+}
+
+async function providerById(ctx, providerId) {
+  const payload = await getProviders();
+  return (payload.providers || []).find((entry) => entry.id === providerId) || null;
+}
+
+/**
+ * The key page: the provider's credentials under their own names, each one
+ * usable, editable and removable on its own. It repaints itself after every
+ * change, so saving a key lands back here with the new name in the list.
+ */
+export async function openKeys(ctx, providerId, reload) {
+  let provider = await providerById(ctx, providerId);
+  if (!provider) return null;
+  const list = el('div', { class: 'b-provider-keys' });
+  const sheet = openSheet({
+    eyebrow: 'AI provider · credentials',
+    title: `${provider.name} keys`,
+    body: el('div', { class: 'b-stack' }, list),
+  });
+  sheet.panel.classList.add('b-provider-sheet');
+
+  const refresh = async (announce) => {
+    provider = (await providerById(ctx, providerId)) || provider;
+    paint();
+    if (announce) ctx.toast(announce);
+    await reload?.();
+  };
+
+  const paint = () => {
+    const keys = provider.keys || [];
+    render(list,
+      el('p', { class: 'b-provider-dialog__intro-copy', text: keys.length
+        ? 'One of these credentials answers in chat. Each keeps its own model and endpoint.'
+        : 'No keys yet. Add one and it becomes that provider’s first credential.' }),
+      ...keys.map((key) => el('div', { class: `b-provider-key${key.active ? ' is-active' : ''}` },
+        el('div', { class: 'b-provider-key__identity' },
+          el('strong', { class: 'b-provider-key__name', text: key.name }),
+          el('span', { class: 'b-provider-key__meta', text: [key.apiKey || 'key hidden', key.model || provider.defaultModel].filter(Boolean).join(' · ') })),
+        el('div', { class: 'b-provider-key__actions' },
+          key.active ? chip('in use', { sm: true, active: true }) : btn('Use', { sm: true, onClick: async () => {
+            const done = await report(ctx, () => activateKey(key.id), `${key.name} is live in chat`);
+            if (done.ok) await refresh();
+          } }),
+          btn('Rename', { sm: true, variant: 'ghost', onClick: () => openKeyEditor(ctx, provider, key, refresh) }),
+          btn('Remove', { sm: true, variant: 'ghost', onClick: async () => {
+            const done = await report(ctx, () => removeKey(key.id), `${key.name} removed`);
+            if (done.ok) await refresh();
+          } })))),
+      btn('Add a key', { icon: 'plus', wide: true, onClick: () => openKeyEditor(ctx, provider, null, refresh) }));
+  };
+
+  paint();
+  return sheet;
+}
+
+/**
+ * One credential, by its name. Saving closes this sheet and leaves the key page
+ * open and repainted — the added key shows up where the list is.
+ */
+export function openKeyEditor(ctx, provider, key, onSaved, reload) {
   const draft = {
-    apiKey: '', model: provider.model || provider.defaultModel || '',
-    baseUrl: provider.customBaseUrl || provider.baseUrl || '', makeActive: Boolean(provider.active),
+    name: key?.name || '',
+    apiKey: '',
+    model: key?.model || provider.defaultModel || '',
+    baseUrl: key?.baseUrl || provider.baseUrl || '',
+    makeActive: key ? Boolean(key.active) : !(provider.keys || []).length,
   };
   const fieldControl = (title, value, placeholder, onInput, type = 'text') => {
     const control = el('input', { class: 'b-provider-dialog__input', type, value,
@@ -298,21 +375,32 @@ export function openProvider(ctx, provider, reload) {
     control.addEventListener('input', () => onInput(control.value));
     return control;
   };
-  const key = fieldControl('API key', '', 'Paste API key or type clear to remove', (value) => { draft.apiKey = value; }, 'password');
+  const name = fieldControl('Key name', draft.name, `e.g. ${provider.name} 2`, (value) => { draft.name = value; });
+  const keyInput = fieldControl('API key', '', key?.hasKey ? `Stored key ${key.apiKey || '••••••'}` : 'Paste API key or type clear to remove', (value) => { draft.apiKey = value; }, 'password');
   const model = fieldControl('Model', draft.model, 'Model identifier', (value) => { draft.model = value; });
   const baseUrl = fieldControl(provider.requiresBaseUrl ? 'Custom API endpoint · Base URL' : 'Endpoint · HTTPS base URL',
     draft.baseUrl, 'https://…/v1', (value) => { draft.baseUrl = value; });
   const row = (title, control, copy) => el('label', { class: 'b-provider-dialog__field' },
     el('span', { class: 'b-provider-dialog__label', text: title }), control,
     copy ? el('span', { class: 'b-provider-dialog__hint', text: copy }) : null);
+  const payload = () => ({
+    id: provider.id, keyId: key?.id, newKey: key ? false : true,
+    name: draft.name, apiKey: draft.apiKey, model: draft.model, baseUrl: draft.baseUrl,
+    makeActive: draft.makeActive,
+  });
   const sheet = openSheet({
-    eyebrow: 'AI provider · secure connection', title: provider.name,
+    // Stacked over the key page: saving closes this editor and the list is
+    // still there, repainted — that is the "close, then look at the list" step.
+    stack: true,
+    eyebrow: key ? 'AI provider · edit key' : 'AI provider · new key',
+    title: key ? key.name : `${provider.name} — new key`,
     body: el('div', { class: 'b-provider-dialog' },
       el('div', { class: 'b-provider-dialog__intro' },
         el('span', { class: 'b-provider-dialog__icon' }, icon('key', 20, { bare: true })),
-        el('div', {}, el('strong', { text: provider.hasKey ? 'Key saved on your phone' : 'Connect your account' }),
-          el('p', { text: provider.hasKey ? 'Leave the key blank to keep it, or type clear to remove it.' : 'Your credential stays on your phone and is sent to the selected endpoint.' }))),
-      row('API key', key, provider.hasKey ? `Stored key ${provider.apiKey || '••••••'}` : 'Your key is never shown again.'),
+        el('div', {}, el('strong', { text: key?.hasKey ? 'Key saved on your phone' : 'Connect your account' }),
+          el('p', { text: key?.hasKey ? 'Leave the key blank to keep it, or type clear to remove it.' : 'Your credential stays on your phone and is sent to the selected endpoint.' }))),
+      row('Name', name, 'This is how the key is listed. Two OpenAI keys need two names.'),
+      row('API key', keyInput, key?.hasKey ? `Stored key ${key.apiKey || '••••••'}` : 'Your key is never shown again.'),
       row('Model', model, 'Enter the exact model ID supported by this provider.'),
       provider.freeModel ? btn(provider.freeLabel || 'Use free model router', { variant: 'quiet', icon: 'sparkles', bareIcon: true, onClick: () => {
         draft.model = provider.freeModel; model.value = draft.model;
@@ -321,24 +409,35 @@ export function openProvider(ctx, provider, reload) {
       el('p', { class: 'b-provider-dialog__notice', text: provider.freeNote || 'Free access depends on your account and provider pricing; check before use.' }),
       row('Endpoint', baseUrl, 'Use an HTTPS endpoint you trust.'),
       el('label', { class: 'b-provider-dialog__active' }, toggle(draft.makeActive, (value) => { draft.makeActive = value; }),
-        el('span', { text: 'Use this provider in chat' })),
+        el('span', { text: 'Use this key in chat' })),
       el('div', { class: 'b-provider-dialog__actions' },
         btn('Test', { variant: 'ghost', onClick: async () => {
-          if (draft.apiKey && !draft.apiKey.includes('\u2022')) {
-            const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id, makeActive: false }), 'Key stored');
-            if (!saved.ok) return;
+          // A new key has nothing stored to test, so it is saved first.
+          if (!key && draft.apiKey && !draft.apiKey.includes('\u2022')) {
+            const stored = await report(ctx, () => saveProvider({ ...payload(), makeActive: false }), 'Key stored');
+            if (!stored.ok) return;
           }
-          await report(ctx, () => testProvider(provider.id), 'The provider answered');
+          await report(ctx, () => testProvider(key?.id || provider.id), 'The provider answered');
         } }),
         btn('Save key', { icon: 'check', bareIcon: true, onClick: async () => {
-          const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id }), `${provider.name} stored on the phone`);
+          const saved = await report(ctx, () => saveProvider(payload()), `${draft.name || provider.name} stored on the phone`);
           if (!saved.ok) return;
-          ctx.closeSheet();
-          await reload();
+          // `openSheet`'s return value is the handle; the internal sheet is
+          // what `closeSheet` knows, so close through the handle.
+          sheet.close();
+          if (onSaved) await onSaved();
+          else await reload?.();
         } }))),
   });
   sheet.panel.classList.add('b-provider-sheet');
   return sheet;
+}
+
+/** Classic's provider dialog, drawn with Bento tiles — now one key at a time. */
+export function openProvider(ctx, provider, reload, keyId) {
+  const keys = provider.keys || [];
+  const key = keyId ? keys.find((entry) => entry.id === keyId) : keys[0] || null;
+  return openKeyEditor(ctx, provider, key, null, reload);
 }
 
 /* ------------------------------------------------------------- AI skills */

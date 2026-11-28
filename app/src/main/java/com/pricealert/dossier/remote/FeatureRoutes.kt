@@ -12,7 +12,8 @@ import com.pricealert.dossier.backtest.ReplayStore
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
-import com.pricealert.dossier.data.ProviderConfig
+import com.pricealert.dossier.data.ProviderKey
+import com.pricealert.dossier.data.toConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.checklist.ChecklistItem
 import com.pricealert.dossier.data.checklist.ChecklistCategory
@@ -2293,10 +2294,12 @@ private fun Route.aiRoutes(deps: ServerDeps) {
             call.json(
                 JSONObject()
                     .put("active", settings.activeProvider)
+                    .put("activeKey", settings.activeKey)
                     .put(
                         "providers",
                         jsonArray(PROVIDER_CATALOG) { catalog ->
-                            val saved = settings.providers[catalog.id]
+                            val saved = settings.primaryKey(catalog.id)
+                            val keys = settings.keysFor(catalog.id)
                             JSONObject()
                                 .put("id", catalog.id)
                                 .put("name", catalog.name)
@@ -2318,6 +2321,11 @@ private fun Route.aiRoutes(deps: ServerDeps) {
                                 .put("model", saved?.model ?: "")
                                 .put("customBaseUrl", saved?.baseUrl ?: "")
                                 .put("active", settings.activeProvider == catalog.id)
+                                // Every named credential for this provider. The
+                                // fields above stay for screens that still speak
+                                // of "the" key; they describe the first one.
+                                .put("keyCount", keys.size)
+                                .put("keys", jsonArray(keys) { keyJson(it, settings.activeKey) })
                         },
                     ),
             )
@@ -2341,55 +2349,138 @@ private fun Route.aiRoutes(deps: ServerDeps) {
                 return@post
             }
             val settings = deps.app.settings.settings.first()
-            val stored = settings.providers[id]
-            val submitted = body.rawText("apiKey", 400)
-            val key = when {
-                submitted.isBlank() -> stored?.apiKey ?: ""
-                submitted.equals("clear", ignoreCase = true) -> ""
-                else -> submitted
+            // Which credential is being written: an explicit `keyId`, the
+            // provider's first key (the old behaviour), or a brand-new one when
+            // the browser asks to add another with `newKey`.
+            val addKey = (body.bool("newKey", false) || body.bool("addKey", false)) && body.text("keyId", Limits.NAME).isBlank()
+            val wantedKeyId = body.text("keyId", Limits.NAME)
+            val stored = when {
+                addKey -> null
+                wantedKeyId.isNotBlank() -> settings.keyById(wantedKeyId)
+                    ?: settings.primaryKey(id)
+                else -> settings.primaryKey(id)
             }
-            if (key.isNotBlank()) {
+            val submitted = body.rawText("apiKey", 400)
+            // `clear` names the credential to drop; a blank field keeps it.
+            val clearRequested = submitted.equals("clear", ignoreCase = true)
+            val key = if (submitted.isBlank() || clearRequested) stored?.apiKey ?: "" else submitted
+            if (!clearRequested && key.isNotBlank()) {
                 val problem = validateKey(key)
                 if (problem != null) {
                     call.fail(HttpStatusCode.BadRequest, problem)
                     return@post
                 }
             }
+            // A brand-new credential with no key is not a credential.
+            if (key.isBlank() && !clearRequested && stored == null) {
+                call.fail(HttpStatusCode.BadRequest, "Paste an API key before saving")
+                return@post
+            }
             val model = if (body.has("model")) body.text("model", 120)
             else stored?.model?.ifBlank { catalog.defaultModel } ?: catalog.defaultModel
             val baseUrl = if (body.has("baseUrl")) body.text("baseUrl", 300)
             else stored?.baseUrl?.ifBlank { catalog.baseUrl } ?: catalog.baseUrl
             val makeActive = body.bool("makeActive", false)
-            deps.app.settings.saveProvider(
-                ProviderConfig(id = id, apiKey = key, model = model, baseUrl = baseUrl, active = makeActive),
-                makeActive,
-            )
-            call.ok(if (key.isBlank()) "Provider '$id' cleared" else "Provider '$id' saved") {
+            // `clear` removes the credential itself: one key left means the
+            // provider ends up with nothing, exactly as "clear" always meant.
+            val saved = if (clearRequested) {
+                if (stored != null) {
+                    if (settings.keysFor(id).size <= 1) deps.app.settings.removeProvider(id)
+                    else deps.app.settings.removeKey(stored.id)
+                }
+                null
+            } else {
+                deps.app.settings.saveKey(
+                    providerId = id,
+                    apiKey = key,
+                    model = model,
+                    baseUrl = baseUrl,
+                    keyId = stored?.id,
+                    name = body.text("name", 60),
+                    makeActive = makeActive,
+                    newKey = addKey,
+                )
+            }
+            val after = deps.app.settings.settings.first()
+            val keys = after.keysFor(id)
+            call.ok(
+                when {
+                    clearRequested && keys.isEmpty() -> "Provider '$id' cleared"
+                    clearRequested -> "Key removed"
+                    addKey -> "Added '${saved?.name ?: id}'"
+                    else -> "Provider '$id' saved"
+                },
+            ) {
                 put("id", id)
+                put("keyId", saved?.id ?: "")
+                put("name", saved?.name ?: "")
                 put("hasKey", key.isNotBlank())
                 put("apiKey", maskKey(key) ?: "")
-                put("model", model)
-                put("active", makeActive)
+                put("model", saved?.model ?: model)
+                put("active", after.activeKey == saved?.id)
+                put("activeKey", after.activeKey)
+                put("keys", jsonArray(keys) { keyJson(it, after.activeKey) })
             }
         }
 
+        /**
+         * Activation follows a credential: `keyId` (or `id` naming a key) picks
+         * exactly that one, while a bare provider id still means its first key —
+         * which is what every older screen sends.
+         */
         post("providers/activate") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
-            val id = body.text("id", Limits.NAME).ifBlank { body.text("provider", Limits.NAME) }
-            if (providerById(id) == null) {
-                call.fail(HttpStatusCode.BadRequest, "Unknown provider '$id'")
+            val settings = deps.app.settings.settings.first()
+            val wanted = body.text("keyId", Limits.NAME)
+                .ifBlank { body.text("id", Limits.NAME) }
+                .ifBlank { body.text("provider", Limits.NAME) }
+                .ifBlank { settings.activeProvider }
+            val target = settings.keyById(wanted)
+                ?: settings.primaryKey(wanted)
+                ?: settings.keys.firstOrNull { it.id == wanted }
+            if (target == null) {
+                if (providerById(wanted) == null) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown provider '$wanted'")
+                    return@post
+                }
+                // A keyless provider (demo) needs no credential.
+                deps.app.settings.setActiveKey("demo")
+                call.ok("Active provider is now '$wanted'") {
+                    put("active", "demo")
+                    put("activeKey", "demo")
+                }
                 return@post
             }
-            deps.app.settings.setActiveProvider(id)
-            call.ok("Active provider is now '$id'") { put("active", id) }
+            deps.app.settings.setActiveKey(target.id)
+            call.ok("Active key is now '${target.name}'") {
+                put("active", target.providerId)
+                put("activeKey", target.id)
+                put("name", target.name)
+            }
         }
 
+        /**
+         * `{id}` is a key id when one matches — that removes the single named
+         * credential — and otherwise a provider id, which removes all of that
+         * provider's keys, the way it always did.
+         */
         delete("providers/{id}") {
             call.require(deps) ?: return@delete
             val id = call.parameters["id"].orEmpty()
             val settings = deps.app.settings.settings.first()
-            if (settings.providers[id] == null) {
+            val key = settings.keyById(id)
+            if (key != null) {
+                deps.app.settings.removeKey(key.id)
+                val after = deps.app.settings.settings.first()
+                call.ok("Key '${key.name}' removed") {
+                    put("keyId", key.id)
+                    put("activeKey", after.activeKey)
+                    put("remaining", after.keysFor(key.providerId).size)
+                }
+                return@delete
+            }
+            if (settings.keysFor(id).isEmpty()) {
                 call.fail(HttpStatusCode.NotFound, "No stored key for provider '$id'")
                 return@delete
             }
@@ -2397,17 +2488,45 @@ private fun Route.aiRoutes(deps: ServerDeps) {
             call.ok("Provider '$id' removed")
         }
 
+        /** Renames one credential; the name is the only thing the list shows. */
+        post("providers/rename") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val settings = deps.app.settings.settings.first()
+            val id = body.text("keyId", Limits.NAME).ifBlank { body.text("id", Limits.NAME) }
+            val key = settings.keyById(id)
+            if (key == null) {
+                call.fail(HttpStatusCode.NotFound, "No stored key '$id'")
+                return@post
+            }
+            val name = body.text("name", 60).trim()
+            if (name.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "A key needs a name")
+                return@post
+            }
+            deps.app.settings.renameKey(key.id, name)
+            call.ok("Renamed to '$name'") {
+                put("keyId", key.id)
+                put("name", name)
+            }
+        }
+
         post("providers/test") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
             val settings = deps.app.settings.settings.first()
-            val id = body.text("id", Limits.NAME).ifBlank { settings.activeProvider }
+            val wanted = body.text("keyId", Limits.NAME)
+            val storedKey = wanted.takeIf { it.isNotBlank() }?.let { settings.keyById(it) }
+            val id = storedKey?.providerId
+                ?: body.text("id", Limits.NAME).ifBlank { settings.activeProvider }
             val catalog = providerById(id)
             if (catalog == null) {
                 call.fail(HttpStatusCode.BadRequest, "Unknown provider '$id'")
                 return@post
             }
-            val outcome = runCatching { deps.app.aiEngine.testKey(catalog, settings.providers[id]) }
+            // Test the credential the browser pointed at, not merely its provider.
+            val target = storedKey?.toConfig() ?: settings.providers[id]
+            val outcome = runCatching { deps.app.aiEngine.testKey(catalog, target) }
                 .getOrElse { error ->
                     call.fail(
                         HttpStatusCode.BadGateway,
@@ -2427,6 +2546,18 @@ private fun Route.aiRoutes(deps: ServerDeps) {
         }
     }
 }
+
+/** One named credential as the browser sees it — masked, never the raw key. */
+private fun keyJson(key: ProviderKey, activeKey: String): JSONObject =
+    JSONObject()
+        .put("id", key.id)
+        .put("providerId", key.providerId)
+        .put("name", key.name)
+        .put("hasKey", key.apiKey.isNotBlank())
+        .put("apiKey", maskKey(key.apiKey) ?: "")
+        .put("model", key.model)
+        .put("baseUrl", key.baseUrl)
+        .put("active", key.id == activeKey)
 
 private fun aiEventType(event: AiTurnEvent): String = when (event) {
     AiTurnEvent.Round -> "ai.round"
@@ -3224,7 +3355,17 @@ private fun Route.settingsRoutes(deps: ServerDeps) {
                 applyMessaging(deps, body, applied)
             }
 
-            if (body.has("activeProvider")) {
+            if (body.has("activeKey")) {
+                // A credential id (or `demo`) — the newer, precise form.
+                val keyId = body.text("activeKey", Limits.NAME)
+                val current = deps.app.settings.settings.first()
+                if (keyId != "demo" && current.keyById(keyId) == null) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown key '$keyId'")
+                    return@put
+                }
+                deps.app.settings.setActiveKey(keyId)
+                applied.put("activeKey")
+            } else if (body.has("activeProvider")) {
                 val id = body.text("activeProvider", Limits.NAME)
                 if (providerById(id) == null) {
                     call.fail(HttpStatusCode.BadRequest, "Unknown provider '$id'")

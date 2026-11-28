@@ -86,7 +86,9 @@ settings_view = read(W / "views" / "settings.js")
 assert "ctx.parts[1] === 'custom'" in settings_view, "Custom API path lost its provider focus"
 assert "providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null)" in settings_view
 assert "allRows.filter((entry) => entry.id === focusedProviderId)" in settings_view
-assert "if (provider) openProvider(ctx, provider, reload)" in settings_view
+# The focused provider page opens its key list — the named credentials, with the
+# editor one tap inside it.
+assert "if (provider) openKeys(ctx, provider.id, reload)" in settings_view
 assert "provider.requiresBaseUrl ? 'Custom API endpoint · Base URL'" in settings_view
 
 for route in routes:

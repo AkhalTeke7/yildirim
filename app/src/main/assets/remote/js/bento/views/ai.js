@@ -12,7 +12,7 @@ import { downscaleImage } from '../../image-downscale.js';
 import {
   report, getSkills, getProviders, getThread, postChat,
   clearMessages, exportAi, saveSkill, deleteSkill,
-  saveAlert, activateProvider,
+  saveAlert, activateKey,
 } from '../actions.js';
 import {
   appIcon, btn, chip, circleBtn, el, hint, icon, input, label, mono, openSheet, render,
@@ -77,6 +77,24 @@ function aiModelLabel(provider) {
   const model = String(provider?.model || provider?.defaultModel || '').trim();
   return MODEL_LABELS[model.toLowerCase()] || model || provider?.name || 'Choose model';
 }
+/**
+ * The credential behind the live provider. A provider may hold several named
+ * keys; the chat uses the active one, and with more than one key the label says
+ * whose key it is so two OpenAI keys are never mistaken for each other.
+ */
+function activeCredential(providers, activeProvider, activeKeyId) {
+  const provider = providers.find((entry) => entry.id === activeProvider) || null;
+  const keys = provider?.keys || [];
+  const key = keys.find((entry) => entry.id === activeKeyId) || keys[0] || null;
+  return { provider, key, keys };
+}
+function credentialLabel(provider, key) {
+  if (!provider) return 'Choose model';
+  const keys = provider.keys || [];
+  const model = key?.model || provider.model;
+  const base = aiModelLabel({ ...provider, model });
+  return key && keys.length > 1 ? `${key.name} · ${base}` : base;
+}
 function aiReplyName(provider) {
   const model = String(provider?.model || provider?.defaultModel || '').toLowerCase();
   return provider?.id === 'anthropic' || model.startsWith('claude-') ? 'Claude' : provider?.name || 'AI';
@@ -92,6 +110,7 @@ export default async function aiView(ctx) {
   let providers = [];
   let active = null;
   let activeProvider = 'demo';
+  let activeKey = 'demo';
   let messages = [];
   let proposals = [];
   let streaming = null;
@@ -133,6 +152,7 @@ export default async function aiView(ctx) {
     if (disposed || ticket !== providersGeneration) return;
     providers = payload.providers || [];
     activeProvider = payload.active || 'demo';
+    activeKey = payload.activeKey || 'demo';
     paint();
   }
   async function loadThread() {
@@ -260,14 +280,13 @@ export default async function aiView(ctx) {
     }, icon('plus', 16, { bare: true }), el('span', { class: 'b-ai-menu__text' }, el('strong', { text: 'New skill…' }))));
     return panel;
   }
-  async function activateModel(id) {
+  async function activateCredential(id) {
     if (sending) { ctx.toast('Wait for the current reply before changing model'); return; }
-    if (id === activeProvider) return;
+    if (id === activeKey) return;
     try {
-      await activateProvider(id);
+      await activateKey(id);
       ++providersGeneration;
-      activeProvider = id;
-      paint();
+      await loadProviders();
     } catch (error) {
       ctx.toast(error.message || 'The provider could not be activated', { tone: 'error' });
     }
@@ -276,19 +295,26 @@ export default async function aiView(ctx) {
   // saved key), one tap to switch, and the last row goes to the AI keys page.
   function modelMenuPanel(anchor) {
     const panel = el('div', { class: 'b-ai-menu b-ai-model-menu' });
-    const ready = providers.filter((entry) => entry.keyless || entry.saved || entry.hasKey);
-    if (!ready.length) panel.append(el('div', { class: 'b-ai-menu__empty', text: 'No model added yet' }));
-    ready.forEach((entry) => {
-      const isActive = entry.id === activeProvider;
-      const model = String(entry.model || entry.defaultModel || '').trim();
+    // One row per credential: two keys of one provider are two choices.
+    const rows = [];
+    providers.forEach((entry) => {
+      if (entry.keyless) { rows.push({ provider: entry, key: null, id: 'demo', label: aiModelLabel(entry), model: '' }); return; }
+      (entry.keys || []).filter((key) => key.hasKey).forEach((key) => {
+        rows.push({ provider: entry, key, id: key.id, label: credentialLabel(entry, key), model: String(key.model || entry.model || entry.defaultModel || '').trim() });
+      });
+    });
+    if (!rows.length) panel.append(el('div', { class: 'b-ai-menu__empty', text: 'No model added yet' }));
+    rows.forEach((row) => {
+      const isActive = row.key ? row.key.id === activeKey : row.provider.id === activeProvider && !rows.some((other) => other.id === activeKey);
+      const withName = Boolean(row.key) ? row.label : aiModelLabel(row.provider);
       panel.append(el('button', {
         class: `b-ai-menu__item${isActive ? ' is-active' : ''}`, type: 'button', role: 'option',
-        'aria-selected': String(isActive), onClick: () => { closeMenus(); activateModel(entry.id); },
+        'aria-selected': String(isActive), onClick: () => { closeMenus(); activateCredential(row.id); },
       },
         icon('bolt', 16, { bare: true }),
         el('span', { class: 'b-ai-menu__text' },
-          el('strong', { text: aiModelLabel(entry) }),
-          el('small', { text: [entry.name, model && model !== aiModelLabel(entry) ? model : ''].filter(Boolean).join(' · ') })),
+          el('strong', { text: withName }),
+          el('small', { text: [row.provider.name, row.model && row.model !== withName ? row.model : ''].filter(Boolean).join(' · ') })),
         isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true', text: '✓' }) : null));
     });
     panel.append(el('button', {
@@ -299,8 +325,8 @@ export default async function aiView(ctx) {
   }
   function composerRoot() {
     const currentSkill = skills.find((entry) => entry.id === active);
-    const provider = providers.find((entry) => entry.id === activeProvider);
-    const model = aiModelLabel(provider);
+    const { provider, key } = activeCredential(providers, activeProvider, activeKey);
+    const model = credentialLabel(provider, key);
     // A lightweight, multiline chat editor instead of the usual textarea chrome.
     // Keep a value/disabled interface for the send and prompt actions below.
     const text = el('div', {
@@ -426,13 +452,14 @@ export default async function aiView(ctx) {
     return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
   }
   function paintProviderDetails() {
-    const provider = providers.find((entry) => entry.id === activeProvider);
+    const { provider, key, keys } = activeCredential(providers, activeProvider, activeKey);
     render(providerDetails,
       tile({ tone: 'lime', art: 'bc', pad: 'lg' }, label('Provider · next reply'),
         flower({ glyphIcon: 'sparkles', color: 'var(--on-accent)', size: 38 }),
         el('h2', { text: provider?.name || activeProvider }),
-        mono(provider?.model || provider?.defaultModel || 'Phone default model'),
-        chip(provider?.keyless ? 'No key required' : provider?.hasKey ? 'Key saved on phone' : 'Key not configured', { sm: true }),
+        keys.length > 1 && key ? mono(key.name) : null,
+        mono(key?.model || provider?.model || provider?.defaultModel || 'Phone default model'),
+        chip(key ? `Active key · ${key.name}` : provider?.keyless ? 'No key required' : provider?.hasKey ? 'Key saved on phone' : 'Key not configured', { sm: true }),
         btn('AI provider settings', { sm: true, variant: 'ghost', onClick: () => ctx.go('settings/ai') })),
       tile({ tone: 'navy', art: 'ab', pad: 'lg' }, label('Keys stay on your phone'),
         hint('Provider changes affect the next reply, not old messages. Saved keys alone do not activate a provider. Model output still needs independent verification.')));
@@ -761,11 +788,12 @@ export default async function aiView(ctx) {
   }
 
   function toolsSheet() {
-    const provider = providers.find((entry) => entry.id === activeProvider);
+    const { provider, key, keys } = activeCredential(providers, activeProvider, activeKey);
     openSheet({ eyebrow: 'AI console', title: 'AI tools', body: el('div', { class: 'b-stack' },
       tile({ tone: 'violet', pad: 'lg' }, label('Provider · next reply'),
         el('strong', { class: 'b-tile__value b-tile__value--md', text: provider?.name || activeProvider }),
-        hint(`${provider?.model || provider?.defaultModel || 'Phone default model'} · keys stay on the phone`),
+        keys.length > 1 && key ? hint(key.name) : null,
+        hint(`${key?.model || provider?.model || provider?.defaultModel || 'Phone default model'} · keys stay on the phone`),
         btn('AI provider settings', { wide: true, variant: 'ghost', icon: 'sliders', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai'); } })),
       btn('Custom API endpoint', { wide: true, variant: 'ghost', icon: 'key', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai/custom'); } }),
       btn('Export history', { wide: true, variant: 'ghost', onClick: exportHistory }),

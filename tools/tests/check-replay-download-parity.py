@@ -165,7 +165,22 @@ check("if (symbol in historyDownloadStops) throw HistoryDownloadCancelled()" in 
       "the run must check the stop flag, not only its coroutine")
 
 # ------------------------------------- 5. a revised minute cannot end a download
-store_sql = "\n".join(line for line in store.splitlines() if "RAISE(" in line and not line.strip().startswith("//"))
+def code_only(text: str) -> str:
+    """Kotlin with its comments removed: a comment must never satisfy a check."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
+
+
+store_code = code_only(store)
+store_sql = "\n".join(line for line in store_code.splitlines() if "RAISE(" in line)
+# A trigger lives inside the database file: writing it only in onCreate would fix
+# new installs and leave every existing phone on the aborting one.
+check("override fun onOpen(db: SQLiteDatabase)" in store_code,
+      "the bar guard must be (re)created on open, or existing installs keep the old body")
+check("DROP TRIGGER IF EXISTS reject_conflicting" in store_code.split("override fun onOpen", 1)[1],
+      "recreating the trigger must be idempotent")
+check("RAISE(" not in store_code.split("override fun onCreate", 1)[1].split("override fun onOpen", 1)[0],
+      "the trigger belongs in onOpen, not only in onCreate")
 check("RAISE(IGNORE)" in store_sql, "a provider revision must be skipped, not raised")
 check("RAISE(ABORT" not in store_sql, "a revised minute must not abort the day and the download with it")
 

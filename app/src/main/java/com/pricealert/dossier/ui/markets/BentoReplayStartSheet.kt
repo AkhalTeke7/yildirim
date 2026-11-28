@@ -67,7 +67,7 @@ private fun replayDate(milliseconds: Long): LocalDate = Instant.ofEpochMilli(mil
  * selector on either surface.
  */
 @Composable
-internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDismiss: () -> Unit) {
+internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -101,7 +101,25 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDi
     // chart takes over; on failure the message remains visible in this sheet.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
 
-    BentoSheet("Historical replay", symbol, { if (!state.downloading && !state.busy) onDismiss() }) {
+    BentoSheet("Historical replay", state.instrumentTitle, { if (!state.downloading && !state.busy) onDismiss() }) {
+        // The picker is how a market card reaches the 60+ instruments Dukascopy
+        // publishes, including every one TradingView does not quote.
+        ReplayChoice("Instrument · Dukascopy", state.instrumentTitle, "chart") {
+            expanded = if (expanded == "instrument") "" else "instrument"
+        }
+        if (expanded == "instrument") {
+            ReplayInstrumentList(
+                options = state.instrumentOptions,
+                selected = state.symbol,
+                onPick = { code ->
+                    state.chooseInstrument(scope, code)
+                    expanded = ""
+                },
+            )
+        }
+        if (!state.marketHasSeries) {
+            BentoHint("This market has no Dukascopy series; the replay opens the instrument above.")
+        }
         BentoHint("Dukascopy bid M1 · fixed UTC−5 · simulated trades only.")
         BentoHint(
             "Downloading fetches exactly the months between the start and end dates — no more. " +

@@ -109,14 +109,9 @@ internal fun ReplayOverlay(
             OverlayButton("Journal", accent = true) { onSendToJournal() }
             OverlayButton("Exit") { state.exit() }
         }
-        if (state.pendingGap) {
-            Text(
-                "A stop or target may have been hit inside the gap. Continuing assumes the next open.",
-                fontSize = 9.sp,
-                color = palette.red,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
+        // No second paragraph under the buttons: "Continue across gap" appearing
+        // is the whole signal, and the same sentence sat under the controls in the
+        // web panel where it was reported as extra text.
         if (state.message.isNotBlank()) {
             Text(state.message, fontSize = 9.sp, color = palette.muted, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
         }

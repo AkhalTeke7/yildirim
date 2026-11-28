@@ -12,7 +12,15 @@ export const REPLAY_LOOKBACK_MONTHS = 1;
 export const REPLAY_MAX_LOOKBACK_MONTHS = 12;
 export const REPLAY_SEED_BARS = 6;
 export const REPLAY_CONTEXT_MAX_BARS = 5_000;
-export const REPLAY_STEP_MS = 80;
+/**
+ * One Play tick every second, on both surfaces.
+ *
+ * 80 ms meant twelve candles a second at 1×: the panel repainted twelve times a
+ * second, so a tap on Pause (or on any control) could land between two repaints
+ * and be swallowed, and a "1×" replay of M1 history ran at 750× wall time.
+ * Speed multiplies the candles *per tick*, not the tick rate.
+ */
+export const REPLAY_STEP_MS = 1000;
 export const REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120];
 
 /**

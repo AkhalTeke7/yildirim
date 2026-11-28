@@ -25,7 +25,12 @@ object ReplayClock {
     const val SEED_BARS = 6
     const val CONTEXT_MAX_BARS = 5_000
     const val MAX_CONTEXT_M1 = 400_000
-    const val STEP_MS = 80L
+    /**
+     * One Play tick per second. At 80 ms a "1×" replay revealed twelve candles a
+     * second and the panel was rebuilt between the press and the release of a
+     * tap, so Pause often never fired. Speed multiplies candles per tick.
+     */
+    const val STEP_MS = 1_000L
 
     /** Every main-chart timeframe that M1 history can honestly reproduce. */
     val SUPPORTED_MINUTES: Set<Int> = setOf(1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, MAX_MINUTES)

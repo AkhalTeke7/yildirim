@@ -30,6 +30,7 @@ import { replayPicker } from './replay-picker.js';
 import {
   aggregateHistory, mergeAggregated, mergeReplayBars, advanceHistoryTrade, openHistoryTrade, closeHistoryTrade,
 } from '../historical-simulation.js';
+import { simulationVerdict } from '../replay-simulation.js';
 import {
   REPLAY_STEP_MS, REPLAY_SEED_BARS, SUPPORTED_MINUTES,
   MINUTE_MS, minutesForInterval, intervalForMinutes, labelForMinutes,
@@ -607,6 +608,24 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
     : verdict.outcome === 'target' ? 'WIN'
       : Number(verdict.rMultiple) < 0 ? 'LOSS' : Number(verdict.rMultiple) > 0 ? 'WIN' : 'BE';
   const hasPlan = !!(plan && (entry != null || target != null || stop != null));
+  // The replay settled this trade itself (`advanceHistoryTrade`), so the sheet
+  // quotes that verdict instead of tracing a drawing: a stop that was touched
+  // files as LOSS/STOPPED, never as an entry that still calls itself OPEN.
+  const simVerdict = simulationVerdict(simulation);
+  const simPercent = simVerdict && simVerdict.percent != null
+    ? `${simVerdict.percent >= 0 ? '+' : ''}${simVerdict.percent.toFixed(2)}%` : '';
+  const simLabel = !simVerdict ? '' : simVerdict.open ? 'OPEN'
+    : simVerdict.outcome === 'stop' ? 'STOPPED'
+      : simVerdict.outcome === 'target' ? 'TARGET HIT' : 'CLOSED';
+  const simulated = !simVerdict ? null : {
+    direction: simVerdict.direction, entry: simVerdict.entry, stop: simVerdict.stop,
+    target: simVerdict.target, exit: simVerdict.exit, result: simVerdict.result,
+    pnl: simVerdict.open ? '' : simPercent,
+    value: simVerdict.open ? 'OPEN' : simPercent ? `${simLabel} · ${simPercent}` : simLabel,
+    detail: simVerdict.open
+      ? 'Still open at the newest revealed candle; its stop and target are untouched.'
+      : `${simLabel}${simVerdict.exit ? ` @ ${number(Number(simVerdict.exit))}` : ''} — settled on the revealed replay candles${simVerdict.ambiguous ? '; both levels touched, conservative STOP' : ''}${simVerdict.uncertain ? ' · crossed a data gap' : ''}.`,
+  };
   const captured = chart?.toImageDataUrl?.() || null;
   // The ALSO CAPTURE timeframes share the five-extra slot budget with photos.
   const tfPicked = new Set();
@@ -752,14 +771,11 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
             ...tfImages,
           ].slice(0, 5).map((ref, index) => ({ ...ref, slot: index + 1 }))],
         createdAt: Date.now(),
-        ...(simulation ? {
-          direction: simulation.position.side === 'LONG' ? 'Long' : 'Short',
-          entry: String(simulation.position.entry), stop: String(simulation.position.stop ?? ''),
-          target: String(simulation.position.target ?? ''), exit: simulation.open ? '' : String(simulation.exitPrice),
-          result: simulation.open ? 'OPEN' : simulation.net > 0 ? 'WIN' : simulation.net < 0 ? 'LOSS' : 'BE',
-          pnl: simulation.open ? '' : `${(100 * simulation.net / (simulation.position.entry * simulation.position.quantity)).toFixed(2)}%`,
+        ...(simulated ? {
+          direction: simulated.direction, entry: simulated.entry, stop: simulated.stop,
+          target: simulated.target, exit: simulated.exit, result: simulated.result, pnl: simulated.pnl,
           journal: 'backtest', tags: 'replay,simulated',
-          note: `${typed}\nSIMULATED ONLY · ${simulation.position.quantity} units · spread ${simulation.position.spread} · fee ${simulation.position.fee} per side\nNet ${simulation.net.toFixed(2)} quote currency${simulation.ambiguous ? ' · ambiguous candle, conservative STOP' : ''}${simulation.uncertain ? ' · crossed a data gap; outcome uncertain' : ''}`,
+          note: `${typed}\nSIMULATED ONLY · ${simulation.position.quantity} units · spread ${simulation.position.spread} · fee ${simulation.position.fee} per side\nNet ${simulation.net.toFixed(2)} quote currency${simVerdict.open ? '' : ` · ${simVerdict.reason}`}${simulation.ambiguous ? ' · ambiguous candle, conservative STOP' : ''}${simulation.uncertain ? ' · crossed a data gap; outcome uncertain' : ''}`,
         } : {}),
       };
       const saved = await saveTrade(payload);
@@ -786,20 +802,22 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   }
   const stat = (name, value, tone = '') => el('div', { class: 'b-send-stat' },
     el('span', { text: name }), el('strong', { class: tone, text: value }));
-  const resultText = decided && Number.isFinite(verdict.rMultiple)
-    ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`
-    : decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS';
-  const resultDetail = decided ? `${decidedResult}${Number.isFinite(verdict.price) ? ` @ ${number(verdict.price)}` : ''}`
-    : hasPlan ? 'Files as OPEN until the box reaches its stop, target or right edge.' : 'No trade plan detected.';
+  const resultText = simulated ? simulated.value
+    : decided && Number.isFinite(verdict.rMultiple)
+      ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`
+      : decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS';
+  const resultDetail = simulated ? simulated.detail
+    : decided ? `${decidedResult}${Number.isFinite(verdict.price) ? ` @ ${number(verdict.price)}` : ''}`
+      : hasPlan ? 'Files as OPEN until the box reaches its stop, target or right edge.' : 'No trade plan detected.';
   const grid = el('div', { class: 'b-send-grid' },
     captured ? sendCard('01', 'blue', 'image', null, true,
       el('img', { class: 'b-send-snapshot', src: captured, alt: 'Chart snapshot' })) : null,
     sendCard('02', 'violet', 'trendUp', 'Trade setup', false,
       el('div', { class: 'b-send-stats' },
-        stat('Side', hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis', isShort ? 'is-red' : ''),
-        stat('Entry', entry != null ? number(entry) : '—'),
-        stat('Target', target != null ? number(target) : '—', 'is-green'),
-        stat('Stop', stop != null ? number(stop) : '—', 'is-red'))),
+        stat('Side', simulated ? simulated.direction : hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis', isShort ? 'is-red' : ''),
+        stat('Entry', simulated ? number(Number(simulated.entry)) : entry != null ? number(entry) : '—'),
+        stat('Target', simulated ? (simulated.target ? number(Number(simulated.target)) : '—') : target != null ? number(target) : '—', 'is-green'),
+        stat('Stop', simulated ? (simulated.stop ? number(Number(simulated.stop)) : '—') : stop != null ? number(stop) : '—', 'is-red'))),
     sendCard('03', 'green', 'check', 'Result', false,
       el('strong', { class: 'b-send-result', text: resultText }),
       el('p', { class: 'b-send-sub', text: resultDetail })),
@@ -974,7 +992,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   let observer = null;
   let disposed = false, keepRunning = false, started = false;
   let downloading = false, stopDownload = false, busy = false, running = false, pendingGap = false;
-  let timer = null, progressTimer = null;
+  let timer = null, progressTimer = null, runToken = 0;
   let available = false, bars = [], context = [], position = null, trades = [];
   let uncertain = false, uncertainCount = 0;
   let oldestMs = 0, lastMs = 0, providerSymbol = '';
@@ -1049,7 +1067,10 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     buttonText(playButton, running ? 'Pause' : 'Play');
     buttonText(speedButton, `Speed ${speed}×`);
     nextButton.disabled = !bars.length || busy || running || pendingGap;
-    playButton.disabled = !bars.length || pendingGap || (!running && busy);
+    // Pause is only useful *during* playback, so it may never be disabled there;
+    // the idle-to-play tap is no longer held back by an in-flight step either — a
+    // step that is still running just delays the first tick.
+    playButton.disabled = !bars.length || pendingGap;
     gapButton.hidden = !pendingGap;
   }
   function timeframeRow() {
@@ -1075,9 +1096,41 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   const simulationDraft = { quantity: '1', stop: '', target: '', spread: '0', fee: '0' };
   const simulationFields = Object.fromEntries(Object.entries(simulationDraft).map(([key, value]) => [key,
     input({ value, label: `Simulated ${key}`, type: 'number', onInput: (text) => { simulationDraft[key] = text; } })]));
+  /**
+   * Settle the open simulated position against the revealed tape.
+   *
+   * The replay already advances the position bar by bar, so this normally finds
+   * nothing to do. It exists because the newest revealed candle is the one that
+   * can decide the trade: a stop or target touched there must reach the journal
+   * as STOP/TARGET — the same verdict the live section gives — and never as an
+   * entry that still calls itself open.
+   */
+  function settleOpenPosition() {
+    if (!position) return null;
+    // Retrace from the open — or from the moment the levels were last moved, so a
+    // widened stop is never applied to bars that were traded with the old one.
+    let pending = { ...position, lastProcessedTime: position.levelsChangedAt ?? position.openedTime };
+    for (const bar of bars) {
+      if (bar.t <= pending.lastProcessedTime) continue;
+      let result;
+      try { result = advanceHistoryTrade(pending, bar); } catch { return null; }
+      if (result.trade) {
+        const trade = { ...result.trade, uncertain };
+        trades.push(trade); if (uncertain) uncertainCount += 1;
+        uncertain = false; position = null;
+        setMessage(`${trade.reason} · ${trade.net.toFixed(2)} quote currency`);
+        return trade;
+      }
+      pending = result.position;
+    }
+    return null;
+  }
   function currentSimulation() {
+    settleOpenPosition();
     const last = bars.at(-1);
-    if (position && last) return { ...closeHistoryTrade(position, last), open: true, uncertain };
+    // Mark to market from the newest revealed close; the position's own
+    // lastProcessedTime can lag a paint behind the tape.
+    if (position && last) return { ...closeHistoryTrade({ ...position, lastProcessedTime: last.t }, last), open: true, uncertain };
     return trades.at(-1) || null;
   }
   function simulationAction(action) {
@@ -1127,7 +1180,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
             const updated = openHistoryTrade(position.side, bars.at(-1), position.quantity,
               simulationDraft.stop.trim() ? Number(simulationDraft.stop) : null,
               simulationDraft.target.trim() ? Number(simulationDraft.target) : null, position.spread, position.fee);
-            position = { ...position, stop: updated.stop, target: updated.target };
+            position = { ...position, stop: updated.stop, target: updated.target, levelsChangedAt: bars.at(-1)?.t ?? position.openedTime };
             setMessage('Simulated stop and target updated; entry and fees are unchanged.');
           }) }) : null)),
       tile({ tone: 'lime', wide: true, pad: 'lg' }, label('Replay journal'),
@@ -1137,19 +1190,37 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       tile({ tone: 'navy', wide: true, pad: 'sm' }, label('HistData bid M1 · fixed UTC−5'),
         hint('Only revealed candles. Spread and per-side fees are explicit. Nothing here places a real trade.')));
   }
+  // The panel is three figures, the controls and one status line. The timeframe
+  // row belongs to the chart's own rail, and the gap paragraph that used to sit
+  // under the buttons is gone: "Continue across gap" appearing is the signal.
+  const overlayTitle = mono('');
+  const overlayPercent = mono('');
+  const overlayProgress = bar(0, { color: 'var(--accent)' });
+  const overlayProgressFill = overlayProgress.firstElementChild;
+  const overlayStamp = mono('—');
+  const overlayCount = mono('');
+  const overlayMessage = hint('');
   function paintOverlay(visible) {
     const { last, ratio } = progress(visible);
-    render(overlay,
-      el('div', { class: 'b-row b-row--between' },
-        mono(`REPLAY · ${labelForMinutes(timeframe)}`), mono(`${Math.round(ratio * 100)}%`)),
-      bar(ratio * 100, { color: 'var(--accent)' }),
-      el('div', { class: 'b-row b-row--between' },
-        mono(last ? `${utcMinus5(last.t)} · close ${Number(last.c).toFixed(5)}` : '—'),
-        mono(`${bars.length} revealed`)),
-      controlRow(),
-      timeframeRow(),
-      pendingGap ? hint('A stop or target may have been hit inside the gap; continuing assumes the next open.') : null,
-      hint(message));
+    // Built once and then updated in place: re-rendering the row on every tick
+    // replaced the Play/Pause button between press and release, so taps on the
+    // controls disappeared instead of firing.
+    if (!overlay.firstElementChild) {
+      render(overlay,
+        el('div', { class: 'b-row b-row--between' }, overlayTitle, overlayPercent),
+        overlayProgress,
+        el('div', { class: 'b-row b-row--between' }, overlayStamp, overlayCount),
+        controlRow(),
+        overlayMessage);
+    }
+    const percent = Math.max(0, Math.min(100, ratio * 100));
+    overlayTitle.textContent = `REPLAY · ${labelForMinutes(timeframe)}`;
+    overlayPercent.textContent = `${Math.round(ratio * 100)}%`;
+    overlayProgressFill.style.width = `${percent}%`;
+    overlayStamp.textContent = last ? `${utcMinus5(last.t)} · close ${Number(last.c).toFixed(5)}` : '—';
+    overlayCount.textContent = `${bars.length} revealed`;
+    overlayMessage.textContent = message;
+    overlayMessage.hidden = !message;
     overlay.hidden = false;
   }
   function paintPrompt(visible) {
@@ -1382,10 +1453,9 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         return false;
       }
       if (allowGap && pendingGap && position) uncertain = true;
-      let prior = previous, hadGap = false;
+      let prior = previous;
       for (const bar of fresh) {
         const gap = bar.t - prior.t > MINUTE_MS;
-        if (gap) hadGap = true;
         if (gap && position) uncertain = true;
         if (position) {
           const result = advanceHistoryTrade(position, bar);
@@ -1405,7 +1475,6 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       bars = mergeReplayBars(bars, chunk);
       if (hitGap) { pauseAtReplayGap(); return false; }
       pendingGap = false;
-      if (hadGap) setMessage('Data gap before this candle; no missing bars were fabricated.');
       return true;
     } catch (error) {
       setMessage(error.message); return false;
@@ -1413,16 +1482,29 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       busy = false; paint();
     }
   }
+  function stopPlayback() {
+    running = false;
+    // A step that is already waiting on the phone must not resume the loop when
+    // it returns: the token is what makes Pause final.
+    runToken += 1;
+    window.clearTimeout(timer); timer = null;
+  }
   function togglePlay() {
-    if (running) {
-      running = false; window.clearTimeout(timer); timer = null; paint(); return;
-    }
-    running = true; paint();
+    if (running) { stopPlayback(); paint(); return; }
+    running = true;
+    const token = ++runToken;
+    paint();
     const step = async () => {
-      if (!running || disposed) return;
+      if (!running || disposed || token !== runToken) return;
       const begun = window.performance.now();
       const ok = await advance(false, speed);
-      if (!ok || !running || disposed) { running = false; paint(); return; }
+      if (!running || disposed || token !== runToken) return;
+      if (!ok) {
+        // Our own step was still finishing (+1 candle, a gap retry): wait for it
+        // rather than reading the busy flag as "the period is over".
+        if (busy) { timer = window.setTimeout(step, 120); return; }
+        running = false; paint(); return;
+      }
       timer = window.setTimeout(step, Math.max(0, REPLAY_STEP_MS - (window.performance.now() - begun)));
     };
     step();
@@ -1431,7 +1513,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     if (busy) return;
     const minutes = minutesForInterval(value);
     if (minutes === timeframe) { paint(); return; }
-    if (running) { running = false; window.clearTimeout(timer); timer = null; }
+    if (running) stopPlayback();
     if (!started) { timeframe = minutes; paint(); return; }
     const cached = contextCache.get(minutes);
     if (cached) {

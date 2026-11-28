@@ -227,7 +227,14 @@ assert(errorCard.classList.contains('b-tile--plum'), 'and it is toned plum');
 assert(text(errorCard).includes('Calendar unreachable'), 'with the phone\'s title');
 assert(text(errorCard).includes('Showing the saved copy for this week.'),
   'and the stale-copy explanation, not a bare error');
-assert(errorCard.querySelectorAll('button').length >= 2, 'Retry and This week stay reachable');
+const errorButtons = [...errorCard.querySelectorAll('.b-news-error__actions .b-btn')];
+assert.equal(errorButtons.length, 2, 'Retry and This week stay reachable');
+assert.deepEqual(errorButtons.map((button) => button.textContent.trim()), ['Retry', 'This week'],
+  'and both labels are whole — the old row clipped "This week" to "This w…"');
+const calendarLink = errorCard.querySelector('.b-news-error__link');
+assert(calendarLink, 'the notice\'s promise of the TradingView calendar is a real link');
+assert.equal(calendarLink.getAttribute('href'), 'https://www.tradingview.com/economic-calendar/');
+assert.equal(calendarLink.getAttribute('target'), '_blank');
 assert(text(failed.node.querySelector('.b-news-week__status')).includes('saved copy'),
   'the week hint says the week is a saved copy, as the phone does');
 assert.equal(all(failed.node, '.b-news-event').length, 2, 'the saved copy is still drawn');

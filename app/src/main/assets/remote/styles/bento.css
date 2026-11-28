@@ -2319,12 +2319,26 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-inbox-summary { align-items: stretch; }
 .b-inbox-summary > .b-tile { display: grid; gap: 8px; }
 .b-inbox-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.b-inbox-card { display: flex; flex-direction: column; gap: 12px; align-items: stretch; min-width: 0; }
-.b-inbox-card__head, .b-inbox-card__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.b-inbox-card__title { font: 700 19px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.b-inbox-card { display: flex; flex-direction: column; gap: 12px; align-items: stretch; min-width: 0; text-align: left; }
+.b-inbox-card__head, .b-inbox-card__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
+.b-inbox-card__mark { display: grid; place-items: center; flex: none; }
+.b-inbox-card__grow { flex: 1 1 auto; }
+/* The level is a word on the card, not only a border colour: "Critical" and
+   "Warning" must be readable before the message is opened. */
+.b-inbox-card__level { flex: none; border: 1px solid var(--hairline); background: transparent;
+  color: color-mix(in srgb, currentColor 72%, transparent); font: 600 9px 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.b-inbox-card__level--critical { border-color: color-mix(in srgb, var(--rose) 55%, transparent); color: var(--rose); }
+.b-inbox-card__level--warning { border-color: var(--hairline-strong); color: inherit; }
+.b-inbox-card__title { font: 700 19px/1.18 'Space Grotesk', sans-serif; letter-spacing: -.035em; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .b-inbox-card__image { width: 100%; height: 160px; border-radius: 16px; object-fit: cover; }
-.b-inbox-card .b-inbox-excerpt { margin: 0; font: 13px/1.5 'Inter', sans-serif; color: inherit; opacity: .78; overflow-wrap: anywhere; }
+.b-inbox-card .b-inbox-excerpt { margin: 0; font: 13px/1.55 'Inter', sans-serif; color: inherit; opacity: .78; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .b-inbox-card__foot .b-mono { color: inherit; opacity: .7; }
+.b-inbox-card__stamp { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.b-inbox-card__ago { flex: none; display: inline-flex; align-items: center; opacity: 1 !important; }
+.b-inbox-card__ago .b-mono { font-weight: 600; opacity: 1; }
+.b-inbox-card__exact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
 .b-article-image img { display: block; max-height: 480px; object-fit: contain; }
 
 /* Timeframes are compact horizontal families, not tall uneven columns. Each
@@ -2775,7 +2789,15 @@ body { font-size: 16px; }
 .b-news-error__copy { display: grid; gap: 4px; min-width: 0; }
 .b-news-error__title { font: 700 19px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.03em; }
 .b-news-error__hint { margin: 0; color: color-mix(in srgb, currentColor 74%, transparent); font-size: 11px; }
-.b-news-error__actions { display: flex; gap: 8px; }
+/* Two equal halves, never a label squeezed to "This w…": the row is a grid, so
+   both buttons take the same width whatever the font scale. */
+.b-news-error__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.b-news-error__actions > .b-btn { width: 100%; min-width: 0; }
+/* The card promised "open the calendar below" and then offered nothing; this is
+   the way out, under the two actions rather than in one of their columns. */
+.b-news-error__link { display: inline-block; color: inherit; opacity: .82; font: 600 10px 'JetBrains Mono', monospace;
+  letter-spacing: .1em; text-decoration: none; border-bottom: 1px solid color-mix(in srgb, currentColor 35%, transparent); padding-bottom: 2px; }
+.b-news-error__link:hover { opacity: 1; }
 
 .b-news-detail__body { gap: 12px; }
 .b-news-detail__values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

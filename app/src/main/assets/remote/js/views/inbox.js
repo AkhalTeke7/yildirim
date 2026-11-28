@@ -9,13 +9,9 @@
 import { api } from '../api.js';
 import { button, el, mono, pill, render, sectionLabel, state } from '../ui.js';
 import { ADMIN_WORKER_ORIGIN, articleModal, parseArticle, workerImageSrc } from './inbox-article.js';
+import { direction, excerpt, levelLabel, levelTone, timeText } from '../inbox-format.js';
 
 const REFRESH_MS = 30_000;
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const dateText = (value) => {
-  const date = new Date(Number(value) * 1000);
-  return Number(value) > 0 && Number.isFinite(date.getTime()) ? dateFormat.format(date) : '';
-};
 
 export default async function inboxView(ctx, container, feature) {
   const page = el('div', { class: 'inbox-page' });
@@ -55,8 +51,10 @@ export default async function inboxView(ctx, container, feature) {
       return;
     }
     render(page,
-      el('div', { class: 'row row--wrap row--between' },
-        mono(view.unread ? `${view.unread} unread` : 'All read'),
+      el('div', { class: 'row row--wrap row--between inbox-toolbar' },
+        el('div', { class: 'inbox-toolbar__count' },
+          el('span', { class: `inbox-toolbar__dot${view.unread ? ' is-live' : ''}` }),
+          mono(view.unread ? `${view.unread} unread` : 'All read')),
         el('div', { class: 'row' },
           button('Mark all read', {
             variant: 'ghost',
@@ -97,10 +95,16 @@ export default async function inboxView(ctx, container, feature) {
   function card(item) {
     // Announcements can carry their only illustration in the article hero.
     // As in Bento, an invalid primary image may fall back to that trusted hero.
+    const parsed = parseArticle(item.article, { workerOrigin: imageOrigin });
     const preview = workerImageSrc(item.imageUrl, imageOrigin)
-      || workerImageSrc(parseArticle(item.article, { workerOrigin: imageOrigin })?.hero?.imageUrl, imageOrigin);
+      || workerImageSrc(parsed?.hero?.imageUrl, imageOrigin);
+    const time = timeText(item.publishedAt);
+    // A message is a title, one scannable line and a stamp — not the raw body.
+    // The excerpt drops the article's markdown and cuts on a word boundary; the
+    // relative time answers "is this new?" before the exact stamp does.
+    const snippet = excerpt(item.body || parsed?.lead, 190);
     return el('article', {
-      class: `inbox-card inbox-card--${item.level}${item.read ? '' : ' is-new'}`,
+      class: `inbox-card inbox-card--${levelTone(item.level)}${item.read ? '' : ' is-new'}`,
       tabindex: '0',
       role: 'button',
       'data-inbox-id': item.id,
@@ -115,13 +119,18 @@ export default async function inboxView(ctx, container, feature) {
     },
     preview ? el('img', { class: 'inbox-card__image', src: preview, alt: item.title, loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
     el('div', { class: 'inbox-card__body' },
-      el('div', { class: 'row row--wrap row--between' },
-        el('h2', { class: 'inbox-card__title', text: item.title }),
-        item.read ? null : pill('New')),
-      el('p', { class: 'inbox-card__text', text: item.body }),
-      // The "Open link" button moved into the article: the whole card opens the
-      // message now, and whatever links it carries are the message's own buttons.
-      mono(dateText(item.publishedAt))));
+      // Eyebrow row: what kind of message, and whether it is new. The title is
+      // the headline, the body a single scannable line, the meta a thin rule.
+      el('div', { class: 'inbox-card__head' },
+        el('span', { class: `inbox-card__flag inbox-card__flag--${levelTone(item.level)}`, text: levelLabel(item.level) }),
+        el('span', { class: 'inbox-card__grow' }),
+        item.read ? null : pill('New', 'pill--inbox-new')),
+      el('h2', { class: 'inbox-card__title', text: item.title, dir: direction(item.title) }),
+      snippet ? el('p', { class: 'inbox-card__text', text: snippet, dir: direction(snippet) }) : null,
+      el('div', { class: 'inbox-card__meta' },
+        time.relative ? el('span', { class: 'inbox-card__ago' }, mono(time.relative)) : null,
+        time.exact ? el('span', { class: 'inbox-card__exact', text: time.exact, title: time.exact }) : null,
+        el('span', { class: 'inbox-card__more', text: '›' }))));
   }
 
   await load();

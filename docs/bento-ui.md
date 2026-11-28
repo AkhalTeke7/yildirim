@@ -232,6 +232,54 @@ week, and `/api/news/countries` are unchanged;
 `tools/tests/bento-news-layout.mjs` (run by `check-bento-news-layout.py`) drives
 all of it at both widths.
 
+### When the calendar is unreachable
+
+TradingView's calendar either answers quickly or not at all, and a proxy or a
+blocked host is the usual cause. Three things keep that from looking like the
+screen "fetches and errors all the time":
+
+* `EventsApi` tries `chartevents-reuters…` and then the site's own
+  `economic-calendar…` host with the same query and headers, at a 20-second read
+  timeout instead of 40, so a dead name fails while the spinner is still honest;
+* `/api/news/events` remembers a failure for two minutes and serves the saved
+  copy with the same warning instead of touching the network again — `refresh=1`
+  (the Retry button) always goes upstream;
+* the phone's `NewsViewModel` and the web view double their wait after a failure
+  (1, 2, 4, 8, then 15 minutes), and a background refresh no longer clears the
+  visible notice before the request has answered.
+
+The plum card says what happened and offers Retry, This week, and the
+TradingView calendar itself — the copy used to promise a link that did not
+exist, and its two half-width pills clipped "This week" to "This w…". Both
+actions are full-width halves of a grid now (a column on the phone), so a larger
+font scale cannot truncate a label.
+
+## A message reads the same everywhere
+
+The four inbox lists — Classic phone, Bento phone, Classic web, Bento web — share
+one grammar, and each keeps its own skin. `ui/admin/InboxFormat.kt` and
+`js/inbox-format.js` are the same rules twice (the platforms do not share code):
+
+* **One scannable line.** The excerpt drops the article's markdown (`**`, links,
+  headings, quotes, stray HTML), collapses whitespace and cuts on a word boundary
+  with an ellipsis. The old lists printed the marks as characters and cut with
+  `slice(0, 160)` / `take(160)`, which split words and left punctuation dangling.
+* **Severity in words.** `Critical` / `Warning` / `Update` sits on the card as a
+  chip (Bento) or an eyebrow (Classic). Before, severity was a border colour in
+  one list and invisible in the other, so it could not be read at a glance.
+* **Relative time first.** `2h ago` leads and the exact stamp (`14 Nov 10:30`)
+  follows, so "is this new?" is answered before "when was it sent?". One clock per
+  list keeps every card's "ago" from the same instant.
+* **Each message's own direction.** A Persian or Arabic paragraph is resolved and
+  aligned from its own first strong character (`TextDirection.Content` on the
+  phone, `dir="auto"` on the web), so it is not forced left inside an English
+  shell.
+* **Clamped type.** Titles and excerpts are two lines each with a real ellipsis,
+  never a wall of text pushing the next message off screen.
+
+`tools/tests/inbox-format.mjs` (run by `check-inbox-formatting.py`) drives both
+browser lists against one fixture and pins the rules above.
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the
@@ -331,7 +379,7 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | News | `BentoNewsScreen`: `01 // WEEK` card + seven day pills, `IMP`/`All countries` pill sheets, `02 // EEE · MMM d` header with TODAY, cards with local/UTC clock and three value boxes | `views/news.js`: the same anatomy, 65-second request, week cache, stale notice, impact/country sheets, event detail | `/api/news/events`, `/api/news/countries` |
 | AI | `BentoAiScreen` + controls: skills, thread, AI-motion deck, proposals, new chat, provider keys | `views/ai.js`: skills, threads, the AI-motion deck, proposals, provider save/test/activate/remove, skills | `/api/ai/*`, `/ws` stream events |
 | Settings | `BentoSettingsScreen` + controls: themes, bots, providers, skills, hidden instruments, UI style | `views/settings.js`: phone theme, Bento theme, bots, providers, skills, hidden instruments, connection, UI style | `/api/settings`, `/api/ai/providers`, `/api/ai/skills`, `/api/markets/hidden` |
-| Inbox | `BentoInboxScreen` + controls: unread, clear, mark read, article, notification permission, receipts | `views/inbox.js`: unread, clear, mark read, article sheet, CTA routing, share | `/api/inbox`, `/api/inbox/read`, `inbox-article.js` |
+| Inbox | `BentoInboxScreen` + controls: unread/total, level word, relative stamp, mark read, article, notification permission, receipts | `views/inbox.js`: the same message grammar in its own tile skin — level word, markdown-free excerpt, relative stamp, article sheet | `/api/inbox`, `/api/inbox/read`, `inbox-article.js`, `inbox-format.js` |
 | Feedback | `BentoFeedbackScreen` + controls: type, 4000-character message, image picker/clipboard, send | `views/feedback.js`: type, message, downscaled screenshot, clipboard, send | `/api/feedback`, `image-downscale.js` |
 | Desktop mode | `BentoServerScreen` + controls: start/stop, port, hostname, pairing, auto-start, revoke | `views/server.js`: status, QR, pairing, hostname, stop, paired devices, revoke, unpair | `/api/status`, `/api/devices`, `/api/remote/*`, `/api/auth/*` |
 | Every endpoint | `BentoCapabilityWorkspace` registry from `RemoteFeatures.all()` | `views/capabilities.js`: searchable feature/capability/operation registry | `/api/features` |

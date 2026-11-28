@@ -25,13 +25,46 @@ class EventsApi(private val http: OkHttpClient) {
         fetchEvents(fromIso, toIso, countries, 0)
     }
 
+    /**
+     * Two hosts, tried in order. The Reuters mirror answers most of the time, but
+     * a network that has one blocked (or a proxy that only allows the main site)
+     * used to spend the whole 40-second read timeout and then report the week as
+     * unreachable. The second host is the calendar the public site itself calls,
+     * with the same query and headers, so a single blocked name degrades instead
+     * of emptying the screen.
+     */
+    private val hosts = listOf(
+        "https://chartevents-reuters.tradingview.com/events",
+        "https://economic-calendar.tradingview.com/events",
+    )
+
     suspend fun fetchEvents(
         fromIso: String,
         toIso: String,
         countries: String,
         minImportance: Int = 0,
     ): List<EconEvent> = withContext(Dispatchers.IO) {
-        val url = "https://chartevents-reuters.tradingview.com/events" +
+        var first: Exception? = null
+        for (host in hosts) {
+            try {
+                return@withContext fetchFrom(host, fromIso, toIso, countries, minImportance)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (first == null) first = error
+            }
+        }
+        throw first ?: IllegalStateException("TradingView calendar unavailable")
+    }
+
+    private fun fetchFrom(
+        host: String,
+        fromIso: String,
+        toIso: String,
+        countries: String,
+        minImportance: Int,
+    ): List<EconEvent> {
+        val url = host +
             "?minImportance=${URLEncoder.encode(minImportance.toString(), "UTF-8")}" +
             "&from=${URLEncoder.encode(fromIso, "UTF-8")}" +
             "&to=${URLEncoder.encode(toIso, "UTF-8")}" +
@@ -43,9 +76,12 @@ class EventsApi(private val http: OkHttpClient) {
             .header("Referer", "https://www.tradingview.com/economic-calendar/")
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .build()
+        // Two attempts at 40 seconds each could hold a screen for 80 s. A
+        // calendar week is a small JSON document: 20 s is generous, and a dead
+        // host now fails while the user is still looking at the spinner.
         http.newBuilder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(40, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
             .build()
             .newCall(request).execute().use { response ->
             if (!response.isSuccessful) {

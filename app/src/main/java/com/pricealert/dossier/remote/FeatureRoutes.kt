@@ -1978,6 +1978,36 @@ private fun todayStamp(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).for
 
 // ========================================================================= news
 
+/**
+ * A failed calendar fetch is remembered for a short while.
+ *
+ * The screen refreshes every minute and TradingView's calendar either answers
+ * quickly or not at all, so without this a dead host meant every poll spending
+ * the whole timeout and then reporting the same failure again. Within the
+ * cooldown the saved copy is served with the same warning, without touching the
+ * network — and a `refresh=1` (the Retry button) always goes upstream.
+ */
+private object CalendarAttempts {
+    private const val COOLDOWN_MS = 120_000L
+    private val failures = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, String>>()
+
+    fun recent(from: Long): String? {
+        val entry = failures[from] ?: return null
+        if (System.currentTimeMillis() - entry.first > COOLDOWN_MS) {
+            failures.remove(from)
+            return null
+        }
+        return entry.second
+    }
+
+    fun record(from: Long, message: String) {
+        if (failures.size > 16) failures.clear()
+        failures[from] = System.currentTimeMillis() to message
+    }
+
+    fun forget(from: Long) { failures.remove(from) }
+}
+
 private fun Route.newsRoutes(deps: ServerDeps) {
     route("/api/news") {
 
@@ -2010,24 +2040,43 @@ private fun Route.newsRoutes(deps: ServerDeps) {
             val useCache = hasCache && freshCache && call.query("refresh") != "1"
             var warning: String? = null
             var usingCache = useCache
-            val fetched = if (useCache) cached else try {
-                deps.app.eventsApi.fetchCalendarWeek(fromIso, toIso, countries).also { fresh ->
-                    if (shared) withContext(Dispatchers.IO) {
-                        cache.write(range.first, fresh.filter { it.time in range.first until range.second }.sortedBy { it.time })
+            // An explicit refresh (the Retry button) is the only way past a cooldown.
+            val recentFailure = if (call.query("refresh") == "1") null else CalendarAttempts.recent(range.first)
+            val fetched = when {
+                useCache -> cached
+                // Within the cooldown the answer is already known: serve the saved
+                // week, or the same failure, without touching the network again.
+                recentFailure != null -> {
+                    if (!hasCache) {
+                        call.fail(HttpStatusCode.BadGateway, "Calendar unreachable: $recentFailure")
+                        return@get
                     }
+                    usingCache = true
+                    warning = "Calendar refresh paused after the last failure: $recentFailure. Showing saved events for this week."
+                    cached
                 }
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (error: Exception) {
-                Log.w(TAG, "remote calendar fetch failed", error)
-                // Native News may have filled this cache while the web fetch was in flight.
-                if (!shared || !cache.contains(range.first)) {
-                    call.fail(HttpStatusCode.BadGateway, "Calendar fetch failed: ${error.message?.take(200) ?: error::class.java.simpleName}")
-                    return@get
+                else -> try {
+                    deps.app.eventsApi.fetchCalendarWeek(fromIso, toIso, countries).also { fresh ->
+                        CalendarAttempts.forget(range.first)
+                        if (shared) withContext(Dispatchers.IO) {
+                            cache.write(range.first, fresh.filter { it.time in range.first until range.second }.sortedBy { it.time })
+                        }
+                    }
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    Log.w(TAG, "remote calendar fetch failed", error)
+                    val reason = error.message?.take(200) ?: error::class.java.simpleName
+                    CalendarAttempts.record(range.first, reason)
+                    // Native News may have filled this cache while the web fetch was in flight.
+                    if (!shared || !cache.contains(range.first)) {
+                        call.fail(HttpStatusCode.BadGateway, "Calendar fetch failed: $reason")
+                        return@get
+                    }
+                    usingCache = true
+                    warning = "Calendar refresh failed: $reason. Showing saved events for this week."
+                    withContext(Dispatchers.IO) { cache.read(range.first, range.second) }
                 }
-                usingCache = true
-                warning = "Calendar refresh failed: ${error.message?.take(200) ?: error::class.java.simpleName}. Showing saved events for this week."
-                withContext(Dispatchers.IO) { cache.read(range.first, range.second) }
             }
             val ordered = fetched.filter { it.time in range.first until range.second }.sortedBy { it.time }
             call.json(

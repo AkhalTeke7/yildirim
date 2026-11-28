@@ -24,6 +24,8 @@ const IMPORTANCE = [
   { id: 'MEDIUM_PLUS', pill: 'MEDIUM+', label: 'Medium+', matches: (value) => value >= 0 },
   { id: 'HIGH', pill: 'HIGH', label: 'High impact only', matches: (value) => value >= 1 },
 ];
+const CALENDAR_URL = 'https://www.tradingview.com/economic-calendar/';
+const FAILURE_BACKOFF_MS = [60_000, 120_000, 240_000, 480_000, 900_000];
 // `plum` for high-impact, then the phone's rotation for everything else.
 const EVENT_TONES = ['navy', 'teal', 'violet', 'plum'];
 // The phone's country sheet spells the code out; unknown codes keep the code.
@@ -85,6 +87,10 @@ export default async function newsView(ctx) {
   let generation = 0;
   let disposed = false;
   let lastAttempt = 0;
+  // A host that just failed is not asked again every five minutes: the wait
+  // doubles to fifteen minutes, and Retry always goes straight upstream.
+  let failures = 0;
+  let backoffUntil = 0;
 
   async function load(force = false) {
     controller?.abort();
@@ -118,6 +124,8 @@ export default async function newsView(ctx) {
       if (Number.isFinite(first)) weekCache.set(`${timeZone}:${localDay(first, timeZone)}`, { ...payload, receivedAt: serverReceivedAt });
       if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       phase = 'ready';
+      failures = 0;
+      backoffUntil = 0;
       savedCopy = Boolean(payload.stale);
       savedStamp = Number(payload.savedAt) || 0;
       const savedAt = Number(payload.savedAt);
@@ -127,6 +135,8 @@ export default async function newsView(ctx) {
     } catch (error) {
       if (disposed || version !== generation) return;
       phase = 'failed';
+      failures += 1;
+      backoffUntil = Date.now() + FAILURE_BACKOFF_MS[Math.min(failures, FAILURE_BACKOFF_MS.length) - 1];
       // Only a cache entry for the same absolute week is a safe fallback.
       const cached = previous;
       events = cached?.events || [];
@@ -395,10 +405,16 @@ export default async function newsView(ctx) {
               el('span', { class: 'b-news-error__title', text: 'Calendar unreachable' }),
               hint(failure, 'b-news-error__hint'))),
           el('div', { class: 'b-news-error__actions' },
-            btn('Retry', { sm: true, icon: 'refresh', onClick: () => load(true) }),
+            btn('Retry', { sm: true, icon: 'refresh', onClick: () => { failures = 0; backoffUntil = 0; load(true); } }),
             btn('This week', { sm: true, variant: 'ghost', icon: 'calendar', onClick: () => {
-              followCalendar = true; week = null; selectedDay = null; selectedEvent = null; load();
-            } })))
+              followCalendar = true; week = null; selectedDay = null; selectedEvent = null;
+              failures = 0; backoffUntil = 0; load();
+            } })),
+          // The notice used to say "open the TradingView calendar below" and
+          // then offer nothing; the way out is a link, so it is one.
+          el('a', { class: 'b-news-error__link', href: CALENDAR_URL, target: '_blank',
+            rel: 'noreferrer noopener', text: 'Open the TradingView calendar ↗' })
+        )
         : null),
       region('selection', selectionHost),
       region('events',
@@ -432,7 +448,9 @@ export default async function newsView(ctx) {
   // stacking requests, and stop both the timer and request on navigation.
   load();
   const refreshTimer = window.setInterval(() => {
-    if (!disposed && phase !== 'loading' && Date.now() - lastAttempt >= 300_000) load();
+    if (disposed || phase === 'loading') return;
+    if (Date.now() < backoffUntil) return;
+    if (Date.now() - lastAttempt >= 300_000) load();
   }, 60_000);
   return { node: page, dispose: () => {
     disposed = true; ++generation; controller?.abort();

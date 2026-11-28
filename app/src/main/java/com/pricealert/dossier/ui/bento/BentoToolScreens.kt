@@ -950,9 +950,36 @@ fun BentoNewsScreen(
                         BentoHint(error.orEmpty())
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BentoPillButton("Retry", { viewModel.load() }, Modifier.weight(1f), BentoButtonVariant.ACTION, "refresh")
-                    BentoPillButton("This week", { viewModel.followCalendar() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "calendar")
+                // Stacked, full width: two half-width pills squeezed "This week"
+                // down to "This w…" on any device with a larger font scale.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BentoPillButton("Retry", { viewModel.load() }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "refresh")
+                    BentoPillButton("This week", { viewModel.followCalendar() }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "calendar")
+                    // The notice tells the reader to open the calendar; this is
+                    // that way out, in the phone's own browser.
+                    val browser = LocalContext.current
+                    Text(
+                        "OPEN THE TRADINGVIEW CALENDAR ↗",
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                runCatching {
+                                    browser.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            Uri.parse("https://www.tradingview.com/economic-calendar/"),
+                                        ),
+                                    )
+                                }
+                            }
+                            .padding(vertical = 10.dp),
+                        color = bentoInkForTile().copy(alpha = 0.8f),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.2.sp,
+                    )
                 }
             }
         }

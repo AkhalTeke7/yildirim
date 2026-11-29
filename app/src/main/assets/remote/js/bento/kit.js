@@ -1205,6 +1205,7 @@ let activeSheet = null;
 const sheetStack = [];
 let sheetSerial = 0;
 let savedBodyOverflow = '';
+let savedBodyPaddingRight = '';
 function sheetKey(event) {
   if (!activeSheet) return;
   if (event.key === 'Escape') {
@@ -1227,6 +1228,15 @@ export function openSheet(opts = {}) {
   if (activeSheet) { activeSheet.layer.hidden = true; activeSheet.layer.inert = true; }
   if (!sheetStack.length) {
     savedBodyOverflow = document.body.style.overflow;
+    savedBodyPaddingRight = document.body.style.paddingRight;
+    const clientWidth = document.documentElement?.clientWidth || 0;
+    const gap = clientWidth > 0 ? Math.max(0, (window.innerWidth || 0) - clientWidth) : 0;
+    if (gap > 0) {
+      const base = typeof window.getComputedStyle === 'function'
+        ? parseFloat(window.getComputedStyle(document.body).paddingRight) || 0
+        : 0;
+      document.body.style.paddingRight = `${base + gap}px`;
+    }
     document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', sheetKey, true);
   }
@@ -1263,6 +1273,7 @@ export function closeSheet(target = activeSheet) {
   if (activeSheet) { activeSheet.layer.hidden = false; activeSheet.layer.inert = false; }
   else {
     document.body.style.overflow = savedBodyOverflow;
+    document.body.style.paddingRight = savedBodyPaddingRight;
     document.removeEventListener('keydown', sheetKey, true);
   }
   if (target.previousFocus?.isConnected) target.previousFocus.focus({ preventScroll: true });

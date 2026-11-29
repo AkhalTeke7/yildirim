@@ -1,5 +1,7 @@
 package com.pricealert.dossier.ui.nav
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -95,6 +97,9 @@ fun BentoAppScaffold(
     }
 
     val hideShellChrome = currentRoute == "markets/fullscreen"
+    fun sameSettingsFamily(from: String?, to: String?): Boolean =
+        (from == "settings" || from?.startsWith("settings/") == true) &&
+            (to == "settings" || to?.startsWith("settings/") == true)
 
     Box(Modifier.fillMaxSize().background(b.page)) {
         Column(Modifier.fillMaxSize().imePadding()) {
@@ -106,10 +111,22 @@ fun BentoAppScaffold(
                     navController = nav,
                     startDestination = "markets",
                     modifier = Modifier.fillMaxSize(),
-                    enterTransition = { fadeIn(tween(280)) + slideInHorizontally(tween(380)) { it / 14 } },
-                    exitTransition = { fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { -it / 14 } },
-                    popEnterTransition = { fadeIn(tween(280)) + slideInHorizontally(tween(380)) { -it / 14 } },
-                    popExitTransition = { fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { it / 14 } },
+                    enterTransition = {
+                        if (sameSettingsFamily(initialState.destination.route, targetState.destination.route)) EnterTransition.None
+                        else fadeIn(tween(280)) + slideInHorizontally(tween(380)) { it / 14 }
+                    },
+                    exitTransition = {
+                        if (sameSettingsFamily(initialState.destination.route, targetState.destination.route)) ExitTransition.None
+                        else fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { -it / 14 }
+                    },
+                    popEnterTransition = {
+                        if (sameSettingsFamily(initialState.destination.route, targetState.destination.route)) EnterTransition.None
+                        else fadeIn(tween(280)) + slideInHorizontally(tween(380)) { -it / 14 }
+                    },
+                    popExitTransition = {
+                        if (sameSettingsFamily(initialState.destination.route, targetState.destination.route)) ExitTransition.None
+                        else fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { it / 14 }
+                    },
                 ) {
                     composable("markets") { BentoRouteBody("markets", settings, appViewModel, viewModels, nav) }
                     composable("markets/fullscreen") { BentoRouteBody("markets/fullscreen", settings, appViewModel, viewModels, nav) }

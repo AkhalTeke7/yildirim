@@ -85,6 +85,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pricealert.dossier.R
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.ui.bento.BentoBadgeShape
 import com.pricealert.dossier.ui.bento.BentoCornerClose
 import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.components.BentoIcon
@@ -1266,8 +1267,8 @@ internal fun JournalBentoDossier(
                         Spacer(Modifier.height(14.dp))
                         JournalSmallLabel("${String.format(Locale.ROOT, "%02d", chartIndex + 1)} · ${names.getOrElse(chartIndex) { "CHART" }}", navyInk.copy(alpha = 0.72f))
                         Spacer(Modifier.height(8.dp))
-                        Box(Modifier.fillMaxWidth().height(190.dp)) {
-                            if (image != null) {
+                        if (image != null) {
+                            Box(Modifier.fillMaxWidth().height(190.dp)) {
                                 JournalChartImage(image.src, Modifier.fillMaxSize(), 0, true) { onViewImage(image.src) }
                                 JournalCircle(
                                     Icons.Filled.Fullscreen,
@@ -1278,13 +1279,43 @@ internal fun JournalBentoDossier(
                                     Modifier.align(Alignment.BottomEnd).padding(10.dp),
                                     38.dp,
                                 )
-                            } else {
-                                Box(
-                                    Modifier.fillMaxSize().clip(Dossier.corner(18.dp)).background(b.page2.copy(alpha = 0.75f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    JournalSmallLabel("NO CHART ATTACHED", b.inkDim)
-                                }
+                            }
+                        } else {
+                            val emptyShape = Dossier.corner(20.dp)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 172.dp)
+                                    .clip(emptyShape)
+                                    .background(Color(0xFF080F22).copy(alpha = 0.28f))
+                                    .border(1.dp, Color(0xFFB9CAEE).copy(alpha = 0.24f), emptyShape)
+                                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                            ) {
+                                BentoGlyph(
+                                    "image",
+                                    size = 44.dp,
+                                    shape = BentoBadgeShape.FLOWER,
+                                    flower = Color(0xFFA9C8FF),
+                                    flowerInk = Color(0xFF1B1426),
+                                )
+                                Text(
+                                    "No chart snapshot",
+                                    fontFamily = Dossier.fonts.spaceGrotesk,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = navyInk,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    "Add your chart from Edit; no chart is invented here.",
+                                    fontFamily = Dossier.fonts.inter,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = Color(0xFFDBE6FF).copy(alpha = 0.74f),
+                                    textAlign = TextAlign.Center,
+                                )
                             }
                         }
                         Spacer(Modifier.height(9.dp))

@@ -49,7 +49,10 @@ for declaration in ('display: flex', 'flex: 1 1 auto', 'min-height: 0'):
     assert has(tiles, declaration), f'dossier tiles break the height chain: {declaration}'
 
 body = block('.b-sheet.b-dossier-sheet .b-dossier-body')
-for declaration in ('flex: 1 1 auto', 'min-height: 0', 'overflow-y: auto'):
-    assert has(body, declaration), f'dossier body cannot scroll: {declaration}'
+for declaration in ('grid-auto-rows: max-content', 'flex: 1 1 auto', 'min-height: 0', 'overflow-y: auto'):
+    assert has(body, declaration), f'dossier body cannot scroll without clipping tiles: {declaration}'
+
+grid = block('.b-dossier-grid')
+assert has(grid, 'grid-auto-rows: max-content'), 'dossier tile grid must size rows to max-content'
 
 print('OK — dossier sheet hands its bounded height through both stacks to the scrolling body')

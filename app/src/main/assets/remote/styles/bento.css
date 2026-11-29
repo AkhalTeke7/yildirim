@@ -1345,7 +1345,7 @@ p { margin: 0; }
 /* ------------------------------------------------------------ sheets + toasts */
 
 .b-sheet-layer { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; }
-.b-sheet-layer__scrim { position: absolute; inset: 0; background: rgba(4, 3, 8, .72); backdrop-filter: blur(3px); }
+.b-sheet-layer__scrim { position: absolute; inset: 0; background: rgba(4, 3, 8, .78); }
 .b-sheet {
   position: relative;
   width: min(480px, 100%);
@@ -1356,7 +1356,7 @@ p { margin: 0; }
   border-bottom: 0;
   background: var(--page);
   padding: 12px 22px calc(28px + env(safe-area-inset-bottom, 0px));
-  animation: b-sheet-in .28s cubic-bezier(.2, .8, .25, 1) both;
+  animation: b-sheet-in .24s cubic-bezier(.2, .8, .25, 1);
   scrollbar-width: thin;
 }
 @keyframes b-sheet-in { from { transform: translateY(60px); opacity: .6; } to { transform: none; opacity: 1; } }
@@ -1470,7 +1470,8 @@ p { margin: 0; }
 
 /* Dossier, not a recoloured key/value dialog: evidence, execution, thesis and
    review each have their own hierarchy. Same content on phone and desktop. */
-.b-dossier { display: grid; gap: 14px; min-width: 0; }
+.b-dossier { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 14px; min-width: 0; }
+.b-dossier-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 10px; align-content: start; min-width: 0; }
 .b-dossier h2 { margin: 12px 0 4px; font: 700 25px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
 .b-dossier .b-tile { min-width: 0; border-radius: 24px; }
 .b-dossier-hero { display: grid; gap: 8px; }
@@ -1875,7 +1876,7 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-dossier-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .b-dossier-chips__outcome { background: var(--surface-2); color: var(--ink); }
 .b-dossier-chips__pnl { margin-left: auto; font: 700 13px 'JetBrains Mono', monospace; }
-.b-dossier-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.b-dossier-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 10px; }
 .b-dossier--tiles .b-dossier-tile {
   position: relative; min-height: 132px; padding: 14px; border-radius: 22px;
   display: grid; align-content: end; gap: 9px; overflow: hidden;
@@ -1892,7 +1893,7 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-dossier--tiles .b-dossier-chart,
 .b-dossier--tiles .b-dossier-note { grid-column: 1 / -1; }
 .b-dossier--tiles .b-dossier-chart { min-height: 270px; display: grid; align-content: start; gap: 12px; }
-.b-dossier--tiles .b-dossier-chart > :not(.b-motif) { position: relative; z-index: 1; }
+.b-dossier--tiles .b-dossier-chart > :not(.b-motif):not(.b-dossier-motif) { position: relative; z-index: 1; }
 .b-dossier-chart__frame { position: relative; border-radius: 16px; background: var(--page); overflow: hidden; }
 .b-dossier-chart__frame img { display: block; width: 100%; max-height: 190px; object-fit: contain; cursor: zoom-in; }
 .b-dossier-chart__frame .b-circle { position: absolute; right: 10px; bottom: 10px; background: var(--surface); }
@@ -1900,7 +1901,7 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-dossier-chart__dots span { width: 8px; height: 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 28%, transparent); }
 .b-dossier-chart__dots .is-active { width: 20px; background: var(--accent); }
 .b-dossier--tiles .b-dossier-note { position: relative; min-height: 110px; overflow: hidden; }
-.b-dossier--tiles .b-dossier-note > :not(.b-motif) { position: relative; z-index: 1; }
+.b-dossier--tiles .b-dossier-note > :not(.b-motif):not(.b-dossier-motif) { position: relative; z-index: 1; }
 .b-dossier--tiles .b-dossier-note .b-dossier-prose { color: currentColor; margin-top: 0; }
 .b-dossier--tiles .b-dossier-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
 .b-dossier--tiles .b-dossier-actions > :first-child { grid-column: auto; }
@@ -2132,8 +2133,19 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-dossier-chart__label { color: #b9caee !important; }
 .b-dossier-chart__image { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
 .b-dossier-chart__frame .b-dossier-chart__image img { width: 100%; }
+.b-dossier--tiles .b-dossier-no-image {
+  min-height: 164px; padding: 20px 16px; gap: 8px;
+  border-radius: 20px; background: rgba(8, 15, 34, .28);
+  border: 1px dashed rgba(185, 202, 238, .24);
+}
+.b-dossier--tiles .b-dossier-no-image strong {
+  font: 700 16px/1.2 'Space Grotesk', sans-serif; letter-spacing: -.02em; color: #eaf3ff;
+}
+.b-dossier--tiles .b-dossier-no-image .b-hint {
+  max-width: 28ch; font-size: 12.5px; line-height: 1.45; color: rgba(219, 230, 255, .74);
+}
 .b-dossier--tiles .b-dossier-note { display: grid; gap: 10px; background: linear-gradient(165deg, color-mix(in srgb, var(--teal) 78%, #17473c), #10342b); color: #e7fff5; border: 0; border-radius: 28px; }
-.b-dossier--tiles .b-dossier-note .b-dossier-prose { font-size: 16px; line-height: 1.4; }
+.b-dossier--tiles .b-dossier-note .b-dossier-prose { font-size: 16px; line-height: 1.5; }
 .b-dossier--tiles .b-dossier-actions .b-btn { min-height: 53px; }
 .b-dossier--tiles .b-dossier-actions__aux { display: flex; grid-column: 1 / -1; min-height: 42px !important; }
 @media (max-width: 720px) {
@@ -4080,6 +4092,14 @@ html[data-bento-ui='bento'] .chart-text-editor {
   --cutout-in: calc(var(--cutout-btn-r) + var(--cutout-gap));
   border: 0;
   border-top-right-radius: 0;
+  box-shadow: none;
+}
+
+.b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet))::before,
+.b-drawer,
+.b-desktop-sidebar,
+.color-picker-layer--bento .color-picker-dialog,
+html[data-bento-ui='bento'] .chart-text-editor {
   background-color: transparent;
   background-image:
     radial-gradient(circle at 1px calc(100% - 1px), var(--cutout-bg) calc(var(--cutout-ear) - .5px), transparent calc(var(--cutout-ear) + .5px)),
@@ -4106,16 +4126,33 @@ html[data-bento-ui='bento'] .chart-text-editor {
     calc(100% - var(--cutout-n) - var(--cutout-ear)) calc(var(--cutout-n) + var(--cutout-ear) + 1px),
     100% calc(100% - var(--cutout-n) - var(--cutout-ear));
   background-repeat: no-repeat;
-  box-shadow: none;
 }
 
+/* Paint the concave cutout surface and dual drop-shadow on a static ::before
+   layer instead of the parent of the scrolling body, so every scroll frame in
+   Settings panes, Chart Indicators, and Dossier sheets stays a pure GPU layer
+   translation instead of re-convolving a 48px shadow over the whole sheet. */
 .b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet)) {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
+  isolation: isolate;
   padding: 0;
   border-radius: 32px 0 0 0;
+  background: none;
+  filter: none;
+}
+.b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet))::before {
+  --cutout-n: calc(var(--cutout-btn) + var(--cutout-gap));
+  --cutout-in: calc(var(--cutout-btn-r) + var(--cutout-gap));
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
   filter: drop-shadow(0 0 1px var(--hairline-strong)) drop-shadow(0 22px 48px rgba(0, 0, 0, .42));
+  transform: translateZ(0);
 }
 .b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet)) > .b-sheet__handle {
   flex: none;
@@ -4128,11 +4165,24 @@ html[data-bento-ui='bento'] .chart-text-editor {
   min-height: calc(var(--cutout-n) + var(--cutout-ear) - 14px);
 }
 .b-sheet:where(:not(.b-send-sheet):not(.b-replay-start-sheet)) > .b-stack {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+  transform: translateZ(0);
+  will-change: scroll-position;
   padding: 0 22px calc(28px + env(safe-area-inset-bottom, 0px));
+}
+
+:is(.b-settings-pane-sheet, .b-provider-sheet) :is(.b-s-card, .b-provider-card, .b-theme-card),
+.b-chart-sheet :is(.b-indicator-card, .chart-layout-item, .chart-interval-family) {
+  contain: layout paint;
 }
 
 .b-sheet.b-chart-sheet {
@@ -4217,12 +4267,19 @@ html[data-bento-ui='bento'] .chart-text-editor {
 }
 .b-sheet.b-dossier-sheet .b-dossier-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   gap: 10px;
   align-content: start;
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  border-bottom-left-radius: 30px;
+  border-bottom-right-radius: 30px;
+  transform: translateZ(0);
+  will-change: scroll-position;
   padding: 0 16px 24px;
 }
 
@@ -4233,6 +4290,10 @@ html[data-bento-ui='bento'] .chart-text-editor {
     background-image: none;
     border-radius: 0;
     filter: none;
+  }
+  .b-sheet.b-dossier-sheet::before,
+  .b-sheet.b-dossier-lightbox::before {
+    content: none;
   }
   .b-sheet.b-dossier-sheet { padding: 0; }
   .b-sheet.b-dossier-sheet .b-dossier-top {
@@ -4249,6 +4310,7 @@ html[data-bento-ui='bento'] .chart-text-editor {
     border-radius: 14px;
   }
   .b-sheet.b-dossier-sheet .b-dossier-body {
+    border-radius: 0;
     padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
   }
   .b-sheet.b-dossier-lightbox {

@@ -331,6 +331,20 @@ function panesPayload() {
 
 // ---------------------------------------------------------------------- routes
 
+let PREVIEW_ACTIVE_PROVIDER = 'demo';
+const PREVIEW_PROVIDERS = [
+  { id: 'demo', name: 'Demo channel', keyless: true, defaultModel: 'dossier-demo', hint: 'offline · no key required', keys: [] },
+  { id: 'mistral', name: 'Mistral AI', defaultModel: 'mistral-large-latest', baseUrl: 'https://api.mistral.ai/v1', hint: 'api.mistral.ai', keys: [] },
+  { id: 'openai', name: 'OpenAI', defaultModel: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1', hint: 'api.openai.com', keys: [] },
+  { id: 'anthropic', name: 'Anthropic', defaultModel: 'claude-sonnet-4-5', baseUrl: 'https://api.anthropic.com', hint: 'api.anthropic.com', keys: [] },
+  { id: 'groq', name: 'Groq', defaultModel: 'llama-3.3-70b-versatile', baseUrl: 'https://api.groq.com/openai/v1', hint: 'api.groq.com · fast LPU inference', freeModel: 'llama-3.3-70b-versatile', freeLabel: 'Choose free-tier model', freeNote: 'Groq offers a developer free tier with rate limits; verify your console quota.', keys: [] },
+  { id: 'gemini', name: 'Google Gemini', defaultModel: 'gemini-2.5-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', hint: 'generativelanguage.googleapis.com', freeModel: 'gemini-2.5-flash', freeLabel: 'Choose free-tier model', freeNote: 'Gemini 2.5 Flash has a free tier in Google AI Studio in eligible regions; check current limits.', keys: [] },
+  { id: 'openrouter', name: 'OpenRouter', defaultModel: 'openrouter/free', baseUrl: 'https://openrouter.ai/api/v1', hint: 'openrouter.ai · multi-model router', freeModel: 'openrouter/free', freeLabel: 'Use free model router', freeNote: 'Routes across free models available on OpenRouter.', keys: [] },
+  { id: 'deepseek', name: 'DeepSeek', defaultModel: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1', hint: 'api.deepseek.com', keys: [] },
+  { id: 'xai', name: 'xAI Grok', defaultModel: 'grok-3-mini', baseUrl: 'https://api.x.ai/v1', hint: 'api.x.ai', keys: [] },
+  { id: 'custom', name: 'Custom API endpoint', defaultModel: 'gpt-4o-mini', baseUrl: '', requiresBaseUrl: true, hint: 'Any OpenAI-compatible HTTPS endpoint', keys: [] },
+];
+
 /** The six built-in skills, mirroring the phone's AiCore, for the AI console. */
 const AI_SKILLS = [
   { id: 'daily-brief', name: 'Daily Brief', tagline: "Today's calendar — AI brief", rune: '𐱅', builtin: true },
@@ -631,9 +645,25 @@ function api(pathname, method, body, url) {
     return { ok: true };
   }
   if (pathname === '/api/ai/providers' && method === 'GET') {
-    return { active: 'demo', providers: [{ id: 'demo', name: 'Demo channel', keyless: true }] };
+    return { active: PREVIEW_ACTIVE_PROVIDER, providers: PREVIEW_PROVIDERS.map((p) => ({ ...p, active: p.id === PREVIEW_ACTIVE_PROVIDER })) };
   }
-  if (pathname === '/api/ai/providers' && method === 'POST') return { ok: true };
+  if (pathname === '/api/ai/providers' && method === 'POST') {
+    const target = PREVIEW_PROVIDERS.find((p) => p.id === body?.id);
+    if (target && body?.apiKey && body.apiKey !== 'clear') {
+      const id = body.keyId || `${target.id}-${(target.keys || []).length + 1}`;
+      const name = body.name || (target.keys?.length ? `${target.name} ${target.keys.length + 1}` : target.name);
+      const mask = `••••${String(body.apiKey).slice(-4)}`;
+      const entry = { id, name, hasKey: true, apiKey: mask, keyMask: mask, model: body.model || target.defaultModel, baseUrl: body.baseUrl || target.baseUrl, active: Boolean(body.makeActive) };
+      target.keys = [...(target.keys || []).filter((k) => k.id !== id), entry];
+      target.hasKey = true;
+      target.saved = true;
+      target.model = entry.model;
+      if (body.makeActive) PREVIEW_ACTIVE_PROVIDER = target.id;
+    } else if (target && body?.makeActive) {
+      PREVIEW_ACTIVE_PROVIDER = target.id;
+    }
+    return { ok: true };
+  }
   if (pathname.startsWith('/api/ai/providers/')) {
     return { ok: true };
   }

@@ -2,7 +2,7 @@
 import { getFeatures } from '../actions.js';
 import { chip, el, flower, hint, mono, tile, titleRow } from '../kit.js';
 
-const TONES = ['violet', 'teal', 'navy', 'plum'];
+const TONES = ['violet', 'teal', 'navy', 'plum', 'rust', 'slate', 'olive', 'rose'];
 
 // Runes often fall back to a different font, whose baseline can sit visibly
 // below the flower's centre. Measure the actual ink after fonts load rather

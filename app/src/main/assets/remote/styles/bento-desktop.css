@@ -293,10 +293,8 @@ body { background: var(--page); }
 .b-settings-nav a:nth-child(3) { background: var(--navy); color: var(--on-navy); }
 .b-settings-nav a:nth-child(4) { background: var(--accent); color: var(--on-accent); }
 .b-settings-nav a:nth-child(5) { background: var(--plum); color: var(--on-plum); }
-.b-route-view--settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.b-route-view--settings > :not(.b-tile) { grid-column: 1 / -1; }
+.b-route-view--settings { display: flex; flex-direction: column; gap: 16px; max-width: 1240px; width: 100%; margin-inline: auto; }
 .b-route-view--settings > .b-title-row { margin: 0; }
-.b-route-view--settings .b-title { font-size: 24px; }
 .b-route-view--settings .b-grid:has(.b-swatch) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .b-route-view--settings .b-swatch { height: 100px; border-radius: 20px; }
 .b-route-view--settings .b-tile__value--md { font-size: 20px; }
@@ -511,13 +509,10 @@ body { background: var(--page); }
 .b-workspace--alerts .b-region--history { padding: 20px; border-radius: 24px; background: var(--navy); color: var(--on-navy); }
 .b-region--alerts .b-mono { color: var(--ink-soft); }
 .b-settings-nav .b-flower { width: 32px; height: 32px; }
-.b-route-view--settings:is([data-subroute=''], [data-subroute='appearance']) > .b-tile { grid-column: 1 / -1; }
-.b-route-view--settings .b-grid:has(> .b-theme-card) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.b-route-view--settings .b-theme-card { min-height: 130px; padding: 14px; border-radius: 20px; }
-.b-route-view--settings .b-theme-card__pill { height: 16px; margin-top: 12px; }
+.b-route-view--settings .b-theme-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1023px) {
   .b-workspace--alerts > .b-region--feed, .b-workspace--alerts > .b-region--editor { grid-column: 1; grid-row: auto; }
-  .b-route-view--settings .b-grid:has(> .b-theme-card) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .b-route-view--settings .b-theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .b-pairing-form input[inputmode="numeric"]::placeholder { font-size: 20px; letter-spacing: .08em; }
@@ -668,21 +663,13 @@ body { background: var(--page); }
 /* Every endpoint: a column-flow board. Each tile is exactly as tall as its
    endpoints, so no group leaves a hole under it while the tallest tile in its
    row sets the height — the grid's empty cells were the "empty spaces". */
-.b-capabilities { columns: 3; column-gap: 16px; }
+.b-capabilities { display: block; columns: 3; column-gap: 16px; }
 .b-capabilities > .b-capability {
   width: 100%;
   margin: 0 0 16px;
   break-inside: avoid;
   -webkit-column-break-inside: avoid;
 }
-.b-capability__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; }
-/* The group's letter mark is the largest mark on the page: 54 px, the size the
-   phone's `BentoFlowerMark` draws. */
-.b-capability__head > .b-flower { width: 54px; height: 54px; flex: none; }
-.b-capability__title { display: grid; gap: 4px; min-width: 0; }
-.b-capability__op { gap: 8px; align-items: baseline; padding: 2px 0; }
-.b-capability__op .b-mono:first-child { color: var(--accent-deep); min-width: 44px; }
-.b-capability__op .b-hint { font-size: 12px; }
 @media (max-width: 1279px) { .b-capabilities { columns: 2; } }
 @media (max-width: 760px) { .b-capabilities { columns: 1; } }
 
@@ -1095,9 +1082,8 @@ body { background: var(--page); }
 [dir='rtl'] .b-chat-workspace .b-ai-composer__send { right: auto; left: 16px; }
 
 /* The settings directory is the navigation; no second sidebar. */
-.b-route-view--settings.b-settings-overview { display: grid; grid-template-columns: 1fr; }
-.b-route-view--settings.b-settings-overview > .b-settings-index { grid-column: 1 / -1; }
-.b-settings-index__card { min-height: 220px; }
+.b-route-view--settings.b-settings-overview { display: flex; flex-direction: column; gap: 16px; }
+.b-settings-index__card { min-height: 240px; }
 
 /* The journal menu is already a card; don't nest it inside another rail card. */
 .b-workspace--journal.has-workspace-columns { grid-template-columns: clamp(220px, 20vw, 280px) minmax(0, 1fr) minmax(190px, .56fr); }

@@ -653,9 +653,16 @@ private fun DrawScope.drawBentoCardMotif(name: String, ink: Color) {
 
 /* ------------------------------------------------------------------ layouts */
 
+internal class BentoGridCell(
+    val wide: Boolean,
+    val content: @Composable () -> Unit,
+)
+
 class BentoGridScope {
-    internal val cells = mutableListOf<@Composable () -> Unit>()
-    fun cell(content: @Composable () -> Unit) { cells.add(content) }
+    internal val cells = mutableListOf<BentoGridCell>()
+    fun cell(wide: Boolean = false, content: @Composable () -> Unit) {
+        cells.add(BentoGridCell(wide = wide, content = content))
+    }
 }
 
 @Composable
@@ -676,11 +683,34 @@ fun BentoGrid(
 ) {
     val scope = BentoGridScope()
     scope.content()
+    val rows = mutableListOf<List<BentoGridCell>>()
+    val pending = mutableListOf<BentoGridCell>()
+    scope.cells.forEach { item ->
+        if (item.wide) {
+            if (pending.isNotEmpty()) {
+                rows.add(pending.toList())
+                pending.clear()
+            }
+            rows.add(listOf(item))
+        } else {
+            pending.add(item)
+            if (pending.size == columns) {
+                rows.add(pending.toList())
+                pending.clear()
+            }
+        }
+    }
+    if (pending.isNotEmpty()) rows.add(pending.toList())
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        scope.cells.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                row.forEach { cell -> Box(Modifier.weight(1f)) { cell() } }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        rows.forEach { row ->
+            if (row.size == 1 && row[0].wide) {
+                Box(Modifier.fillMaxWidth()) { row[0].content() }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { item -> Box(Modifier.weight(1f)) { item.content() } }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
@@ -2933,6 +2963,7 @@ fun BentoThemeCard(
     val cardShape = RoundedCornerShape(34.dp)
     Box(
         modifier
+            .fillMaxWidth()
             .then(
                 if (active) Modifier.border(3.dp, b.accent, outerShape).padding(3.dp)
                 else Modifier,
@@ -3042,6 +3073,7 @@ fun BentoUiStyleCard(
 
     Column(
         modifier
+            .fillMaxWidth()
             .then(
                 if (selected) Modifier.border(3.dp, b.accent, outerShape).padding(3.dp)
                 else Modifier,

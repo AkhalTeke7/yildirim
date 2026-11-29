@@ -104,48 +104,129 @@ function sectionHeader(eyebrowText, title, subtitle, onBack) {
     subtitle ? el('p', { class: 'b-s-sub', text: subtitle }) : null);
 }
 
+function resolvePaneSpec(ctx, inSheet) {
+  const sub = ctx.parts[0] || '';
+  if (sub === 'appearance' || sub === 'hidden') {
+    return { key: 'appearance', eyebrow: 'SETTINGS · BENTO', title: 'Appearance', build: () => appearance(ctx, inSheet) };
+  }
+  if (sub === 'ai' || sub === 'providers') {
+    return {
+      key: ctx.parts[1] === 'custom' ? 'ai/custom' : 'ai',
+      eyebrow: 'SETTINGS / AI',
+      title: ctx.parts[1] === 'custom' ? 'Custom API endpoint' : 'AI providers',
+      build: () => (inSheet
+        ? providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null, true)
+        : providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null)),
+    };
+  }
+  if (sub === 'engine') {
+    return { key: 'engine', eyebrow: 'SETTINGS / ALERTS', title: 'Live alert engine', build: () => engine(ctx, inSheet) };
+  }
+  if (sub === 'bots') {
+    return { key: 'bots', eyebrow: 'SETTINGS / MESSAGING', title: 'Telegram & Bale bots', build: () => bots(ctx, inSheet) };
+  }
+  if (sub === 'skills') {
+    return { key: 'skills', eyebrow: 'SETTINGS / AI', title: 'Custom skills', build: () => skills(ctx, inSheet) };
+  }
+  return null;
+}
+
 export default async function settingsView(ctx) {
   const sub = ctx.parts[0];
   if (sub === 'remote' || sub === 'connection') { ctx.go('server'); return el('div'); }
   const inSheet = typeof ctx.openSheet === 'function';
-  const paneSpec = sub === 'appearance' || sub === 'hidden'
-    ? { eyebrow: 'SETTINGS · BENTO', title: 'Appearance', build: () => appearance(ctx, inSheet) }
-    : sub === 'ai' || sub === 'providers'
-      ? {
-        eyebrow: 'SETTINGS / AI',
-        title: ctx.parts[1] === 'custom' ? 'Custom API endpoint' : 'AI providers',
-        build: () => (inSheet
-          ? providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null, true)
-          : providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null)),
-      }
-      : sub === 'engine'
-        ? { eyebrow: 'SETTINGS / ALERTS', title: 'Live alert engine', build: () => engine(ctx, inSheet) }
-        : sub === 'bots'
-          ? { eyebrow: 'SETTINGS / MESSAGING', title: 'Telegram & Bale bots', build: () => bots(ctx, inSheet) }
-          : sub === 'skills'
-            ? { eyebrow: 'SETTINGS / AI', title: 'Custom skills', build: () => skills(ctx, inSheet) }
-            : null;
-
-  if (!paneSpec) return overview(ctx);
-  if (!inSheet) return paneSpec.build();
+  if (!inSheet) {
+    const paneSpec = resolvePaneSpec(ctx, false);
+    if (paneSpec) return paneSpec.build();
+    return (await overview(ctx)).node;
+  }
 
   let disposing = false;
-  const host = el('div', { class: 'b-stack' });
-  const sheet = ctx.openSheet({
-    eyebrow: paneSpec.eyebrow,
-    title: paneSpec.title,
-    body: host,
-    onClose: () => {
-      if (!disposing && typeof location !== 'undefined' && /^#\/settings\//.test(location.hash || '')) {
-        ctx.go('settings');
-      }
+  let closingFromRouter = false;
+  let activeSheetRef = null;
+  let activePaneKey = '';
+
+  let indexView = null;
+  const paneCtx = {
+    ...ctx,
+    applyTheme: (value) => {
+      ctx.applyTheme?.(value);
+      indexView?.refreshTheme();
     },
-  });
-  sheet.panel.classList.add('b-settings-pane-sheet');
-  const [indexNode, paneBody] = await Promise.all([overview(ctx), paneSpec.build()]);
-  render(host, paneBody);
+  };
+
+  function mountOrUpdateSheet(paneSpec, paneBody) {
+    if (activeSheetRef) {
+      const eyebrowEl = activeSheetRef.sheet.panel.querySelector('.b-sheet__eyebrow');
+      const titleEl = activeSheetRef.sheet.panel.querySelector('.b-sheet__head .b-title');
+      if (eyebrowEl) eyebrowEl.textContent = paneSpec.eyebrow;
+      if (titleEl) titleEl.textContent = paneSpec.title;
+      render(activeSheetRef.host, paneBody);
+      activeSheetRef.sheet.body.scrollTop = 0;
+      activePaneKey = paneSpec.key;
+      return;
+    }
+    const host = el('div', { class: 'b-stack' }, paneBody);
+    const sheet = ctx.openSheet({
+      eyebrow: paneSpec.eyebrow,
+      title: paneSpec.title,
+      body: host,
+      onClose: () => {
+        if (activeSheetRef?.sheet === sheet) {
+          activeSheetRef = null;
+          activePaneKey = '';
+        }
+        if (!disposing) {
+          indexView?.refreshSummaries().catch(() => {});
+        }
+        if (!disposing && !closingFromRouter && typeof location !== 'undefined' && /^#\/settings\//.test(location.hash || '')) {
+          ctx.go('settings');
+        }
+      },
+    });
+    sheet.panel.classList.add('b-settings-pane-sheet');
+    activeSheetRef = { sheet, host };
+    activePaneKey = paneSpec.key;
+  }
+
+  async function syncSubroute(parts, isLatest = () => true) {
+    const nextSub = parts?.[0] || '';
+    if (nextSub === 'remote' || nextSub === 'connection') {
+      ctx.go('server');
+      return true;
+    }
+    const paneSpec = resolvePaneSpec({ ...paneCtx, parts: parts || [] }, true);
+    if (!paneSpec) {
+      if (activeSheetRef) {
+        closingFromRouter = true;
+        const current = activeSheetRef.sheet;
+        activeSheetRef = null;
+        activePaneKey = '';
+        current.close();
+        closingFromRouter = false;
+      }
+      indexView?.refreshSummaries().catch(() => {});
+      return true;
+    }
+    if (activeSheetRef && activePaneKey === paneSpec.key) return true;
+    const paneBody = await paneSpec.build();
+    if (disposing || !isLatest()) return true;
+    mountOrUpdateSheet(paneSpec, paneBody);
+    return true;
+  }
+
+  const initialPane = resolvePaneSpec(paneCtx, true);
+  if (initialPane) {
+    const [builtIndex, paneBody] = await Promise.all([overview(ctx), initialPane.build()]);
+    indexView = builtIndex;
+    if (!disposing) mountOrUpdateSheet(initialPane, paneBody);
+  } else {
+    indexView = await overview(ctx);
+  }
+
   return {
-    node: indexNode,
+    node: indexView.node,
+    onSubroute: ({ parts, isLatest }) => syncSubroute(parts, isLatest),
     dispose: () => { disposing = true; },
   };
 }
@@ -169,7 +250,7 @@ function settingsArtworks(count) {
   });
 }
 
-async function overview(ctx) {
+async function computeSummaryValues() {
   const settings = await getSettings();
   const [providersRes, skillsRes] = await Promise.all([
     getProviders().catch(() => null),
@@ -179,38 +260,70 @@ async function overview(ctx) {
   const custom = skillsRes ? (skillsRes.skills || []).filter((entry) => !entry.builtin).length : null;
   const botsCount = [settings.telegramConfigured, settings.baleConfigured].filter(Boolean).length;
   const themeLabel = BENTO_THEMES.find((theme) => theme.id === getBentoTheme())?.label || 'Custom';
+  return {
+    appearance: themeLabel,
+    engine: 'Every tick',
+    bots: `${botsCount} linked`,
+    ai: keyed === null ? 'Unavailable' : `${keyed} with keys`,
+    skills: custom === null ? 'Unavailable' : `${custom} saved`,
+  };
+}
+
+async function overview(ctx) {
+  const values = await computeSummaryValues();
+  const valueEls = new Map();
 
   const index = [
-    { id: 'appearance', idx: '01', voice: 'slate', badge: 'sliders', badgeFill: '#b9a8ff', badgeInk: '#221a4d', title: 'Appearance', value: themeLabel },
-    { id: 'engine', idx: '02', voice: 'forest', badge: 'pulse', badgeFill: '#6fe0b4', badgeInk: '#0f3326', title: 'Alert engine', value: 'Every tick' },
-    { id: 'bots', idx: '03', voice: 'ocean', badge: 'send', badgeFill: '#ffc65c', badgeInk: '#3d2a06', title: 'Bots', value: `${botsCount} linked` },
-    { id: 'ai', idx: '04', voice: 'accent', badge: 'key', badgeFill: '#14131a', badgeInk: '#ffffff', title: 'AI providers', value: keyed === null ? 'Unavailable' : `${keyed} with keys` },
-    { id: 'skills', idx: '05', voice: 'ember', badge: 'sparkles', badgeFill: '#ffb08a', badgeInk: '#3d1c14', title: 'Custom skills', value: custom === null ? 'Unavailable' : `${custom} saved`, wide: true },
+    { id: 'appearance', idx: '01', voice: 'slate', badge: 'sliders', badgeFill: '#b9a8ff', badgeInk: '#221a4d', title: 'Appearance', value: values.appearance },
+    { id: 'engine', idx: '02', voice: 'forest', badge: 'pulse', badgeFill: '#6fe0b4', badgeInk: '#0f3326', title: 'Alert engine', value: values.engine },
+    { id: 'bots', idx: '03', voice: 'ocean', badge: 'send', badgeFill: '#ffc65c', badgeInk: '#3d2a06', title: 'Bots', value: values.bots },
+    { id: 'ai', idx: '04', voice: 'accent', badge: 'key', badgeFill: '#14131a', badgeInk: '#ffffff', title: 'AI providers', value: values.ai },
+    { id: 'skills', idx: '05', voice: 'ember', badge: 'sparkles', badgeFill: '#ffb08a', badgeInk: '#3d1c14', title: 'Custom skills', value: values.skills, wide: true },
   ];
   const artworks = settingsArtworks(index.length);
 
-  return el('div', { class: 'b-stack b-settings-overview' },
+  const node = el('div', { class: 'b-stack b-settings-overview' },
     el('header', { class: 'b-s-overview-head' },
       el('h1', { class: 'b-s-title', text: 'Settings' })),
-    el('div', { class: 'b-settings-index' }, ...index.map((entry, idx) => tile({
-      tone: entry.voice === 'accent' ? 'lime' : 'surface',
-      wide: entry.wide,
-      pad: 'lg',
-      art: false,
-      class: 'b-settings-index__card',
-      attrs: { 'data-settings-section': entry.id, 'data-voice': entry.voice },
-      click: () => ctx.go(`settings/${entry.id}`),
+    el('div', { class: 'b-settings-index' }, ...index.map((entry, idx) => {
+      const valueEl = el('strong', { class: 'b-s-big b-settings-index__value', text: entry.value });
+      valueEls.set(entry.id, valueEl);
+      return tile({
+        tone: entry.voice === 'accent' ? 'lime' : 'surface',
+        wide: entry.wide,
+        pad: 'lg',
+        art: false,
+        class: 'b-settings-index__card',
+        attrs: { 'data-settings-section': entry.id, 'data-voice': entry.voice },
+        click: () => ctx.go(`settings/${entry.id}`),
+      },
+        artworks[idx],
+        el('div', { class: 'b-s-card__top' },
+          flowerSvg(entry.badge, entry.badgeFill, entry.badgeInk),
+          el('span', { class: 'b-s-idx', text: entry.idx })),
+        el('div', { class: 'b-s-card__bottom' },
+          el('div', { class: 'b-s-kicker', text: entry.title }),
+          valueEl,
+          el('span', { class: 'b-s-cta b-settings-index__link' },
+            'View details ',
+            icon('chevronRight', 15, { bare: true }))));
+    })));
+
+  return {
+    node,
+    refreshTheme: () => {
+      const themeLabel = BENTO_THEMES.find((theme) => theme.id === getBentoTheme())?.label || 'Custom';
+      const elRef = valueEls.get('appearance');
+      if (elRef) elRef.textContent = themeLabel;
     },
-      artworks[idx],
-      el('div', { class: 'b-s-card__top' },
-        flowerSvg(entry.badge, entry.badgeFill, entry.badgeInk),
-        el('span', { class: 'b-s-idx', text: entry.idx })),
-      el('div', { class: 'b-s-card__bottom' },
-        el('div', { class: 'b-s-kicker', text: entry.title }),
-        el('strong', { class: 'b-s-big b-settings-index__value', text: entry.value }),
-        el('span', { class: 'b-s-cta b-settings-index__link' },
-          'View details ',
-          icon('chevronRight', 15, { bare: true })))))));
+    refreshSummaries: async () => {
+      const next = await computeSummaryValues();
+      for (const [key, text] of Object.entries(next)) {
+        const elRef = valueEls.get(key);
+        if (elRef && elRef.textContent !== text) elRef.textContent = text;
+      }
+    },
+  };
 }
 
 /* ------------------------------------------------------------ appearance */
@@ -528,12 +641,13 @@ async function bots(ctx, inSheet = false) {
 async function providers(ctx, focusedProviderId = null, inSheet = false) {
   const payload = await getProviders();
   const page = el('div', { class: 'b-stack' });
+  const artworkTemplates = settingsArtworks(24);
 
   function body() {
     const allRows = payload.providers || [];
     const ready = (entry) => entry.keyless || entry.hasKey;
     const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
-    const artworks = settingsArtworks(rows.length);
+    const artworks = rows.map((_, idx) => artworkTemplates[idx % artworkTemplates.length].cloneNode(true));
     const keyTotal = allRows.reduce((sum, entry) => sum + (entry.keys || []).length, 0);
 
     return [

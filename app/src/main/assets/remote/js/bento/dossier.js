@@ -1,7 +1,7 @@
 /** One real dossier composition for every viewport. Only saved trade fields and
  * chart images are rendered; decorative graphics are never presented as data. */
 import { api } from './actions.js';
-import { btn, chip, circleBtn, el, flower, hint, icon, label, mono, motif, openSheet, render, tile } from './kit.js';
+import { btn, chip, circleBtn, el, hint, icon, label, mono, motif, openSheet, render, tile } from './kit.js';
 import { dossierBadge, dossierMotif } from './dossier-art.js';
 import { journalResultDirection } from './journal-result-direction.js';
 import { formatRealisedPnl, tradeOutcome } from '../journal-values.js';
@@ -87,6 +87,7 @@ export function dossierContent(trade, actions = {}) {
         onClick: () => viewChart(current) }));
     picture.addEventListener('error', () => {
       render(frame, el('div', { class: 'b-dossier-no-image' },
+        icon('image', 38, { state: 'danger' }),
         el('strong', { text: 'Could not load this chart' }), hint('Check the link or try again.')));
     }, { once: true });
     return frame;
@@ -104,7 +105,7 @@ export function dossierContent(trade, actions = {}) {
           circleBtn('chevronRight', { label: 'Next chart', size: 'sm', variant: 'accent', onClick: () => moveChart(1, 'Next chart') }))),
       label(`${String(selected + 1).padStart(2, '0')} · ${chartName}`, 'b-dossier-chart__label'),
       current ? chartFrame(current)
-        : el('div', { class: 'b-dossier-no-image' }, flower({ glyphIcon: 'image', color: 'var(--ink-dim)', size: 42 }),
+        : el('div', { class: 'b-dossier-no-image' }, icon('image', 44, { shape: 'flower', tone: 'sk' }),
           el('strong', { text: 'No chart snapshot' }), hint('Add your chart from Edit; no chart is invented here.')),
       el('div', { class: 'b-row b-row--between' }, mono(current?.caption || captions[selected] || 'CHART'),
         el('div', { class: 'b-dossier-chart__dots', 'aria-hidden': 'true' }, ...slots.map((_, i) => el('span', {

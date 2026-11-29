@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -115,7 +116,13 @@ internal fun BentoDossierDetail(
                 loadingImage -> BentoHint("Loading saved snapshot…")
                 image != null -> BentoHint("This saved image could not be read. Other dossier data is still available.")
                 else -> {
-                    BentoFlowerMark(size = 44.dp, color = b.inkDim, glyph = "—", glyphColor = b.page)
+                    BentoGlyph(
+                        "image",
+                        size = 44.dp,
+                        shape = BentoBadgeShape.FLOWER,
+                        flower = Color(0xFFA9C8FF),
+                        flowerInk = Color(0xFF1B1426),
+                    )
                     BentoValue("No chart snapshot", fontSize = 20.sp)
                     BentoHint("Only your saved evidence appears here. No example chart is substituted.")
                 }

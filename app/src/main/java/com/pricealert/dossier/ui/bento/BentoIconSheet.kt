@@ -305,8 +305,8 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "image" to BentoSheetGlyph(
         BentoBadgeShape.OCTAGON, BentoTint.PEACH,
-        stroke = listOf("m4 17 4.8-4 3.4 2.8L15.5 12 20 16.5"),
-        widths = listOf(2.2f),
+        stroke = listOf("M7 4.5h10a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1 -3.5 3.5h-10a3.5 3.5 0 0 1 -3.5 -3.5v-8a3.5 3.5 0 0 1 3.5 -3.5z", "m3.8 17 5-4 3.4 2.8L15.5 12l4.7 4.5"),
+        widths = listOf(2f, 2.2f),
         fill = listOf("M7 4.5h10a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1 -3.5 3.5h-10a3.5 3.5 0 0 1 -3.5 -3.5v-8a3.5 3.5 0 0 1 3.5 -3.5z"),
         solid = listOf("M7.3 9.8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0z"),
     ),

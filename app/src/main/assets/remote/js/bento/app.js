@@ -94,6 +94,8 @@ let status = null;
 let features = [];
 let generation = 0;
 let disposeView = null;
+let activeRouteId = null;
+let activeSubroute = null;
 let liveChip = null;
 let connectionState = 'connecting';
 let desktopSidebarEl = null;
@@ -283,12 +285,27 @@ function paintChrome(routeId) {
   });
 }
 
+function tryHandleSubroute(existing, id, parts, params) {
+  if (!existing || existing.classList.contains('b-route-view--failed')) return false;
+  if (activeRouteId !== id || typeof activeSubroute !== 'function') return false;
+  const ticket = ++generation;
+  setMenu(false);
+  existing.dataset.subroute = parts[0] || '';
+  Promise.resolve()
+    .then(() => activeSubroute({ parts, params, isLatest: () => ticket === generation }))
+    .catch((error) => { toast(error?.message || 'Could not open that page', { tone: 'error' }); });
+  return true;
+}
+
 async function navigate() {
   if (!mainEl) return;
   const { id, parts, params } = currentRoute();
+  if (tryHandleSubroute(mainEl.querySelector('.b-route-view'), id, parts, params)) return;
   socket.setTopics(topicsForRoute(id));
   const loader = VIEWS[id];
   const ticket = ++generation;
+  activeRouteId = null;
+  activeSubroute = null;
   if (disposeView) { try { disposeView(); } catch { /* a view may be gone */ } disposeView = null; }
   closeAllSheets();
   setMenu(false);
@@ -344,10 +361,14 @@ async function navigate() {
     if (!cold) node.classList.add('is-swapping');
     node.dataset.subroute = parts[0] || '';
     render(mainEl, node);
+    activeRouteId = id;
+    activeSubroute = typeof result?.onSubroute === 'function' ? result.onSubroute : null;
     if (typeof result?.dispose === 'function') disposeView = result.dispose;
     endProgress();
   } catch (error) {
     if (ticket !== generation) return;
+    activeRouteId = null;
+    activeSubroute = null;
     endProgress();
     render(mainEl, tile({ wide: true, pad: 'lg', class: 'b-route-view b-route-view--failed' },
       label('This page could not be drawn'),

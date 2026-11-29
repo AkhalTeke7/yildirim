@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -2500,13 +2501,21 @@ fun BentoSheet(
         shape = RoundedCornerShape(0.dp),
         dragHandle = null,
     ) {
+        // Draw the concave cutout surface on a sibling backdrop instead of
+        // path-clipping the scrolling Column: Outline.Generic(Path) forces Skia
+        // stencil clipping on every scroll frame, whereas graphicsLayer { clip = true }
+        // on the body below the header uses a zero-cost hardware RenderNode clip.
         Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            Spacer(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer()
+                    .background(b.page, sheetCutout)
+                    .border(1.dp, b.hairline, sheetCutout),
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(sheetCutout)
-                    .background(b.page)
-                    .border(1.dp, b.hairline, sheetCutout)
                     .navigationBarsPadding(),
             ) {
                 Box(
@@ -2531,6 +2540,7 @@ fun BentoSheet(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
+                        .graphicsLayer { clip = true }
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp)
                         .padding(bottom = 28.dp),
@@ -2573,6 +2583,13 @@ fun BentoWorkspaceSheet(
         dragHandle = null,
     ) {
         Box(Modifier.fillMaxWidth()) {
+            Spacer(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer()
+                    .background(b.page, sheetCutout)
+                    .border(1.dp, b.hairline, sheetCutout),
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -2581,9 +2598,6 @@ fun BentoWorkspaceSheet(
                     // throw when measured inside infinity; give the shared panel a
                     // finite sheet-height box instead of a second scroll container.
                     .heightIn(max = 640.dp)
-                    .clip(sheetCutout)
-                    .background(b.page)
-                    .border(1.dp, b.hairline, sheetCutout)
                     .navigationBarsPadding(),
             ) {
                 Box(
@@ -2608,6 +2622,7 @@ fun BentoWorkspaceSheet(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .graphicsLayer { clip = true }
                         .padding(horizontal = 18.dp)
                         .padding(bottom = 18.dp),
                 ) {
@@ -2637,21 +2652,30 @@ enum class BentoSettingsVoice(val start: Color, val end: Color) {
 
 @Composable
 fun bentoSettingsBrush(voice: BentoSettingsVoice): Brush {
-    val b = Dossier.bento
-    return if (voice == BentoSettingsVoice.ACCENT) {
-        Brush.linearGradient(listOf(b.accent, b.accent))
-    } else {
-        Brush.linearGradient(
-            colors = listOf(voice.start, voice.end),
-            start = Offset(0f, 0f),
-            end = Offset(420f, 1200f),
-        )
+    val accent = Dossier.bento.accent
+    return remember(voice, accent) {
+        if (voice == BentoSettingsVoice.ACCENT) {
+            SolidColor(accent)
+        } else {
+            Brush.linearGradient(
+                colors = listOf(voice.start, voice.end),
+                start = Offset(0f, 0f),
+                end = Offset(420f, 1200f),
+            )
+        }
     }
 }
 
 @Composable
 fun bentoSettingsInk(voice: BentoSettingsVoice): Color =
     if (voice == BentoSettingsVoice.ACCENT) Dossier.bento.onAccent else Color.White
+
+private val settingsMoonPath: Path by lazy {
+    PathParser().parsePathString("M31 29a9 9 0 0 1-11-11 9 9 0 1 0 11 11z").toPath()
+}
+private val settingsWavesPath: Path by lazy {
+    PathParser().parsePathString("M14 22q5.5-5 11 0t11 0M14 30q5.5-5 11 0t11 0").toPath()
+}
 
 @Composable
 fun BentoSettingsFlowerBadge(
@@ -2741,8 +2765,7 @@ fun BentoSettingsFlowerBadge(
                 }
             }
             "moon" -> {
-                val p = PathParser().parsePathString("M31 29a9 9 0 0 1-11-11 9 9 0 1 0 11 11z").toPath()
-                withTransform({ scale(s, s, Offset.Zero) }) { drawPath(p, ink, style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+                withTransform({ scale(s, s, Offset.Zero) }) { drawPath(settingsMoonPath, ink, style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
             }
             "sun" -> {
                 drawCircle(ink, radius = 5f * s, center = Offset(25f * s, 25f * s), style = stroke)
@@ -2763,8 +2786,7 @@ fun BentoSettingsFlowerBadge(
                 drawLine(ink, Offset(34f * s, 21f * s), Offset(31f * s, 24f * s), strokeWidth = 2.5f * s, cap = StrokeCap.Round)
             }
             "waves" -> {
-                val p = PathParser().parsePathString("M14 22q5.5-5 11 0t11 0M14 30q5.5-5 11 0t11 0").toPath()
-                withTransform({ scale(s, s, Offset.Zero) }) { drawPath(p, ink, style = Stroke(width = 2.6f, cap = StrokeCap.Round)) }
+                withTransform({ scale(s, s, Offset.Zero) }) { drawPath(settingsWavesPath, ink, style = Stroke(width = 2.6f, cap = StrokeCap.Round)) }
             }
             "pen" -> {
                 val p = Path().apply {

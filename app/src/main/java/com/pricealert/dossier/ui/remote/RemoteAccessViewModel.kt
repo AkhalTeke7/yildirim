@@ -67,7 +67,10 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
         // A status update (client count, hostname or request count) must not
         // trigger another network refresh or an unbounded QR-generation loop.
         viewModelScope.launch {
-            manager.status.map { it.running to it.ipUrl }.distinctUntilChanged().collect {
+            manager.status.map { it.running to it.ipUrl }.distinctUntilChanged().collect { (running, _) ->
+                if (running && _flash.value == "Asking Android to start the server…") {
+                    _flash.value = null
+                }
                 updatePairing()
             }
         }

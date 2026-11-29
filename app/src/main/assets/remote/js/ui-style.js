@@ -88,6 +88,45 @@ export function followSavedStyle() {
 // Keep the former export for integrations using the old name.
 export const followSavedStyleOnMobile = followSavedStyle;
 
+const STYLE_PREVIEWS = {
+  classic:
+    '<svg class="ui-style-svg ui-style-svg--narrow" aria-hidden="true" width="100%" viewBox="28 62 144 124">' +
+      '<rect x="28" y="62" width="144" height="124" rx="4" fill="#19181b"></rect>' +
+      '<circle cx="42" cy="77" r="5" fill="#d4604f"></circle><rect x="52" y="74" width="50" height="7" rx="3.5" fill="#9b999c"></rect>' +
+      '<rect x="37" y="92" width="72" height="84" rx="4" fill="#3a3537"></rect>' +
+      '<rect x="114" y="92" width="49" height="39" rx="4" fill="#684642"></rect>' +
+      '<rect x="114" y="137" width="49" height="39" rx="4" fill="#3a3537"></rect>' +
+    '</svg>' +
+    '<svg class="ui-style-svg ui-style-svg--wide" aria-hidden="true" width="100%" viewBox="0 0 580 130">' +
+      '<rect width="580" height="130" rx="4" fill="#19181b"></rect>' +
+      '<circle cx="18" cy="17" r="5" fill="#d4604f"></circle><rect x="29" y="14" width="46" height="6" rx="3" fill="#9b999c"></rect>' +
+      '<rect x="12" y="32" width="332" height="86" rx="4" fill="#3a3537"></rect>' +
+      '<rect x="18" y="38" width="158" height="34" rx="4" fill="#684642"></rect>' +
+      '<rect x="180" y="78" width="158" height="34" rx="4" fill="#684642"></rect>' +
+      '<rect x="352" y="32" width="216" height="40" rx="4" fill="#684642"></rect>' +
+      '<rect x="352" y="78" width="216" height="40" rx="4" fill="#3a3537"></rect>' +
+    '</svg>',
+  bento:
+    '<svg class="ui-style-svg ui-style-svg--narrow" aria-hidden="true" width="100%" viewBox="28 62 144 124">' +
+      '<rect x="28" y="62" width="144" height="124" rx="16" fill="#f0efe8"></rect>' +
+      '<circle cx="42" cy="77" r="5" fill="#b4da1f"></circle><rect x="52" y="74" width="50" height="7" rx="3.5" fill="#ffffff"></rect>' +
+      '<rect x="37" y="92" width="72" height="84" rx="16" fill="#644df4"></rect>' +
+      '<rect x="114" y="92" width="49" height="39" rx="17" fill="#b4da1f"></rect>' +
+      '<rect x="114" y="137" width="49" height="39" rx="17" fill="#126156"></rect>' +
+    '</svg>' +
+    '<svg class="ui-style-svg ui-style-svg--wide" aria-hidden="true" width="100%" viewBox="0 0 580 130">' +
+      '<rect width="580" height="130" rx="14" fill="#f0efe8"></rect>' +
+      '<circle cx="18" cy="17" r="5" fill="#b4da1f"></circle><rect x="29" y="14" width="46" height="6" rx="3" fill="#ffffff"></rect>' +
+      '<rect x="12" y="32" width="332" height="86" rx="14" fill="#644df4"></rect>' +
+      '<rect x="18" y="38" width="158" height="34" rx="14" fill="#b4da1f"></rect>' +
+      '<rect x="180" y="38" width="158" height="34" rx="14" fill="#126156"></rect>' +
+      '<rect x="18" y="78" width="158" height="34" rx="14" fill="#ffffff"></rect>' +
+      '<rect x="180" y="78" width="158" height="34" rx="14" fill="#b4da1f"></rect>' +
+      '<rect x="352" y="32" width="216" height="40" rx="14" fill="#b4da1f"></rect>' +
+      '<rect x="352" y="78" width="216" height="40" rx="14" fill="#126156"></rect>' +
+    '</svg>',
+};
+
 /** Identical style previews and controls in both dashboard documents. */
 export function createStyleChoices() {
   const grid = document.createElement('div');
@@ -101,9 +140,7 @@ export function createStyleChoices() {
     const preview = document.createElement('div');
     preview.className = 'ui-style-preview';
     preview.setAttribute('aria-hidden', 'true');
-    preview.innerHTML = '<div class="ui-style-preview__head"><i></i><i></i></div>' +
-      '<div class="ui-style-preview__body"><div class="ui-style-preview__main"><i></i><i></i><i></i><i></i></div>' +
-      '<div class="ui-style-preview__side"><i></i><i></i></div></div>';
+    preview.innerHTML = STYLE_PREVIEWS[style.id] || '';
     const label = document.createElement('strong');
     label.className = 'ui-style-choice__label';
     label.textContent = style.label;

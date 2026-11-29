@@ -558,7 +558,7 @@ internal object BentoCardPatternField {
             )
         }
         val shape = classicPatterns[selectedPattern]
-        val opacity = 0.07f + random.nextFloat() * 0.05f
+        val opacity = 0.11f + random.nextFloat() * 0.05f
         val spots = mutableListOf<BentoCardMotif>()
         repeat((count + 1).coerceIn(2, 4)) { index ->
             var x: Float
@@ -586,8 +586,8 @@ private fun DrawScope.drawBentoCardMotif(name: String, ink: Color) {
     val w = size.width
     val h = size.height
     val stroke = (size.minDimension * 0.008f).coerceAtLeast(1.dp.toPx())
-    val quiet = ink.copy(alpha = 0.22f)
-    val faint = ink.copy(alpha = 0.14f)
+    val quiet = ink.copy(alpha = 0.85f)
+    val faint = ink.copy(alpha = 0.55f)
     val dashed = PathEffect.dashPathEffect(floatArrayOf(stroke * 4f, stroke * 3f))
     fun point(x: Float, y: Float) = Offset(w * x, h * y)
 
@@ -1255,6 +1255,7 @@ fun BentoInput(
     error: Boolean = false,
     enabled: Boolean = true,
     compact: Boolean = false,
+    darkPill: Boolean = false,
     /** Optical badge size can be matched to number tiles inside compact forms. */
     iconSize: Dp? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -1262,8 +1263,9 @@ fun BentoInput(
     val b = Dossier.bento
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(if (darkPill) 999.dp else 28.dp)
     val border = when {
+        darkPill -> if (focused) b.accent else Color.Transparent
         !enabled -> b.hairline
         error -> b.rose
         focused -> b.accent
@@ -1272,27 +1274,40 @@ fun BentoInput(
     Row(
         modifier
             .fillMaxWidth()
+            .then(if (darkPill) Modifier.defaultMinSize(minHeight = 54.dp) else Modifier)
             .clip(shape)
-            .background(if (focused) b.fieldFocus else if (enabled) b.field else b.surface)
+            .background(
+                when {
+                    darkPill -> Color(0xA60B0A10)
+                    focused -> b.fieldFocus
+                    enabled -> b.field
+                    else -> b.surface
+                },
+            )
             .border(1.dp, border, shape)
-            .padding(horizontal = 11.dp, vertical = if (compact) 7.dp else 11.dp),
+            .padding(
+                horizontal = if (darkPill) 20.dp else 11.dp,
+                vertical = if (darkPill) 14.dp else if (compact) 7.dp else 11.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
-        BentoGlyph(
-            icon.ifBlank { bentoFieldIcon(label, placeholder) },
-            size = iconSize ?: if (compact) 24.dp else 42.dp,
-            flower = when {
-                !enabled -> b.iconOff
-                focused -> b.accent
-                else -> null
-            },
-            flowerInk = when {
-                !enabled -> b.iconOffInk
-                focused -> b.onAccent
-                else -> null
-            },
-        )
+        if (!darkPill) {
+            BentoGlyph(
+                icon.ifBlank { bentoFieldIcon(label, placeholder) },
+                size = iconSize ?: if (compact) 24.dp else 42.dp,
+                flower = when {
+                    !enabled -> b.iconOff
+                    focused -> b.accent
+                    else -> null
+                },
+                flowerInk = when {
+                    !enabled -> b.iconOffInk
+                    focused -> b.onAccent
+                    else -> null
+                },
+            )
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (label.isNotBlank()) {
                 Text(
@@ -1301,7 +1316,7 @@ fun BentoInput(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 9.5.sp,
                     letterSpacing = 1.9.sp,
-                    color = if (error) b.rose else b.inkDim,
+                    color = if (error) b.rose else if (darkPill) Color(0xFFD5D3DD) else b.inkDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1310,11 +1325,11 @@ fun BentoInput(
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
                         placeholder,
-                        fontFamily = Dossier.fonts.spaceGrotesk,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = if (compact) 15.sp else 19.sp,
-                        letterSpacing = (-0.4).sp,
-                        color = b.inkDim,
+                        fontFamily = if (darkPill) Dossier.fonts.jetbrainsMono else Dossier.fonts.spaceGrotesk,
+                        fontWeight = if (darkPill) FontWeight.Medium else FontWeight.SemiBold,
+                        fontSize = if (darkPill || compact) 15.sp else 19.sp,
+                        letterSpacing = if (darkPill) 0.sp else (-0.4).sp,
+                        color = if (darkPill) Color.White.copy(alpha = 0.62f) else b.inkDim,
                         maxLines = if (singleLine) 1 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1329,12 +1344,12 @@ fun BentoInput(
                     singleLine = singleLine,
                     interactionSource = interaction,
                     textStyle = TextStyle(
-                        fontFamily = Dossier.fonts.spaceGrotesk,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (compact) 15.sp else 19.sp,
-                        letterSpacing = (-0.4).sp,
-                        lineHeight = if (compact) 20.sp else 25.sp,
-                        color = b.ink,
+                        fontFamily = if (darkPill) Dossier.fonts.jetbrainsMono else Dossier.fonts.spaceGrotesk,
+                        fontWeight = if (darkPill) FontWeight.Medium else FontWeight.Bold,
+                        fontSize = if (darkPill) 16.sp else if (compact) 15.sp else 19.sp,
+                        letterSpacing = if (darkPill) 0.sp else (-0.4).sp,
+                        lineHeight = if (darkPill || compact) 20.sp else 25.sp,
+                        color = if (darkPill) Color.White else b.ink,
                     ),
                     cursorBrush = SolidColor(b.accent),
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
@@ -2573,23 +2588,336 @@ fun BentoWorkspaceSheet(
     }
 }
 
-/* ------------------------------------------------------------ theme cards */
+/* ------------------------------------------------------------ theme cards & settings primitives */
+
+enum class BentoSettingsVoice(val start: Color, val end: Color) {
+    SLATE(Color(0xFF6B6F76), Color(0xFF4A4A66)),
+    FOREST(Color(0xFF55823C), Color(0xFF123428)),
+    OCEAN(Color(0xFF2C5A70), Color(0xFF14204A)),
+    DEEP_TEAL(Color(0xFF2C6A66), Color(0xFF102F3A)),
+    EMBER(Color(0xFF74492A), Color(0xFF3D1C24)),
+    INDIGO(Color(0xFF57527A), Color(0xFF332A66)),
+    ACCENT(Color.Unspecified, Color.Unspecified),
+}
+
+@Composable
+fun bentoSettingsBrush(voice: BentoSettingsVoice): Brush {
+    val b = Dossier.bento
+    return if (voice == BentoSettingsVoice.ACCENT) {
+        Brush.linearGradient(listOf(b.accent, b.accent))
+    } else {
+        Brush.linearGradient(
+            colors = listOf(voice.start, voice.end),
+            start = Offset(0f, 0f),
+            end = Offset(420f, 1200f),
+        )
+    }
+}
+
+@Composable
+fun bentoSettingsInk(voice: BentoSettingsVoice): Color =
+    if (voice == BentoSettingsVoice.ACCENT) Dossier.bento.onAccent else Color.White
+
+@Composable
+fun BentoSettingsFlowerBadge(
+    kind: String,
+    fill: Color,
+    ink: Color,
+    size: Dp = 50.dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier.size(size)) {
+        val s = this.size.minDimension / 50f
+        when (kind) {
+            "dawn" -> {
+                drawCircle(fill, radius = 17f * s, center = Offset(25f * s, 25f * s))
+                listOf(25f to 10f, 39f to 20f, 34f to 37f, 16f to 37f, 11f to 20f).forEach { (cx, cy) ->
+                    drawCircle(fill, radius = 10f * s, center = Offset(cx * s, cy * s))
+                }
+            }
+            "waves" -> {
+                withTransform({ rotate(12f, pivot = Offset(25f * s, 25f * s)) }) {
+                    drawRoundRect(
+                        color = fill,
+                        topLeft = Offset(6f * s, 6f * s),
+                        size = Size(38f * s, 38f * s),
+                        cornerRadius = CornerRadius(13f * s, 13f * s),
+                    )
+                }
+            }
+            else -> {
+                drawCircle(fill, radius = 19f * s, center = Offset(25f * s, 25f * s))
+                listOf(
+                    25f to 8f, 37f to 13f, 42f to 25f, 37f to 37f,
+                    25f to 42f, 13f to 37f, 8f to 25f, 13f to 13f,
+                ).forEach { (cx, cy) ->
+                    drawCircle(fill, radius = 7f * s, center = Offset(cx * s, cy * s))
+                }
+            }
+        }
+        val stroke = Stroke(width = 2.5f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (kind) {
+            "sliders" -> {
+                listOf(18f, 25f, 32f).forEach { y ->
+                    drawLine(ink, Offset(15f * s, y * s), Offset(35f * s, y * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                }
+                drawCircle(ink, radius = 2.6f * s, center = Offset(21f * s, 18f * s))
+                drawCircle(ink, radius = 2.6f * s, center = Offset(30f * s, 25f * s))
+                drawCircle(ink, radius = 2.6f * s, center = Offset(23f * s, 32f * s))
+            }
+            "tune" -> {
+                drawLine(ink, Offset(16f * s, 19f * s), Offset(34f * s, 19f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(16f * s, 31f * s), Offset(34f * s, 31f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(21f * s, 15f * s), Offset(21f * s, 23f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(29f * s, 27f * s), Offset(29f * s, 35f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            }
+            "pulse" -> {
+                val p = Path().apply {
+                    moveTo(13f * s, 26f * s); lineTo(19f * s, 26f * s); lineTo(23f * s, 16f * s)
+                    lineTo(28f * s, 35f * s); lineTo(32f * s, 26f * s); lineTo(37f * s, 26f * s)
+                }
+                drawPath(p, ink, style = stroke)
+            }
+            "send" -> {
+                val p = Path().apply {
+                    moveTo(34f * s, 16f * s); lineTo(15f * s, 24f * s); lineTo(23f * s, 27f * s)
+                    lineTo(26f * s, 35f * s); close()
+                }
+                drawPath(p, ink, style = stroke)
+                drawLine(ink, Offset(23f * s, 27f * s), Offset(34f * s, 16f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            }
+            "key" -> {
+                drawCircle(ink, radius = 6.5f * s, center = Offset(30f * s, 21f * s), style = stroke)
+                drawCircle(ink, radius = 2f * s, center = Offset(30f * s, 21f * s))
+                drawLine(ink, Offset(25f * s, 26f * s), Offset(15f * s, 36f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(18f * s, 33f * s), Offset(21f * s, 36f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            }
+            "sparkles", "star" -> {
+                val cx = if (kind == "sparkles") 23f else 25f
+                val star = Path().apply {
+                    moveTo(cx * s, 13f * s); lineTo((cx + 3f) * s, 22f * s); lineTo((cx + 12f) * s, 25f * s)
+                    lineTo((cx + 3f) * s, 28f * s); lineTo(cx * s, 37f * s); lineTo((cx - 3f) * s, 28f * s)
+                    lineTo((cx - 12f) * s, 25f * s); lineTo((cx - 3f) * s, 22f * s); close()
+                }
+                drawPath(star, ink, style = stroke)
+                if (kind == "sparkles") {
+                    drawLine(ink, Offset(35f * s, 33f * s), Offset(35f * s, 41f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                    drawLine(ink, Offset(31f * s, 37f * s), Offset(39f * s, 37f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                }
+            }
+            "moon" -> {
+                val p = PathParser().parsePathString("M31 29a9 9 0 0 1-11-11 9 9 0 1 0 11 11z").toPath()
+                withTransform({ scale(s, s, Offset.Zero) }) { drawPath(p, ink, style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+            }
+            "sun" -> {
+                drawCircle(ink, radius = 5f * s, center = Offset(25f * s, 25f * s), style = stroke)
+                listOf(
+                    25f to 13f to (25f to 16f), 25f to 34f to (25f to 37f),
+                    13f to 25f to (16f to 25f), 34f to 25f to (37f to 25f),
+                    16.5f to 16.5f to (18.7f to 18.7f), 31.3f to 31.3f to (33.5f to 33.5f),
+                    33.5f to 16.5f to (31.3f to 18.7f), 18.7f to 31.3f to (16.5f to 33.5f),
+                ).forEach { (a, bPt) ->
+                    drawLine(ink, Offset(a.first * s, a.second * s), Offset(bPt.first * s, bPt.second * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                }
+            }
+            "dawn" -> {
+                drawLine(ink, Offset(15f * s, 31f * s), Offset(35f * s, 31f * s), strokeWidth = 2.5f * s, cap = StrokeCap.Round)
+                drawArc(ink, startAngle = 180f, sweepAngle = 180f, useCenter = false, topLeft = Offset(19f * s, 25f * s), size = Size(12f * s, 12f * s), style = stroke)
+                drawLine(ink, Offset(25f * s, 17f * s), Offset(25f * s, 21f * s), strokeWidth = 2.5f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(16f * s, 21f * s), Offset(19f * s, 24f * s), strokeWidth = 2.5f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(34f * s, 21f * s), Offset(31f * s, 24f * s), strokeWidth = 2.5f * s, cap = StrokeCap.Round)
+            }
+            "waves" -> {
+                val p = PathParser().parsePathString("M14 22q5.5-5 11 0t11 0M14 30q5.5-5 11 0t11 0").toPath()
+                withTransform({ scale(s, s, Offset.Zero) }) { drawPath(p, ink, style = Stroke(width = 2.6f, cap = StrokeCap.Round)) }
+            }
+            "pen" -> {
+                val p = Path().apply {
+                    moveTo(18f * s, 32f * s); lineTo(20f * s, 26f * s); lineTo(30f * s, 16f * s)
+                    lineTo(34f * s, 20f * s); lineTo(24f * s, 30f * s); close()
+                }
+                drawPath(p, ink, style = stroke)
+            }
+            "tokenPhone" -> {
+                drawRoundRect(ink, Offset(18f * s, 14f * s), Size(14f * s, 22f * s), CornerRadius(3f * s, 3f * s), style = stroke)
+                drawLine(ink, Offset(23f * s, 31f * s), Offset(27f * s, 31f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            }
+            "chatCard" -> {
+                drawRoundRect(ink, Offset(17f * s, 15f * s), Size(16f * s, 20f * s), CornerRadius(3f * s, 3f * s), style = stroke)
+                drawLine(ink, Offset(21f * s, 22f * s), Offset(29f * s, 22f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(21f * s, 28f * s), Offset(29f * s, 28f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            }
+            "desktop", "globe" -> {
+                drawRoundRect(ink, Offset(15f * s, 16f * s), Size(20f * s, 14f * s), CornerRadius(2.5f * s, 2.5f * s), style = stroke)
+                drawLine(ink, Offset(25f * s, 30f * s), Offset(25f * s, 35f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(20f * s, 35f * s), Offset(30f * s, 35f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
+fun BentoSettingsWatermark(
+    kind: String,
+    tint: Color = Color.White,
+    alpha: Float = 0.20f,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier.alpha(alpha)) {
+        val w = size.width
+        val h = size.height
+        val s = minOf(w, h) / 150f
+        val st = Stroke(width = 2.5f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (kind) {
+            "dots" -> {
+                for (row in 0..1) {
+                    for (col in 0..4) {
+                        drawCircle(tint, radius = 4.5f * s, center = Offset((18f + col * 24f) * s, (38f + row * 26f) * s))
+                    }
+                }
+            }
+            "sunRays" -> {
+                val c = Offset(92f * s, 92f * s)
+                drawCircle(tint, radius = 26f * s, center = c, style = st)
+                for (deg in 0 until 360 step 45) {
+                    val rad = Math.toRadians(deg.toDouble())
+                    val cos = kotlin.math.cos(rad).toFloat()
+                    val sin = kotlin.math.sin(rad).toFloat()
+                    drawLine(tint, Offset(c.x + cos * 36f * s, c.y + sin * 36f * s), Offset(c.x + cos * 50f * s, c.y + sin * 50f * s), strokeWidth = 2.8f * s, cap = StrokeCap.Round)
+                }
+            }
+            "sunriseArc" -> {
+                drawLine(tint, Offset(18f * s, 120f * s), Offset(142f * s, 120f * s), strokeWidth = 2.8f * s, cap = StrokeCap.Round)
+                drawArc(tint, 180f, 180f, false, Offset(32f * s, 72f * s), Size(96f * s, 96f * s), style = st)
+                drawLine(tint, Offset(80f * s, 50f * s), Offset(80f * s, 62f * s), strokeWidth = 2.8f * s, cap = StrokeCap.Round)
+            }
+            "sonarRings" -> {
+                val c = Offset(105f * s, 105f * s)
+                listOf(22f, 40f, 58f).forEach { r -> drawCircle(tint, radius = r * s, center = c, style = st) }
+            }
+            "sliders" -> {
+                listOf(42f to 44f, 68f to 96f, 94f to 62f).forEach { (y, kx) ->
+                    drawLine(tint, Offset(20f * s, y * s), Offset(130f * s, y * s), strokeWidth = 2.8f * s, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 7f * s, center = Offset(kx * s, y * s), style = st)
+                }
+            }
+            "heroClock", "clock" -> {
+                val c = Offset(92f * s, 84f * s)
+                drawCircle(tint, radius = 54f * s, center = c, style = st)
+                drawLine(tint, c, Offset(c.x, c.y - 32f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(tint, c, Offset(c.x + 22f * s, c.y + 14f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            }
+            "phone" -> {
+                drawRoundRect(tint, Offset(52f * s, 18f * s), Size(74f * s, 126f * s), CornerRadius(16f * s, 16f * s), style = st)
+                drawLine(tint, Offset(79f * s, 128f * s), Offset(99f * s, 128f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            }
+            "plane" -> {
+                val p = Path().apply {
+                    moveTo(136f * s, 26f * s); lineTo(28f * s, 74f * s); lineTo(72f * s, 90f * s)
+                    lineTo(88f * s, 134f * s); close()
+                }
+                drawPath(p, tint, style = st)
+                drawLine(tint, Offset(72f * s, 90f * s), Offset(136f * s, 26f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            }
+            "bubble" -> {
+                val p = Path().apply {
+                    moveTo(32f * s, 36f * s); lineTo(128f * s, 36f * s); lineTo(128f * s, 102f * s)
+                    lineTo(74f * s, 102f * s); lineTo(46f * s, 124f * s); lineTo(46f * s, 102f * s)
+                    lineTo(32f * s, 102f * s); close()
+                }
+                drawPath(p, tint, style = st)
+            }
+            "globe" -> {
+                val c = Offset(86f * s, 86f * s)
+                drawCircle(tint, radius = 50f * s, center = c, style = st)
+                drawOval(tint, Offset(62f * s, 36f * s), Size(48f * s, 100f * s), style = st)
+                drawLine(tint, Offset(36f * s, 86f * s), Offset(136f * s, 86f * s), strokeWidth = 2.4f * s)
+            }
+            "target" -> {
+                val c = Offset(86f * s, 86f * s)
+                listOf(50f, 30f, 10f).forEach { r -> drawCircle(tint, radius = r * s, center = c, style = st) }
+            }
+            "levels" -> {
+                listOf(54f to 64f, 84f to 104f, 114f to 50f).forEach { (y, cx) ->
+                    drawLine(tint, Offset(30f * s, y * s), Offset(130f * s, y * s), strokeWidth = 2.5f * s, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 6f * s, center = Offset(cx * s, y * s), style = st)
+                }
+            }
+            "journal" -> {
+                drawRoundRect(tint, Offset(44f * s, 32f * s), Size(76f * s, 96f * s), CornerRadius(10f * s, 10f * s), style = st)
+                listOf(58f to 104f, 78f to 104f, 98f to 88f).forEach { (y, x2) ->
+                    drawLine(tint, Offset(60f * s, y * s), Offset(x2 * s, y * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                }
+            }
+            "news" -> {
+                drawRoundRect(tint, Offset(34f * s, 42f * s), Size(96f * s, 80f * s), CornerRadius(10f * s, 10f * s), style = st)
+                drawRoundRect(tint, Offset(48f * s, 56f * s), Size(32f * s, 26f * s), CornerRadius(4f * s, 4f * s), style = st)
+                drawLine(tint, Offset(90f * s, 60f * s), Offset(116f * s, 60f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(tint, Offset(90f * s, 76f * s), Offset(116f * s, 76f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(tint, Offset(48f * s, 98f * s), Offset(116f * s, 98f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            }
+            "candles" -> {
+                listOf(52f to (58f to 38f), 86f to (68f to 34f), 120f to (50f to 46f)).forEach { (x, box) ->
+                    drawLine(tint, Offset(x * s, 36f * s), Offset(x * s, 122f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                    drawRoundRect(tint, Offset((x - 8f) * s, box.first * s), Size(16f * s, box.second * s), CornerRadius(3f * s, 3f * s), style = st)
+                }
+            }
+            else -> {
+                val c = Offset(94f * s, 88f * s)
+                drawCircle(tint, radius = 50f * s, center = c, style = st)
+                drawCircle(tint, radius = 26f * s, center = c, style = st)
+            }
+        }
+    }
+}
 
 private data class BentoThemeCardSpec(
     val mode: ThemeMode,
+    val idx: String,
     val label: String,
-    val background: Color,
+    val start: Color,
+    val end: Color,
     val ink: Color,
     val pill: Color,
-    val lines: Color,
+    val badgeKind: String,
+    val badgeFill: Color,
+    val badgeInk: Color,
+    val watermark: String,
+    val watermarkTint: Color,
+    val watermarkAlpha: Float,
 )
 
 private val BENTO_THEME_CARDS = listOf(
-    BentoThemeCardSpec(ThemeMode.NIGHT, "Night", Color(0xFF16131F), Color(0xFFF5F2FF), Color(0xFFC9FF36), Color(0xFF6C6678)),
-    BentoThemeCardSpec(ThemeMode.DAY, "Day", Color(0xFFF4F3EC), Color(0xFF14121C), Color(0xFFA28FFF), Color(0xFFB8B5AB)),
-    BentoThemeCardSpec(ThemeMode.DAWN, "Dawn", Color(0xFFFFD9C2), Color(0xFF2A1414), Color(0xFFFF6F8B), Color(0xFFD8A48D)),
-    BentoThemeCardSpec(ThemeMode.NAVY, "Navy", Color(0xFF152B4A), Color(0xFFEAF4FF), Color(0xFFA8D6FF), Color(0xFF40587B)),
-    BentoThemeCardSpec(ThemeMode.CUSTOM, "Custom", Color(0xFFF2F8F2), Color(0xFF14121C), Color(0xFFA28FFF), Color(0xFFB9C6B9)),
+    BentoThemeCardSpec(
+        mode = ThemeMode.NIGHT, idx = "01", label = "Night",
+        start = Color(0xFF6B6F76), end = Color(0xFF4A4A66), ink = Color(0xFFF4F3F8),
+        pill = Color(0xFFC9FF36), badgeKind = "moon", badgeFill = Color(0xFFC9FF36), badgeInk = Color(0xFF14131A),
+        watermark = "dots", watermarkTint = Color(0xFFC9CEFF), watermarkAlpha = 0.30f,
+    ),
+    BentoThemeCardSpec(
+        mode = ThemeMode.DAY, idx = "02", label = "Day",
+        start = Color(0xFFF6F3EA), end = Color(0xFFD9D5C6), ink = Color(0xFF17161D),
+        pill = Color(0xFF8FBF0F), badgeKind = "sun", badgeFill = Color(0xFF17161D), badgeInk = Color(0xFFB6E82A),
+        watermark = "sunRays", watermarkTint = Color(0xFF4D6A00), watermarkAlpha = 0.22f,
+    ),
+    BentoThemeCardSpec(
+        mode = ThemeMode.DAWN, idx = "03", label = "Dawn",
+        start = Color(0xFF74492A), end = Color(0xFF3D1C24), ink = Color(0xFFFFF3E8),
+        pill = Color(0xFFFFB54A), badgeKind = "dawn", badgeFill = Color(0xFFFFB08A), badgeInk = Color(0xFF3D1C14),
+        watermark = "sunriseArc", watermarkTint = Color(0xFFFFB54A), watermarkAlpha = 0.34f,
+    ),
+    BentoThemeCardSpec(
+        mode = ThemeMode.NAVY, idx = "04", label = "Navy",
+        start = Color(0xFF2C5A70), end = Color(0xFF14204A), ink = Color(0xFFEEF6FF),
+        pill = Color(0xFF52E0FF), badgeKind = "waves", badgeFill = Color(0xFFDBE7FF), badgeInk = Color(0xFF14204A),
+        watermark = "sonarRings", watermarkTint = Color(0xFF52E0FF), watermarkAlpha = 0.30f,
+    ),
+    BentoThemeCardSpec(
+        mode = ThemeMode.CUSTOM, idx = "05", label = "Custom",
+        start = Color(0xFF57527A), end = Color(0xFF332A66), ink = Color(0xFFF3F0FF),
+        pill = Color(0xFFA592FF), badgeKind = "pen", badgeFill = Color(0xFFB9A8FF), badgeInk = Color(0xFF221A4D),
+        watermark = "sliders", watermarkTint = Color(0xFFC3B5FF), watermarkAlpha = 0.30f,
+    ),
 )
 
 @Composable
@@ -2601,49 +2929,69 @@ fun BentoThemeCard(
 ) {
     val spec = BENTO_THEME_CARDS[specIndex]
     val b = Dossier.bento
+    val outerShape = RoundedCornerShape(37.dp)
+    val cardShape = RoundedCornerShape(34.dp)
     Box(
         modifier
-            .height(158.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(spec.background)
-            .border(
-                if (active) 2.dp else 1.dp,
-                if (active) b.accent else b.hairline,
-                RoundedCornerShape(26.dp),
+            .then(
+                if (active) Modifier.border(3.dp, b.accent, outerShape).padding(3.dp)
+                else Modifier,
+            )
+            .height(200.dp)
+            .clip(cardShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(spec.start, spec.end),
+                    start = Offset(0f, 0f),
+                    end = Offset(340f, 640f),
+                ),
             )
             .clickable(onClick = onClick)
-            .padding(17.dp),
+            .padding(20.dp),
     ) {
+        BentoSettingsWatermark(
+            kind = spec.watermark,
+            tint = spec.watermarkTint,
+            alpha = spec.watermarkAlpha,
+            modifier = Modifier.size(112.dp).align(Alignment.BottomEnd),
+        )
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.width(54.dp).height(7.dp).clip(RoundedCornerShape(999.dp)).background(spec.lines))
-                Box(Modifier.width(36.dp).height(7.dp).clip(RoundedCornerShape(999.dp)).background(spec.lines))
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth(0.78f)
-                    .height(26.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(spec.pill),
-            )
-            Text(
-                spec.label,
-                fontFamily = Dossier.fonts.spaceGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = spec.ink,
-            )
-        }
-        if (active) {
-            Box(
-                Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(b.accent)
-                    .align(Alignment.TopEnd),
-                contentAlignment = Alignment.Center,
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                BentoGlyph("check", size = 16.dp, tint = b.onAccent)
+                BentoSettingsFlowerBadge(
+                    kind = spec.badgeKind,
+                    fill = spec.badgeFill,
+                    ink = spec.badgeInk,
+                    size = 50.dp,
+                )
+                Text(
+                    spec.idx,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 3.sp,
+                    color = spec.ink.copy(alpha = 0.86f),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .width(56.dp)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(spec.pill),
+                )
+                Text(
+                    spec.label,
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    letterSpacing = (-0.5).sp,
+                    color = spec.ink,
+                )
             }
         }
     }
@@ -2685,37 +3033,97 @@ fun BentoUiStyleCard(
     modifier: Modifier = Modifier,
 ) {
     val b = Dossier.bento
-    BentoTileCard(
-        modifier,
-        tone = if (bento) BentoTone.VIOLET else BentoTone.SURFACE,
-        selected = selected,
-        art = if (bento) "ab" else "c",
-        pad = BentoPad.LARGE,
-        onClick = onClick,
+    val outerShape = RoundedCornerShape(39.dp)
+    val cardShape = RoundedCornerShape(36.dp)
+    val cardBg = if (bento) Color(0xFF644DF4) else Color(0xFFFFFFFF)
+    val cardInk = if (bento) Color(0xFFFFFFFF) else Color(0xFF17161D)
+    val previewShape = RoundedCornerShape(if (bento) 16.dp else 4.dp)
+    val tileShape = RoundedCornerShape(if (bento) 14.dp else 4.dp)
+
+    Column(
+        modifier
+            .then(
+                if (selected) Modifier.border(3.dp, b.accent, outerShape).padding(3.dp)
+                else Modifier,
+            )
+            .defaultMinSize(minHeight = 236.dp)
+            .clip(cardShape)
+            .background(cardBg)
+            .clickable(onClick = onClick)
+            .padding(start = 14.dp, top = 18.dp, end = 14.dp, bottom = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // A small interface preview makes the two choices recognisable before
-        // switching: Classic's compact ruled panels versus Bento's rounded tiles.
-        val previewShape = RoundedCornerShape(if (bento) 12.dp else 3.dp)
-        Column(Modifier.fillMaxWidth().height(68.dp).clip(previewShape)
-            .background(if (bento) b.page else Color(0xFF171619)).padding(7.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (bento) b.accent else Color(0xFFC75151)))
-                Box(Modifier.width(38.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = .55f)))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .height(126.dp)
+                .clip(previewShape)
+                .background(if (bento) Color(0xFFF0EFE8) else Color(0xFF19181B))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(if (bento) Color(0xFFB4DA1F) else Color(0xFFD4604F)),
+                )
+                Box(
+                    Modifier
+                        .width(44.dp)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(if (bento) Color(0xFFFFFFFF) else Color(0xFF9B999C)),
+                )
             }
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.weight(1.4f).fillMaxHeight().clip(previewShape)
-                    .background(if (bento) b.violet else Color(0xFF393336)))
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.weight(1f).fillMaxWidth().clip(previewShape)
-                        .background(if (bento) b.accent else Color(0xFF604344)))
-                    Box(Modifier.weight(1f).fillMaxWidth().clip(previewShape)
-                        .background(if (bento) b.teal else Color(0xFF393336)))
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .weight(1.42f)
+                        .fillMaxHeight()
+                        .clip(tileShape)
+                        .background(if (bento) Color(0xFF644DF4) else Color(0xFF3A3537)),
+                )
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(tileShape)
+                            .background(if (bento) Color(0xFFB4DA1F) else Color(0xFF684642)),
+                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(tileShape)
+                            .background(if (bento) Color(0xFF126156) else Color(0xFF3A3537)),
+                    )
                 }
             }
         }
-        BentoValue(label, fontSize = 22.sp)
-        BentoHint(hint)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            label,
+            fontFamily = Dossier.fonts.spaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 28.sp,
+            letterSpacing = (-0.5).sp,
+            color = cardInk,
+            maxLines = 1,
+        )
     }
 }
 

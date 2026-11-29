@@ -265,21 +265,21 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         _flash.value = "${catalog.name} is now used in chat"
     }
 
-    fun createSkill(name: String, tagline: String, rune: String, prompt: String) = viewModelScope.launch {
+    fun createSkill(name: String, tagline: String, rune: String, prompt: String, id: String? = null) = viewModelScope.launch {
         if (name.isBlank()) {
             _flash.value = "Skill name is required"
             return@launch
         }
         container.db.skillDao().upsert(
             SkillEntity(
-                id = "custom-${UUID.randomUUID().toString().take(8)}",
+                id = id ?: "custom-${UUID.randomUUID().toString().take(8)}",
                 name = name.trim(),
                 tagline = tagline.trim(),
                 rune = rune.trim().ifBlank { "𐰀" },
                 systemPrompt = prompt.trim(),
             )
         )
-        _flash.value = "Skill created"
+        _flash.value = if (id != null) "Skill saved" else "Skill created"
     }
 
     fun deleteSkill(id: String) = viewModelScope.launch {

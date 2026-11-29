@@ -293,7 +293,7 @@ body { background: var(--page); }
 .b-settings-nav a:nth-child(3) { background: var(--navy); color: var(--on-navy); }
 .b-settings-nav a:nth-child(4) { background: var(--accent); color: var(--on-accent); }
 .b-settings-nav a:nth-child(5) { background: var(--plum); color: var(--on-plum); }
-.b-route-view--settings { display: flex; flex-direction: column; gap: 16px; max-width: 1240px; width: 100%; margin-inline: auto; }
+.b-route-view--settings { display: flex; flex-direction: column; align-items: stretch; gap: 16px; max-width: 1240px; width: 100%; margin-inline: auto; }
 .b-route-view--settings > .b-title-row { margin: 0; }
 .b-route-view--settings .b-grid:has(.b-swatch) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .b-route-view--settings .b-swatch { height: 100px; border-radius: 20px; }
@@ -674,7 +674,7 @@ body { background: var(--page); }
 @media (max-width: 760px) { .b-capabilities { columns: 1; } }
 
 /* Utility forms and empty states should be compact, not duplicate page headers. */
-.b-route-view--feedback, .b-route-view--settings, .b-route-view--inbox,
+.b-route-view--feedback, .b-route-view--inbox,
 .b-route-view--capabilities { align-items: start; }
 .b-route-view--feedback > .b-title-row,
 .b-route-view--capabilities > .b-title-row { display: none; }
@@ -698,9 +698,8 @@ body { background: var(--page); }
 }
 
 /* Functional workspace revisions: independent chat scrolling and non-overlapping dossiers. */
-.b-route-view--settings[data-subroute='engine'] { display: block; }
-.b-settings-engine { display: grid; grid-template-columns: 1fr; gap: 18px; }
-.b-route-view--settings[data-subroute='engine'] > * { grid-column: 1 / -1; }
+.b-route-view--settings[data-subroute='engine'] { display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
+.b-settings-engine { display: flex; flex-direction: column; align-items: stretch; width: 100%; gap: 18px; }
 .b-settings-nav .b-nav-icon { color: var(--accent); }
 .b-workspace--alerts:not(.has-alert-editor) { grid-template-columns: minmax(0, 1fr); }
 .b-workspace--alerts:not(.has-alert-editor) > .b-region--editor { display: none; }
@@ -1082,8 +1081,72 @@ body { background: var(--page); }
 [dir='rtl'] .b-chat-workspace .b-ai-composer__send { right: auto; left: 16px; }
 
 /* The settings directory is the navigation; no second sidebar. */
-.b-route-view--settings.b-settings-overview { display: flex; flex-direction: column; gap: 16px; }
-.b-settings-index__card { min-height: 240px; }
+.b-route-view--settings.b-settings-overview { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+.b-route-view--settings > * { width: 100%; box-sizing: border-box; }
+.b-route-view--settings .b-settings-index {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.b-route-view--settings .b-settings-index > .b-span-2,
+.b-route-view--settings .b-settings-index__card.b-span-2 { grid-column: 1 / -1; }
+.b-route-view--settings .b-tile.b-settings-index__card { min-height: 240px; border-radius: 34px; padding: 22px; }
+.b-route-view--settings .b-theme-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 960px) {
+  .b-route-view--settings .b-theme-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.b-route-view--settings .b-s-custom-card .b-custom-colors {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.b-route-view--settings .b-appearance-styles.ui-style-grid {
+  max-width: none;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.b-route-view--settings .b-s-channel-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .b-route-view--settings .b-s-channel-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.b-route-view--settings .b-s-bots-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.b-route-view--settings .b-s-providers-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.b-route-view--settings .b-s-providers-grid:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.b-route-view--settings .b-tile.b-provider-card {
+  min-height: 260px;
+  border-radius: 34px;
+  padding: 22px;
+}
+.b-route-view--settings .b-s-skills-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.b-route-view--settings .b-s-skills-grid > .b-s-skill-card--wide {
+  grid-column: 1 / -1;
+}
+.b-sheet.b-provider-editor-sheet {
+  --cutout-btn: 52px;
+  --cutout-btn-r: 18px;
+  width: min(720px, calc(100vw - 80px));
+  max-width: 720px;
+}
 
 /* The journal menu is already a card; don't nest it inside another rail card. */
 .b-workspace--journal.has-workspace-columns { grid-template-columns: clamp(220px, 20vw, 280px) minmax(0, 1fr) minmax(190px, .56fr); }

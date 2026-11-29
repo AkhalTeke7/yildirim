@@ -28,7 +28,7 @@ const THEME_CARDS = [
 ];
 
 const PROVIDER_VOICES = ['slate', 'forest', 'ember', 'deep-teal', 'ocean', 'indigo'];
-const SKILL_VOICES = ['slate', 'forest', 'deep-teal', 'ember', 'indigo', 'ocean'];
+const SKILL_VOICES = ['slate', 'forest', 'deep-teal', 'ember', 'indigo', 'ocean', 'forest'];
 const SKILL_BADGES = ['#c9ff36', '#6fe0b4', '#dbe7ff', '#ffb08a', '#b9a8ff', '#ffb0c8', '#ffc65c'];
 const SKILL_WATERMARKS = ['clock', 'globe', 'target', 'levels', 'journal', 'news', 'candles'];
 
@@ -69,22 +69,22 @@ function watermarkSvg(kind) {
   wrap.className = `b-s-watermark b-s-watermark--${kind}`;
   wrap.setAttribute('aria-hidden', 'true');
   const map = {
-    dots: '<svg width="96" height="44" viewBox="0 0 96 44"><g fill="#c9ceff"><circle cx="8" cy="10" r="4.5"/><circle cx="28" cy="10" r="4.5"/><circle cx="48" cy="10" r="4.5"/><circle cx="68" cy="10" r="4.5"/><circle cx="88" cy="10" r="4.5"/><circle cx="8" cy="32" r="4.5"/><circle cx="28" cy="32" r="4.5"/><circle cx="48" cy="32" r="4.5"/><circle cx="68" cy="32" r="4.5"/><circle cx="88" cy="32" r="4.5"/></g></svg>',
-    sunRays: '<svg width="110" height="110" viewBox="0 0 110 110" fill="none" stroke="#4d6a00" stroke-width="3"><circle cx="55" cy="55" r="22"/><path d="M55 12v12M55 86v12M12 55h12M86 55h12M25 25l8 8M77 77l8 8M85 25l-8 8M33 77l-8 8" stroke-linecap="round"/></svg>',
-    sunriseArc: '<svg width="120" height="80" viewBox="0 0 120 80" fill="none" stroke="#ffb54a" stroke-width="3" stroke-linecap="round"><path d="M16 66a44 44 0 0 1 88 0M10 66h100M60 10v10M24 26l7 7M96 26l-7 7"/></svg>',
-    sonarRings: '<svg width="110" height="110" viewBox="0 0 110 110" fill="none" stroke="#52e0ff" stroke-width="3"><circle cx="70" cy="70" r="18"/><circle cx="70" cy="70" r="34"/><circle cx="70" cy="70" r="50"/></svg>',
-    sliders: '<svg width="96" height="64" viewBox="0 0 96 64" fill="none" stroke="#c3b5ff" stroke-width="3" stroke-linecap="round"><path d="M8 14h80M8 32h80M8 50h80"/><circle cx="30" cy="14" r="6" fill="#332a66"/><circle cx="66" cy="32" r="6" fill="#332a66"/><circle cx="44" cy="50" r="6" fill="#332a66"/></svg>',
-    heroClock: '<svg width="240" height="240" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="3"><circle cx="110" cy="100" r="74"/><path d="M110 56v46l30 18" stroke-linecap="round"/></svg>',
-    phone: '<svg width="170" height="190" viewBox="0 0 170 190" fill="none" stroke="#fff" stroke-width="2.5"><rect x="46" y="18" width="84" height="148" rx="18"/><line x1="78" y1="148" x2="98" y2="148" stroke-linecap="round"/></svg>',
-    plane: '<svg width="180" height="180" viewBox="0 0 180 180" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"><path d="M150 34L28 86l50 18 18 50zM78 104l72-70"/></svg>',
-    bubble: '<svg width="180" height="180" viewBox="0 0 180 180" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"><path d="M36 44h108a16 16 0 0 1 16 16v60a16 16 0 0 1-16 16H78l-32 24v-24H36a16 16 0 0 1-16-16V60a16 16 0 0 1 16-16z"/></svg>',
-    clock: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="85" cy="85" r="52"/><path d="M85 55v32l22 14" stroke-linecap="round"/></svg>',
-    globe: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="85" cy="85" r="52"/><ellipse cx="85" cy="85" rx="24" ry="52"/><path d="M33 85h104M42 60h86M42 110h86"/></svg>',
-    target: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="85" cy="85" r="50"/><circle cx="85" cy="85" r="30"/><circle cx="85" cy="85" r="10"/></svg>',
-    levels: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M30 55h100M30 85h100M30 115h100"/><circle cx="65" cy="55" r="6"/><circle cx="105" cy="85" r="6"/><circle cx="50" cy="115" r="6"/></svg>',
-    journal: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4"><rect x="44" y="34" width="76" height="96" rx="10"/><path d="M60 60h44M60 80h44M60 100h28" stroke-linecap="round"/></svg>',
-    news: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4"><rect x="34" y="42" width="96" height="80" rx="10"/><rect x="48" y="56" width="32" height="26" rx="4"/><path d="M90 60h26M90 76h26M48 98h68" stroke-linecap="round"/></svg>',
-    candles: '<svg width="150" height="150" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M52 38v84M86 48v74M120 34v88"/><rect x="44" y="58" width="16" height="38" rx="3"/><rect x="78" y="68" width="16" height="34" rx="3"/><rect x="112" y="50" width="16" height="46" rx="3"/></svg>',
+    dots: '<svg width="150" height="80" viewBox="0 0 150 80" fill="#c9ceff"><circle cx="10" cy="10" r="5"/><circle cx="40" cy="10" r="5"/><circle cx="70" cy="10" r="5"/><circle cx="100" cy="10" r="5"/><circle cx="130" cy="10" r="5"/><circle cx="10" cy="40" r="5"/><circle cx="40" cy="40" r="5"/><circle cx="70" cy="40" r="5"/><circle cx="100" cy="40" r="5"/><circle cx="130" cy="40" r="5"/></svg>',
+    sunRays: '<svg width="130" height="130" viewBox="0 0 130 130" fill="none" stroke="#4d6a00" stroke-width="5" stroke-linecap="round"><circle cx="65" cy="65" r="30"/><path d="M65 8v16M65 106v16M8 65h16M106 65h16M25 25l11 11M94 94l11 11M105 25L94 36M36 94l-11 11"/></svg>',
+    sunriseArc: '<svg width="150" height="90" viewBox="0 0 150 90" fill="none" stroke="#ffb54a" stroke-width="7" stroke-linecap="round"><path d="M20 80a55 55 0 0 1 110 0"/><path d="M75 80l28-34"/></svg>',
+    sonarRings: '<svg width="140" height="140" viewBox="0 0 140 140" fill="none" stroke="#52e0ff" stroke-width="5"><circle cx="70" cy="70" r="60"/><circle cx="70" cy="70" r="38"/><circle cx="70" cy="70" r="16"/></svg>',
+    sliders: '<svg width="140" height="110" viewBox="0 0 140 110" fill="none" stroke="#c3b5ff" stroke-width="5" stroke-linecap="round"><path d="M10 25h120M10 60h120M10 95h120"/><circle cx="90" cy="25" r="10" fill="#332a66"/><circle cx="50" cy="60" r="10" fill="#332a66"/><circle cx="105" cy="95" r="10" fill="#332a66"/></svg>',
+    heroClock: '<svg width="260" height="260" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><circle cx="50" cy="50" r="42"/><path d="M50 22v28l22 15"/></svg>',
+    phone: '<svg width="130" height="130" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><rect x="28" y="8" width="44" height="84" rx="10"/><path d="M43 80h14"/></svg>',
+    plane: '<svg width="150" height="150" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M10 48L90 14 70 86 46 66zM46 66l24-30"/></svg>',
+    bubble: '<svg width="150" height="150" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M50 14c23 0 40 14 40 33S73 80 50 80c-6 0-12-1-17-3L14 88l5-19c-6-6-9-13-9-22 0-19 17-33 40-33z"/></svg>',
+    clock: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="50" r="40"/><path d="M50 24v26l20 14"/></svg>',
+    globe: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="50" r="40"/><path d="M10 50h80M50 10c-24 22-24 58 0 80M50 10c24 22 24 58 0 80"/></svg>',
+    target: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="26"/><circle cx="50" cy="50" r="10"/></svg>',
+    levels: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 30h84M8 70h84M50 36v28M40 54l10 10 10-10"/></svg>',
+    journal: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h56v76H22zM34 30h32M34 48h32M34 66h20"/></svg>',
+    news: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h76v60H12zM24 36h30M24 50h52M24 64h52"/></svg>',
+    candles: '<svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20v60M13 34h14v30H13zM50 10v60M43 22h14v34H43zM80 30v60M73 44h14v30H73z"/></svg>',
   };
   wrap.innerHTML = map[kind] || map.target;
   return wrap;

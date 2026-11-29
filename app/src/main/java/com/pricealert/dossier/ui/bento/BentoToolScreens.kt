@@ -1127,10 +1127,7 @@ fun BentoSessionsScreen() {
     val view = remember(now) { MarketSessions.view(now, ZoneId.systemDefault()) }
     val b = Dossier.bento
     BentoPage {
-        BentoTitleRow("Trading hours", right = {
-            BentoCircleButton("more", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
-        })
-        BentoHint("All times in ${view.zoneLabel} · ${view.utcOffset}")
+        BentoTitleRow("Trading hours")
         BentoGrid {
             cell {
                 BentoTileCard(tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE) {

@@ -249,8 +249,7 @@ function buildDrawer() {
         eyebrow('This browser'),
         el('div', { class: 'b-row b-row--wrap' },
           chip(session.name || status?.device?.name || 'this browser', { sm: true }),
-          btn('Unpair', { sm: true, variant: 'quiet', onClick: unpair })),
-        hint('Served by the phone. Nothing leaves this device except what the API already sends.'))));
+          btn('Unpair', { sm: true, variant: 'quiet', onClick: unpair })))));
 }
 
 async function unpair() {

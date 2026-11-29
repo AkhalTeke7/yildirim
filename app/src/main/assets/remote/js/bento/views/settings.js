@@ -106,14 +106,48 @@ function sectionHeader(eyebrowText, title, subtitle, onBack) {
 
 export default async function settingsView(ctx) {
   const sub = ctx.parts[0];
-  if (sub === 'appearance') return appearance(ctx);
-  if (sub === 'ai' || sub === 'providers') return providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null);
-  if (sub === 'engine') return engine(ctx);
-  if (sub === 'bots') return bots(ctx);
-  if (sub === 'skills') return skills(ctx);
   if (sub === 'remote' || sub === 'connection') { ctx.go('server'); return el('div'); }
-  if (sub === 'hidden') return appearance(ctx);
-  return overview(ctx);
+  const inSheet = typeof ctx.openSheet === 'function';
+  const paneSpec = sub === 'appearance' || sub === 'hidden'
+    ? { eyebrow: 'SETTINGS · BENTO', title: 'Appearance', build: () => appearance(ctx, inSheet) }
+    : sub === 'ai' || sub === 'providers'
+      ? {
+        eyebrow: 'SETTINGS / AI',
+        title: ctx.parts[1] === 'custom' ? 'Custom API endpoint' : 'AI providers',
+        build: () => (inSheet
+          ? providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null, true)
+          : providers(ctx, ctx.parts[1] === 'custom' ? 'custom' : null)),
+      }
+      : sub === 'engine'
+        ? { eyebrow: 'SETTINGS / ALERTS', title: 'Live alert engine', build: () => engine(ctx, inSheet) }
+        : sub === 'bots'
+          ? { eyebrow: 'SETTINGS / MESSAGING', title: 'Telegram & Bale bots', build: () => bots(ctx, inSheet) }
+          : sub === 'skills'
+            ? { eyebrow: 'SETTINGS / AI', title: 'Custom skills', build: () => skills(ctx, inSheet) }
+            : null;
+
+  if (!paneSpec) return overview(ctx);
+  if (!inSheet) return paneSpec.build();
+
+  let disposing = false;
+  const host = el('div', { class: 'b-stack' });
+  const sheet = ctx.openSheet({
+    eyebrow: paneSpec.eyebrow,
+    title: paneSpec.title,
+    body: host,
+    onClose: () => {
+      if (!disposing && typeof location !== 'undefined' && /^#\/settings\//.test(location.hash || '')) {
+        ctx.go('settings');
+      }
+    },
+  });
+  sheet.panel.classList.add('b-settings-pane-sheet');
+  const [indexNode, paneBody] = await Promise.all([overview(ctx), paneSpec.build()]);
+  render(host, paneBody);
+  return {
+    node: indexNode,
+    dispose: () => { disposing = true; },
+  };
 }
 
 export { settingsView };
@@ -157,8 +191,7 @@ async function overview(ctx) {
 
   return el('div', { class: 'b-stack b-settings-overview' },
     el('header', { class: 'b-s-overview-head' },
-      el('h1', { class: 'b-s-title', text: 'Settings' }),
-      el('p', { class: 'b-s-sub', text: 'Manage your workspace and phone-backed services.' })),
+      el('h1', { class: 'b-s-title', text: 'Settings' })),
     el('div', { class: 'b-settings-index' }, ...index.map((entry, idx) => tile({
       tone: entry.voice === 'accent' ? 'lime' : 'surface',
       wide: entry.wide,
@@ -182,7 +215,7 @@ async function overview(ctx) {
 
 /* ------------------------------------------------------------ appearance */
 
-async function appearance(ctx) {
+async function appearance(ctx, inSheet = false) {
   const page = el('div', { class: 'b-stack' });
   let active = getBentoTheme();
   const draft = getCustomDraft();
@@ -247,8 +280,9 @@ async function appearance(ctx) {
   function body() {
     const styleChoices = createStyleChoices();
     styleChoices.classList.add('b-appearance-styles');
+    const customOn = active === 'custom';
     return [
-      el('header', { class: 'b-s-appearance-head' },
+      inSheet ? null : el('header', { class: 'b-s-appearance-head' },
         el('div', { class: 'b-s-appearance-head__top' },
           el('button', {
             type: 'button',
@@ -258,41 +292,57 @@ async function appearance(ctx) {
           }, icon('chevl', 20, { bare: true })),
           el('span', { class: 'b-s-eyebrow', text: 'SETTINGS · BENTO' }),
           el('span', { class: 'b-s-appearance-head__spacer', 'aria-hidden': 'true' })),
-        el('h1', { class: 'b-s-title', text: 'Appearance' }),
-        el('p', { class: 'b-s-sub', text: 'Bento keeps five palettes of its own in this browser; switching one never recolours the other.' })),
+        el('h1', { class: 'b-s-title', text: 'Appearance' })),
 
       el('section', { class: 'b-s-section' },
         el('h2', { class: 'b-s-section__label', text: 'Bento theme' }),
-        el('div', { class: 'b-grid b-theme-grid' }, ...THEME_CARDS.map(themeTile))),
-
-      el('section', { class: 'b-s-custom-card' },
-        el('div', { class: 'b-s-custom-card__head' },
-          flowerSvg('tune', '#6fe0b4', '#0f3326'),
-          el('h2', { class: 'b-s-section__label', text: 'Custom Bento theme' })),
-        el('div', { class: 'b-grid b-custom-colors' },
-          colorField('Page', background, (value) => { background = value; }),
-          colorField('Button', filled, (value) => { filled = value; })),
-        btn('Apply custom Bento theme', {
-          variant: 'accent',
-          class: 'b-s-apply-btn',
-          wide: true,
-          onClick: () => {
-            if (!saveBentoCustom(background, filled)) {
-              ctx.toast('Use two six-digit hex colours.', { tone: 'error' });
-              return;
-            }
-            active = 'custom';
-            applyBentoTheme('custom');
-            ctx.applyTheme?.('custom');
-            render(page, ...body());
-            ctx.toast('Custom theme applied — to Bento only', { tone: 'ok' });
+        el('div', { class: 'b-grid b-theme-grid' }, ...THEME_CARDS.slice(0, 4).map(themeTile)),
+        el('div', {
+          class: `b-s-custom-card b-theme-card--custom${customOn ? ' is-active b-tile--selected' : ''}`,
+        },
+          watermarkSvg('sliders'),
+          el('button', {
+            type: 'button',
+            class: 'b-s-custom-card__select',
+            'aria-pressed': String(customOn),
+            onClick: () => {
+              active = setBentoTheme('custom');
+              ctx.applyTheme?.('custom');
+              render(page, ...body());
+              ctx.toast('Custom theme applied', { tone: 'ok' });
+            },
           },
-        })),
+            el('div', { class: 'b-s-custom-card__head' },
+              flowerSvg('pen', '#b9a8ff', '#221a4d'),
+              el('div', { class: 'b-s-custom-card__titles' },
+                el('span', { class: 'b-s-section__label', text: 'Custom Bento theme' }),
+                el('span', { class: 'b-theme-card__pill' }),
+                el('strong', { class: 'b-theme-card__label b-theme-card__name', text: 'Custom' }))),
+            el('span', { class: 'b-s-idx', text: '05' })),
+          el('div', { class: 'b-grid b-custom-colors' },
+            colorField('Page', background, (value) => { background = value; }),
+            colorField('Button', filled, (value) => { filled = value; })),
+          btn('Apply custom Bento theme', {
+            variant: 'accent',
+            class: 'b-s-apply-btn',
+            wide: true,
+            onClick: () => {
+              if (!saveBentoCustom(background, filled)) {
+                ctx.toast('Use two six-digit hex colours.', { tone: 'error' });
+                return;
+              }
+              active = 'custom';
+              applyBentoTheme('custom');
+              ctx.applyTheme?.('custom');
+              render(page, ...body());
+              ctx.toast('Custom theme applied — to Bento only', { tone: 'ok' });
+            },
+          }))),
 
       el('section', { class: 'b-s-section' },
         el('h2', { class: 'b-s-section__label', text: 'Interface style' }),
         styleChoices),
-    ];
+    ].filter(Boolean);
   }
 
   render(page, ...body());
@@ -301,7 +351,7 @@ async function appearance(ctx) {
 
 /* ---------------------------------------------------------- alert engine */
 
-async function engine(ctx) {
+async function engine(ctx, inSheet = false) {
   const channels = await getChannels().catch(() => ({ channels: [] }));
   const list = channels.channels || [];
   const fallback = [
@@ -327,7 +377,7 @@ async function engine(ctx) {
   });
 
   return el('div', { class: 'b-stack b-settings-engine' },
-    sectionHeader('SETTINGS / ALERTS', 'Live alert engine', '', () => ctx.go('settings')),
+    inSheet ? null : sectionHeader('SETTINGS / ALERTS', 'Live alert engine', '', () => ctx.go('settings')),
     el('article', { class: 'b-s-card b-s-engine-hero', 'data-voice': 'accent' },
       watermarkSvg('heroClock'),
       el('div', { class: 'b-s-card__top' },
@@ -340,7 +390,6 @@ async function engine(ctx) {
 
     el('section', { class: 'b-s-section' },
       el('h2', { class: 'b-s-section__label', text: 'Delivery channels' }),
-      el('p', { class: 'b-s-sub', text: 'A test is a real delivery attempt through the configured bot; the phone alarm really rings.' }),
       el('div', { class: 'b-s-channel-grid' }, ...entries.map((ch) => el('article', {
         class: 'b-s-card b-s-channel-card',
         'data-voice': ch.voice,
@@ -362,7 +411,7 @@ async function engine(ctx) {
             text: 'Test',
             onClick: () => report(ctx, () => testChannel(ch.id), `${ch.label} test sent`),
           })))))),
-    el('p', { class: 'b-s-foot-note', text: 'Delivery tests use your saved credentials.' }));
+  );
 }
 
 /* ------------------------------------------------------------------ bots */
@@ -384,7 +433,7 @@ function botPillField({ label, type = 'text', value = '', placeholder = '', badg
       ctrl));
 }
 
-async function bots(ctx) {
+async function bots(ctx, inSheet = false) {
   const settings = await getSettings();
   const page = el('div', { class: 'b-stack' });
   const draft = {
@@ -447,7 +496,7 @@ async function bots(ctx) {
 
   function body() {
     return [
-      sectionHeader('SETTINGS / MESSAGING', 'Telegram & Bale bots', '', () => ctx.go('settings')),
+      inSheet ? null : sectionHeader('SETTINGS / MESSAGING', 'Telegram & Bale bots', '', () => ctx.go('settings')),
       el('div', { class: 'b-s-bots-grid' },
         botCard({
           idx: '01',
@@ -476,25 +525,26 @@ async function bots(ctx) {
 
 /* -------------------------------------------------------- AI provider keys */
 
-async function providers(ctx, focusedProviderId = null) {
+async function providers(ctx, focusedProviderId = null, inSheet = false) {
   const payload = await getProviders();
   const page = el('div', { class: 'b-stack' });
 
   function body() {
     const allRows = payload.providers || [];
     const ready = (entry) => entry.keyless || entry.hasKey;
-    const readyRows = allRows.filter(ready);
     const rows = focusedProviderId ? allRows.filter((entry) => entry.id === focusedProviderId) : allRows;
     const artworks = settingsArtworks(rows.length);
     const keyTotal = allRows.reduce((sum, entry) => sum + (entry.keys || []).length, 0);
 
     return [
-      sectionHeader(
+      inSheet ? null : sectionHeader(
         'SETTINGS / AI',
         focusedProviderId === 'custom' ? 'Custom API endpoint' : 'AI providers',
-        focusedProviderId ? '' : `${readyRows.length} of ${allRows.length} providers are ready · ${keyTotal === 1 ? '1 key stored' : `${keyTotal} keys stored`}. Each key keeps its own name, model and endpoint; one of them is live in chat.`,
+        '',
         () => ctx.go('settings')
       ),
+      focusedProviderId ? null : el('div', { class: 'b-row b-gap-sm' },
+        chip(keyTotal === 1 ? '1 key stored' : `${keyTotal} keys stored`, { sm: true })),
       focusedProviderId
         ? btn('All AI providers', { sm: true, variant: 'ghost', icon: 'chevronLeft', onClick: () => ctx.go('settings/ai') })
         : null,
@@ -572,6 +622,7 @@ export async function openKeys(ctx, providerId, reload) {
   if (!provider) return null;
   const list = el('div', { class: 'b-provider-keys' });
   const sheet = openSheet({
+    stack: true,
     eyebrow: 'AI provider · credentials',
     title: `${provider.name} keys`,
     body: el('div', { class: 'b-stack' }, list),
@@ -757,7 +808,7 @@ export function openProvider(ctx, provider, reload, keyId) {
 
 /* ------------------------------------------------------------- AI skills */
 
-async function skills(ctx) {
+async function skills(ctx, inSheet = false) {
   const page = el('div', { class: 'b-stack' });
   let skillsList = [];
 
@@ -775,6 +826,7 @@ async function skills(ctx) {
     const tagline = input({ value: draftTagline, label: 'Tagline', placeholder: 'One line', onInput: (v) => { draftTagline = v; } });
     const prompt = textarea({ value: draftPrompt, label: 'Instructions', onInput: (v) => { draftPrompt = v; } });
     const sheet = openSheet({
+      stack: true,
       eyebrow: skill ? 'Edit skill' : 'New skill',
       title: skill?.name || 'Custom skill',
       body: el('div', { class: 'b-stack' },
@@ -811,10 +863,10 @@ async function skills(ctx) {
 
   function body() {
     return [
-      sectionHeader(
+      inSheet ? null : sectionHeader(
         'SETTINGS / AI',
         'Custom skills',
-        'Built-in skills and the ones you add. The same list powers the AI console.',
+        '',
         () => ctx.go('settings')
       ),
       el('div', { class: 'b-s-skills-grid' }, ...skillsList.map((skill, index) => {

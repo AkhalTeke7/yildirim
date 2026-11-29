@@ -462,7 +462,7 @@ export function btn(text, opts = {}) {
   return el('button', {
     class: classes, type: 'button', disabled: opts.disabled,
     onClick: opts.onClick, 'aria-label': opts.ariaLabel || null,
-  }, opts.icon ? icon(opts.icon, opts.bareIcon ? 20 : 17, { bare: Boolean(opts.bareIcon), seal: opts.art || null }) : null, el('span', { text }));
+  }, opts.icon ? icon(opts.icon, opts.bareIcon ? 19 : 17, { bare: Boolean(opts.bareIcon), plain: Boolean(opts.plainIcon), seal: opts.art || null }) : null, el('span', { text }));
 }
 
 export function circleBtn(name, opts = {}) {

@@ -292,9 +292,9 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "globe" to BentoSheetGlyph(
         BentoBadgeShape.ROSETTE, BentoTint.SKY,
-        stroke = listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z", "M3 12h18M12 3c2.6 2.6 3.6 5.7 3.6 9s-1 6.4-3.6 9c-2.6-2.6-3.6-5.7-3.6-9s1-6.4 3.6-9z"),
-        widths = listOf(2f, 2.2f),
-        fill = listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"),
+        stroke = listOf("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z", "M4.2 9.3h15.6M4.2 14.7h15.6", "M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z"),
+        widths = listOf(2.1f, 1.8f, 2f),
+        fill = listOf("M12 3.5a8.5 8.5 0 0 1 0 17c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z"),
     ),
     "history" to BentoSheetGlyph(
         BentoBadgeShape.CROSS, BentoTint.SKY,

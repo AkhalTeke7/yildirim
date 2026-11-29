@@ -1090,55 +1090,67 @@ body { background: var(--page); }
 .b-route-view--settings .b-settings-index > .b-span-2,
 .b-route-view--settings .b-settings-index__card.b-span-2 { grid-column: 1 / -1; }
 .b-route-view--settings .b-tile.b-settings-index__card { min-height: 240px; border-radius: 34px; padding: 22px; }
-.b-route-view--settings .b-theme-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+.b-sheet-layer:has(> .b-settings-pane-sheet) {
+  align-items: flex-end;
+  padding: 28px 28px 0;
+}
+.b-sheet.b-settings-pane-sheet {
+  --cutout-btn: 52px;
+  --cutout-btn-r: 18px;
+  width: min(1060px, calc(100vw - 64px));
+  max-width: 1060px;
+  max-height: min(90dvh, 920px);
+  border-radius: 32px 0 0 0;
+}
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-theme-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 @media (max-width: 960px) {
-  .b-route-view--settings .b-theme-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  :is(.b-route-view--settings, .b-settings-pane-sheet) .b-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.b-route-view--settings .b-s-custom-card .b-custom-colors {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-custom-card .b-custom-colors {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.b-route-view--settings .b-appearance-styles.ui-style-grid {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-appearance-styles.ui-style-grid {
   max-width: none;
   width: 100%;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.b-route-view--settings .b-s-channel-grid {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-channel-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 @media (max-width: 900px) {
-  .b-route-view--settings .b-s-channel-grid {
+  :is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-channel-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.b-route-view--settings .b-s-bots-grid {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-bots-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.b-route-view--settings .b-s-providers-grid {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-providers-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.b-route-view--settings .b-s-providers-grid:has(> :only-child) {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-providers-grid:has(> :only-child) {
   grid-template-columns: minmax(0, 1fr);
 }
-.b-route-view--settings .b-tile.b-provider-card {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-tile.b-provider-card {
   min-height: 260px;
   border-radius: 34px;
   padding: 22px;
 }
-.b-route-view--settings .b-s-skills-grid {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-skills-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.b-route-view--settings .b-s-skills-grid > .b-s-skill-card--wide {
+:is(.b-route-view--settings, .b-settings-pane-sheet) .b-s-skills-grid > .b-s-skill-card--wide {
   grid-column: 1 / -1;
 }
 .b-sheet.b-provider-editor-sheet {

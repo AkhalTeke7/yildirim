@@ -24,7 +24,6 @@ export default async function sessionsView(ctx) {
     const focusIndex = focusKind === 'card' ? [...page.querySelectorAll('.b-session-card')].indexOf(focused) : focusKind === 'arc' ? Number(focused.getAttribute('data-session-index')) : -1;
     renderWorkspace(page, 'sessions',
       region('heading', titleRow('Market sessions')),
-      region('intro', hint(`${view.zone || 'Local time'} · ${view.utcOffset || ''} · ${view.date || ''}`)),
       region('clock', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label('Now'), el('span', { class: 'b-tile__value', text: view.clock || '—' }),
         radialClock(sessions, view.clock || '00:00'),

@@ -40,23 +40,52 @@ assert "createMulticastLock" in advertiser and "release()" in advertiser
 assert "aResponder.start(next.name, next.port, next.address)" in advertiser
 responder = read("app/src/main/java/com/pricealert/dossier/remote/LocalMdnsResponder.kt")
 assert "created.reuseAddress = true" in responder and "created.bind(InetSocketAddress(MDNS_PORT))" in responder
+assert "created.setNetworkInterface(primaryInterface)" in responder
 assert "joinGroup(InetSocketAddress(group, MDNS_PORT), iface)" in responder
-assert "name != hostName" in responder and "qtype != 1 && qtype != 255" in responder
 assert "fun start(name: String, port: Int, address: String" in responder
 assert "val ipv4 = LocalNetworkAddresses.of(address)" in responder
 assert "fun of(address: String): List<Inet4Address>" in responder
-# A dual-stack resolver asks AAAA too; silence makes it wait or retry, so the
-# phone answers "no such record" authoritatively and the A record is used at once.
-assert "if (qtype == 28) return emptyAnswer(query, offset)" in responder
-assert "private fun emptyAnswer(" in responder and "// QR + AA" in responder
-# Unsolicited announcements carry no question section, and unique records set the
-# cache-flush bit so a stale address cannot sit next to the current one.
-assert "return header + answers" in responder
-assert responder.count("0x80.toByte(), 1") >= 2
+# Multi-question queries (QDCOUNT > 1) and DNS compression pointers (0xC0) are
+# parsed cleanly without leaking a mismatched QDCOUNT into the reply header.
+assert "for (index in 0 until qdcount)" in responder
+assert "(len and 0xC0) == 0xC0" in responder and "MAX_NAME_JUMPS" in responder
+# Real RFC 6762 §6.1 NSEC negative caching: dual-stack/modern browsers ask AAAA
+# (28) and HTTPS (65); an empty mDNS answer is ignored, so the responder emits an
+# authoritative NSEC record (type 47) whose bitmap lists only A (type 1).
+assert "const val TYPE_NSEC = 47" in responder
+assert "val NSEC_A_ONLY_BITMAP = byteArrayOf(0x00, 0x01, 0x40)" in responder
+assert "private fun writeNsecAOnlyRecord(" in responder
+assert "private fun isNegativeType(qtype: Int)" in responder
+assert "out.write(0x84) // QR + AA" in responder
+# Standard mDNS replies and unsolicited announcements carry ID=0, QDCOUNT=0 and
+# the cache-flush bit (0x8000); legacy unicast queries (port != 5353) echo ID,
+# emit QDCOUNT=1, clear cache-flush, and cap TTL at 10 s (RFC 6762 §6.7).
+assert "writeHeader(out, id = 0, qdcount = 0, ancount = ips.size, arcount = 1)" in responder
+assert "writeHeader(out, id = 0, qdcount = 0, ancount = answerCount, arcount = additionalCount)" in responder
+assert "const val CACHE_FLUSH_BIT = 0x8000" in responder
+assert "const val LEGACY_UNICAST_TTL_SECONDS = 10" in responder
+assert "cacheFlush = false, ttlSeconds = LEGACY_UNICAST_TTL_SECONDS" in responder
+# QU bit (RFC 6762 §5.4): honour unicast-response requests to bypass slow Wi-Fi
+# multicast DTIM buffering while still periodically refreshing multicast caches.
+assert "val unicast = (rawClass and 0x8000) != 0" in responder
+assert "reply.unicast && canUnicast" in responder
+assert "MULTICAST_REFRESH_MS" in responder
 assert "waitForAnnounced" in advertiser and "HostnameState.READY" in advertiser
 assert "actualHost != RemoteHostname.host(next.name)" in advertiser
 assert "@Volatile private var desired" in advertiser
 assert "if (desired != next) closeActive()" in advertiser
+
+# Top-level browser navigations on `<name>.local` hand off to the direct IPv4 URL
+# via a non-cached 302 redirect so only the initial navigation uses mDNS and every
+# subsequent ES-module, API call and WebSocket frame runs on the fast bare IP.
+assert "internal fun directIpRedirectUrl(" in routes
+assert "call.response.headers.append(HttpHeaders.CacheControl, \"no-store\")" in routes
+assert "call.response.headers.append(HttpHeaders.Location, directRedirect)" in routes
+assert "call.respond(HttpStatusCode.Found)" in routes
+assert "HttpStatusCode.MovedPermanently" not in routes and "HttpStatusCode.PermanentRedirect" not in routes
+assert "!requestHost.endsWith(RemoteHostname.SUFFIX)" in routes
+assert "if (!wantsDocument || path == \"/ws\" || path.startsWith(\"/ws/\")) return null" in routes
+assert "if (isOnThisPhone(remoteAddress)) return \"127.0.0.1\"" in routes
 
 # Persistence and lifecycle: a rename is not an HTTP restart.
 assert 'stringPreferencesKey("server_hostname")' in store

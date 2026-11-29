@@ -6,6 +6,7 @@ import com.pricealert.dossier.R
 import com.pricealert.dossier.ui.theme.UiStyle
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -160,7 +161,83 @@ private suspend fun PipelineContext<Unit, ApplicationCall>.guard(deps: ServerDep
             return
         }
     }
+    val path = call.request.path()
+    val directRedirect = directIpRedirectUrl(
+        hostHeader = host,
+        method = call.request.local.method,
+        path = path,
+        rawUri = call.request.local.uri,
+        wantsDocument = call.wantsDocument(path),
+        remoteAddress = address,
+        status = deps.manager.status.value,
+    )
+    if (directRedirect != null) {
+        deps.manager.noteRequest()
+        call.response.headers.append(HttpHeaders.CacheControl, "no-store")
+        call.response.headers.append(HttpHeaders.Location, directRedirect)
+        call.respond(HttpStatusCode.Found)
+        finish()
+        return
+    }
     deps.manager.noteRequest()
+}
+
+/**
+ * Rewrites a top-level browser visit on a `.local` hostname (such as
+ * `http://yildirim.local:8080`) into a temporary redirect to the phone's
+ * current direct IPv4 URL (`http://192.168.x.y:8080`).
+ *
+ * mDNS only needs to resolve the name once for the initial navigation; handing
+ * the browser off to the direct IP keeps every subsequent ES-module, stylesheet,
+ * font, API request and WebSocket frame off `.local` so mDNS re-lookups, IPv6
+ * retries and proxy `.local` rules never slow the dashboard down. The response
+ * is `302 Found` with `Cache-Control: no-store` so a DHCP IP change tomorrow is
+ * picked up automatically on the next visit to `yildirim.local`.
+ */
+internal fun directIpRedirectUrl(
+    hostHeader: String?,
+    method: HttpMethod,
+    path: String,
+    rawUri: String,
+    wantsDocument: Boolean,
+    remoteAddress: String?,
+    status: ServerStatus,
+): String? {
+    if (method != HttpMethod.Get && method != HttpMethod.Head) return null
+    if (!wantsDocument || path == "/ws" || path.startsWith("/ws/")) return null
+    val requestHost = hostHeader?.let(::authorityHost)?.lowercase(Locale.ROOT)?.removeSuffix(".")
+        ?: return null
+    if (requestHost.length <= RemoteHostname.SUFFIX.length || !requestHost.endsWith(RemoteHostname.SUFFIX)) {
+        return null
+    }
+    if (rawUri.contains('\r') || rawUri.contains('\n')) return null
+    val port = status.boundPort.takeIf { it > 0 } ?: status.configuredPort
+    val targetIp = directTargetIp(remoteAddress, status) ?: return null
+    val safeUri = if (rawUri.startsWith("/")) rawUri else "/$rawUri"
+    return "http://$targetIp:$port$safeUri"
+}
+
+private fun directTargetIp(remoteAddress: String?, status: ServerStatus): String? {
+    if (isOnThisPhone(remoteAddress)) return "127.0.0.1"
+    val candidates = status.addresses.filter { !it.ipv6 }.map { it.host }
+    val peerPrefix = ipv4Slash24(remoteAddress)
+    if (peerPrefix != null) {
+        candidates.firstOrNull { ipv4Slash24(it) == peerPrefix }?.let { return it }
+    }
+    return status.address?.takeIf { it.isNotBlank() && !it.contains(':') }
+        ?: candidates.firstOrNull()
+}
+
+private fun ipv4Slash24(raw: String?): String? {
+    val clean = raw?.trim()
+        ?.removePrefix("[")
+        ?.substringBefore(']')
+        ?.substringBefore('%')
+        ?.let { if (it.startsWith("::ffff:", ignoreCase = true)) it.substring(7) else it }
+        ?: return null
+    val parts = clean.split('.')
+    if (parts.size != 4 || parts.any { it.toIntOrNull() !in 0..255 }) return null
+    return "${parts[0]}.${parts[1]}.${parts[2]}."
 }
 
 /**

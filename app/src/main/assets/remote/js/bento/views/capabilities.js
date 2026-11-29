@@ -27,7 +27,6 @@ export default async function capabilitiesView(ctx) {
     .flatMap((capability) => (capability.operations || []).map((op) => ({ ...op, feature: feature.title || feature.id }))));
   const page = el('div', { class: 'b-stack' },
     titleRow('Every endpoint'),
-    hint(`${features.length} feature groups · ${operations.length} live operations · served by GET /api/features`),
     // One column-flowing board rather than a row-aligned grid: a tile is as tall
     // as its endpoints, so a short group no longer leaves a page-coloured hole
     // under it while the longest tile in the row sets the height.

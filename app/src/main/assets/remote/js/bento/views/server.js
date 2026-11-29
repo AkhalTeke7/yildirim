@@ -44,7 +44,7 @@ export default async function serverView(ctx) {
   }
   function paint() {
     if (!status) return;
-    const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim', icon: 'globe' });
+    const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim', icon: 'globe', badgeSize: 26 });
     renderWorkspace(page, 'server',
       region('heading', titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) })),
       region('status',
@@ -66,7 +66,7 @@ export default async function serverView(ctx) {
             btn('Copy', { sm: true, variant: 'ghost', onClick: () => copy(value) }))),
         status.vpnActive ? hint('VPN detected: enable local network access on both devices or pause the VPN. Guest Wi-Fi can also isolate devices.') : null,
         label('Local hostname'), hostname,
-        btn('Save local name', { sm: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') }))),
+        btn('Save local name', { sm: true, icon: 'check', bareIcon: true, plainIcon: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') }))),
       // The code, its countdown and the address read as one block on the left;
       // the code the phone shows sits beside them at the size it is scanned at.
       region('pairing', tile({ tone: 'violet', wide: true, pad: 'lg', class: 'b-pairing-card' },

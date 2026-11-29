@@ -103,7 +103,6 @@ export default async function feedbackView(ctx) {
   page.append(
     eyebrow('Straight to the team'),
     titleRow('Feedback'),
-    hint('Report a bug or ask for a new feature. The report, screenshot, device model and app version go to the team.'),
     el('div', { class: 'b-feedback-body' },
       el('div', { class: 'b-stack b-feedback-compose' },
         kinds,
@@ -118,6 +117,6 @@ export default async function feedbackView(ctx) {
               attrs: { 'aria-label': 'Paste screenshot' }, click: pasteImage },
             icon('copy', 40), el('strong', { text: 'Paste screenshot' }), hint('From the clipboard'))),
           picker, preview, remove))),
-    hint('Only the team sees this — nobody else.'), status, submit);
+    status, submit);
   return { node: page, dispose: () => page.removeEventListener('paste', onPaste) };
 }

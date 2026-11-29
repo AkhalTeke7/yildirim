@@ -482,111 +482,80 @@ fun BentoSettingsScreen(
             BentoTileCard(wide = true, tone = BentoTone.LIME) { BentoHint(flash.orEmpty()) }
         }
 
-        when (pane) {
-            "index" -> {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "Settings",
-                        fontFamily = Dossier.fonts.spaceGrotesk,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 34.sp,
-                        letterSpacing = (-0.8).sp,
-                        color = b.ink,
-                    )
-                    Text(
-                        "Manage your workspace and phone-backed services.",
-                        fontFamily = Dossier.fonts.spaceGrotesk,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = b.inkSoft,
-                    )
-                }
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text(
+                "Settings",
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 34.sp,
+                letterSpacing = (-0.8).sp,
+                color = b.ink,
+            )
+        }
 
-                val botCount = listOf(
-                    settings.telegramBotToken.isNotBlank() && settings.telegramChatId.isNotBlank(),
-                    settings.baleBotToken.isNotBlank() && settings.baleChatId.isNotBlank(),
-                ).count { it }
-                val keyCount = PROVIDER_CATALOG.count { catalog ->
-                    settings.keysFor(catalog.id).any { it.apiKey.isNotBlank() } ||
-                        settings.providers[catalog.id]?.apiKey?.isNotBlank() == true
-                }
-                fun summary(entry: BentoSettingsPane): String = when (entry.id) {
-                    "appearance" -> settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
-                    "engine" -> "Every tick"
-                    "bots" -> "$botCount linked"
-                    "ai" -> "$keyCount with keys"
-                    "skills" -> "${customSkills.size} saved"
-                    else -> if (remoteStatus.running) "Serving" else "Stopped"
-                }
+        val botCount = listOf(
+            settings.telegramBotToken.isNotBlank() && settings.telegramChatId.isNotBlank(),
+            settings.baleBotToken.isNotBlank() && settings.baleChatId.isNotBlank(),
+        ).count { it }
+        val keyCount = PROVIDER_CATALOG.count { catalog ->
+            settings.keysFor(catalog.id).any { it.apiKey.isNotBlank() } ||
+                settings.providers[catalog.id]?.apiKey?.isNotBlank() == true
+        }
+        fun summary(entry: BentoSettingsPane): String = when (entry.id) {
+            "appearance" -> settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
+            "engine" -> "Every tick"
+            "bots" -> "$botCount linked"
+            "ai" -> "$keyCount with keys"
+            "skills" -> "${customSkills.size} saved"
+            else -> if (remoteStatus.running) "Serving" else "Stopped"
+        }
 
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BENTO_SETTINGS_PANES.forEachIndexed { index, entry ->
-                        BentoSettingsIndexTile(
-                            entry = entry,
-                            number = index + 1,
-                            summary = summary(entry),
-                            modifier = Modifier.fillMaxWidth(),
-                            onOpen = { target ->
-                                if (target == "remote") onNavigate("server") else pane = target
-                            },
-                        )
-                    }
-                }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BENTO_SETTINGS_PANES.forEachIndexed { index, entry ->
+                BentoSettingsIndexTile(
+                    entry = entry,
+                    number = index + 1,
+                    summary = summary(entry),
+                    modifier = Modifier.fillMaxWidth(),
+                    onOpen = { target ->
+                        if (target == "remote") onNavigate("server") else pane = target
+                    },
+                )
             }
+        }
+        if (busy) BentoHint("Working on the phone…")
+    }
 
+    if (pane != "index" && keyEditor == null && skillEditor == null) {
+        val sheetTitle = when (pane) {
+            "appearance" -> "Appearance"
+            "engine" -> "Live alert engine"
+            "bots" -> "Telegram & Bale bots"
+            "ai" -> if (focusedCustomProvider) "Custom API endpoint" else "AI providers"
+            "skills" -> "Custom skills"
+            else -> "Desktop mode"
+        }
+        val sheetEyebrow = when (pane) {
+            "appearance" -> "SETTINGS · BENTO"
+            "engine" -> "SETTINGS / ALERTS"
+            "bots" -> "SETTINGS / MESSAGING"
+            "ai" -> "SETTINGS / AI"
+            "skills" -> "SETTINGS / AI"
+            else -> "SETTINGS / CONNECTION"
+        }
+        BentoSheet(
+            title = sheetTitle,
+            eyebrow = sheetEyebrow,
+            onDismiss = {
+                pane = "index"
+                if (part.isNotBlank()) onNavigate("settings")
+            },
+        ) {
+        if (flash != null) {
+            BentoTileCard(wide = true, tone = BentoTone.LIME) { BentoHint(flash.orEmpty()) }
+        }
+        when (pane) {
             "appearance" -> {
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                                .background(b.surface2)
-                                .border(1.dp, b.hairline, CircleShape)
-                                .clickable(role = Role.Button) { pane = "index" }
-                                .semantics { contentDescription = "Back to settings" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BentoGlyph("chevronLeft", size = 20.dp, tint = b.ink, decorated = false)
-                        }
-                        Text(
-                            "SETTINGS · BENTO",
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 3.sp,
-                            color = bentoSettingsEyebrowColor(),
-                        )
-                        Spacer(Modifier.size(52.dp))
-                    }
-                    Text(
-                        "Appearance",
-                        fontFamily = Dossier.fonts.spaceGrotesk,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 32.sp,
-                        letterSpacing = (-0.8).sp,
-                        color = b.ink,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        "Bento keeps five palettes of its own on this phone; switching one never recolours Classic.",
-                        fontFamily = Dossier.fonts.spaceGrotesk,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = b.inkSoft,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
                 BentoLabel("Bento theme")
                 BentoGrid {
                     (0..3).forEach { index ->
@@ -598,81 +567,121 @@ fun BentoSettingsScreen(
                             )
                         }
                     }
-                    cell(wide = true) {
-                        BentoThemeCard(
-                            specIndex = 4,
-                            active = settings.themeMode == ThemeMode.CUSTOM,
-                            onClick = { appViewModel.setTheme(ThemeMode.CUSTOM) },
-                        )
-                    }
                 }
 
-                Column(
+                val isCustomActive = settings.themeMode == ThemeMode.CUSTOM
+                val customOuterShape = RoundedCornerShape(37.dp)
+                val customCardShape = RoundedCornerShape(34.dp)
+                Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(34.dp))
-                        .background(bentoSettingsBrush(BentoSettingsVoice.FOREST))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    CompositionLocalProvider(LocalBentoTileInk provides Color(0xFFE3F3E6)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            BentoSettingsFlowerBadge(
-                                kind = "tune",
-                                fill = Color(0xFF6FE0B4),
-                                ink = Color(0xFF0F3326),
-                                size = 50.dp,
-                            )
-                            BentoLabel("Custom theme")
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        listOf("Page" to backgroundHex, "Button" to filledHex).forEach { (name, hex) ->
-                            val color = hex.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF000000L
-                            BentoSettingsDarkPillInput(
-                                value = hex,
-                                onValueChange = { if (name == "Page") backgroundHex = it else filledHex = it },
-                                placeholder = "#0B0A10",
-                                mono = true,
-                                stackedLabel = "$name hex",
-                                trailing = {
-                                    Box(
-                                        Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(color))
-                                            .border(2.5.dp, Color.White.copy(alpha = 0.36f), CircleShape)
-                                            .clickable(role = Role.Button) { pickedArgb = color; pickColor = name }
-                                            .semantics { contentDescription = "Choose $name colour" },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        BentoGlyph("palette", size = 15.dp, tint = Color.Transparent, decorated = false)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 62.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(b.accent)
-                            .clickable(role = Role.Button) { appViewModel.setCustomTheme(backgroundHex, filledHex) }
-                            .padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "Apply custom Bento theme",
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = b.onAccent,
+                        .then(
+                            if (isCustomActive) Modifier.border(3.dp, b.accent, customOuterShape).padding(3.dp)
+                            else Modifier,
                         )
+                        .clip(customCardShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF57527A), Color(0xFF332A66))))
+                        .padding(22.dp),
+                ) {
+                    BentoSettingsWatermark(
+                        kind = "sliders",
+                        tint = Color(0xFFC3B5FF),
+                        alpha = 0.24f,
+                        modifier = Modifier.size(164.dp).align(Alignment.TopEnd),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        CompositionLocalProvider(LocalBentoTileInk provides Color(0xFFF3F0FF)) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) { appViewModel.setTheme(ThemeMode.CUSTOM) },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    BentoSettingsFlowerBadge(
+                                        kind = "pen",
+                                        fill = Color(0xFFB9A8FF),
+                                        ink = Color(0xFF221A4D),
+                                        size = 50.dp,
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        BentoLabel("Custom theme")
+                                        Box(
+                                            Modifier
+                                                .width(34.dp)
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(Color(0xFFA592FF)),
+                                        )
+                                        Text(
+                                            "Custom",
+                                            fontFamily = Dossier.fonts.spaceGrotesk,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 26.sp,
+                                            letterSpacing = (-0.5).sp,
+                                            color = Color(0xFFF3F0FF),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "05",
+                                    fontFamily = Dossier.fonts.jetbrainsMono,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    letterSpacing = 3.sp,
+                                    color = Color(0xFFF3F0FF).copy(alpha = 0.88f),
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            listOf("Page" to backgroundHex, "Button" to filledHex).forEach { (name, hex) ->
+                                val color = hex.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF000000L
+                                BentoSettingsDarkPillInput(
+                                    value = hex,
+                                    onValueChange = { if (name == "Page") backgroundHex = it else filledHex = it },
+                                    placeholder = "#0B0A10",
+                                    mono = true,
+                                    stackedLabel = "$name hex",
+                                    trailing = {
+                                        Box(
+                                            Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(color))
+                                                .border(2.5.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                                                .clickable(role = Role.Button) { pickedArgb = color; pickColor = name }
+                                                .semantics { contentDescription = "Choose $name colour" },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            BentoGlyph("palette", size = 15.dp, tint = Color.Transparent, decorated = false)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 62.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(b.accent)
+                                .clickable(role = Role.Button) { appViewModel.setCustomTheme(backgroundHex, filledHex) }
+                                .padding(horizontal = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Apply custom Bento theme",
+                                fontFamily = Dossier.fonts.spaceGrotesk,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = b.onAccent,
+                            )
+                        }
                     }
                 }
 
@@ -684,12 +693,6 @@ fun BentoSettingsScreen(
             }
 
             "engine" -> {
-                BentoSettingsSectionHeader(
-                    eyebrow = "SETTINGS / ALERTS",
-                    title = "Live alert engine",
-                    onBack = { pane = "index" },
-                )
-
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -758,7 +761,6 @@ fun BentoSettingsScreen(
                 }
 
                 BentoLabel("Delivery channels")
-                BentoHint("A test is a real delivery attempt through the configured bot; the phone alarm really rings.")
 
                 data class EngineChannelSpec(
                     val idx: String,
@@ -879,16 +881,9 @@ fun BentoSettingsScreen(
                         }
                     }
                 }
-                BentoHint("Delivery tests use your saved credentials.")
             }
 
             "bots" -> {
-                BentoSettingsSectionHeader(
-                    eyebrow = "SETTINGS / MESSAGING",
-                    title = "Telegram & Bale bots",
-                    onBack = { pane = "index" },
-                )
-
                 @Composable
                 fun BotSculptedCard(
                     idx: String,
@@ -1069,20 +1064,6 @@ fun BentoSettingsScreen(
             }
 
             "ai" -> {
-                val readyCount = PROVIDER_CATALOG.count { catalog ->
-                    catalog.keyless || settings.keysFor(catalog.id).any { it.apiKey.isNotBlank() }
-                }
-                val subtitle = if (focusedCustomProvider) "" else {
-                    "$readyCount of ${PROVIDER_CATALOG.size} providers are ready · " +
-                        (if (settings.keys.size == 1) "1 key stored." else "${settings.keys.size} keys stored.") +
-                        " Each key keeps its own name, model and endpoint; one of them is live in chat."
-                }
-                BentoSettingsSectionHeader(
-                    eyebrow = "SETTINGS / AI",
-                    title = if (focusedCustomProvider) "Custom API endpoint" else "AI providers",
-                    subtitle = subtitle,
-                    onBack = { if (focusedCustomProvider) onNavigate("settings/ai") else pane = "index" },
-                )
                 if (focusedCustomProvider) {
                     BentoPillButton("All AI providers", { onNavigate("settings/ai") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "chevronLeft")
                 }
@@ -1353,13 +1334,6 @@ fun BentoSettingsScreen(
             }
 
             "skills" -> {
-                BentoSettingsSectionHeader(
-                    eyebrow = "SETTINGS / AI",
-                    title = "Custom skills",
-                    subtitle = "Built-in skills and the ones you add. The same list powers the AI console.",
-                    onBack = { pane = "index" },
-                )
-
                 data class SkillCardEntry(
                     val id: String,
                     val name: String,
@@ -1519,15 +1493,11 @@ fun BentoSettingsScreen(
             }
 
             else -> {
-                BentoSettingsSectionHeader(
-                    eyebrow = "SETTINGS / CONNECTION",
-                    title = "Desktop mode",
-                    onBack = { pane = "index" },
-                )
                 BentoPillButton("Open Desktop mode", { onNavigate("server") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "desktop")
             }
         }
         if (busy) BentoHint("Working on the phone…")
+        }
     }
 
     keyEditor?.let { editorState ->
@@ -1903,22 +1873,35 @@ fun BentoInboxScreen() {
     BentoPage {
         // 24_P2 Inbox Header
         BentoTitleRow("Inbox", fontSize = 34.sp, right = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BentoChip("Clear all", sm = true, onClick = { InboxStore.clear(context) })
-                BentoCircleButton("more", { workspaceSheet = true }, size = 36.dp, variant = BentoCircleVariant.DEFAULT)
-            }
+            BentoChip("Clear all", sm = true, onClick = { InboxStore.clear(context) })
         })
         // 24_P2 Lime UNREAD + Navy TOTAL
         BentoGrid {
             cell {
-                BentoTileCard(tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE) {
+                BentoTileCard(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 140.dp),
+                    wide = true,
+                    tone = BentoTone.LIME,
+                    art = "abc",
+                    radius = 30.dp,
+                    pad = BentoPad.LARGE,
+                ) {
                     BentoLabel("Unread")
+                    Spacer(Modifier.height(10.dp))
                     BentoValue(unread.toString(), fontSize = 42.sp)
                 }
             }
             cell {
-                BentoTileCard(tone = BentoTone.NAVY, art = "b", pad = BentoPad.LARGE) {
+                BentoTileCard(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 140.dp),
+                    wide = true,
+                    tone = BentoTone.NAVY,
+                    art = "b",
+                    radius = 30.dp,
+                    pad = BentoPad.LARGE,
+                ) {
                     BentoLabel("Total")
+                    Spacer(Modifier.height(10.dp))
                     BentoValue(items.size.toString(), fontSize = 42.sp)
                 }
             }
@@ -2049,12 +2032,8 @@ fun BentoFeedbackScreen() {
 
     BentoPage {
         // 25_P1 Eyebrow + Title
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            BentoEyebrow("Straight to the team")
-            BentoCircleButton("more", { workspaceSheet = true }, size = 36.dp, variant = BentoCircleVariant.DEFAULT)
-        }
+        BentoEyebrow("Straight to the team")
         BentoTitleRow("Feedback", fontSize = 34.sp)
-        BentoHint("Report a bug or ask for a new feature. The report, the screenshot, your device model and app version go to the team.")
         // Intrinsic height follows the taller, potentially wrapped label at the
         // user's font scale; neither card truncates or leaves its neighbour short.
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2121,7 +2100,6 @@ fun BentoFeedbackScreen() {
         if (imageUri != null) {
             BentoChip("Remove screenshot", sm = true, onClick = { imageUri = null; status = "" })
         }
-        BentoHint("Only the team sees this — nobody else.")
         if (status.isNotBlank()) BentoTileCard(wide = true, tone = BentoTone.LIME) { BentoHint(status) }
         BentoPillButton(
             "Send to the team",
@@ -2207,7 +2185,6 @@ fun BentoServerScreen(
 
     BentoPage {
         BentoTitleRow("Desktop mode", fontSize = 34.sp)
-        BentoHint("On the same Wi-Fi, open the IP address or your chosen .local name.")
         status.error?.let { BentoTileCard(wide = true, tone = BentoTone.ROSE) { BentoHint(it) } }
         if (status.vpnActive) {
             BentoTileCard(wide = true, pad = BentoPad.LARGE) {
@@ -2339,8 +2316,8 @@ fun BentoServerScreen(
         }
         BentoTileCard(wide = true, pad = BentoPad.LARGE) {
             BentoLabel("Local name")
-            BentoInput(hostname, { hostname = it }, "Local name", icon = "globe")
-            BentoPillButton("Save name", { viewModel.applyHostname(hostname) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
+            BentoInput(hostname, { hostname = it }, "Local name", icon = "globe", iconSize = 26.dp)
+            BentoPillButton("Save name", { viewModel.applyHostname(hostname) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check", leadingIconBare = true)
         }
         if (devices.isNotEmpty()) {
             BentoTileCard(wide = true, pad = BentoPad.LARGE) {
@@ -2354,10 +2331,15 @@ fun BentoServerScreen(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BentoPillButton(if (status.running) "Stop" else "Start", { if (status.running) viewModel.stop() else viewModel.start() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "wifi", enabled = !busy && status.state != com.pricealert.dossier.remote.ServerState.STARTING)
-            BentoPillButton("Settings", { onNavigate("settings") }, Modifier.weight(1f), BentoButtonVariant.QUIET, "sliders")
-        }
+        BentoPillButton(
+            if (status.running) "Stop" else "Start",
+            { if (status.running) viewModel.stop() else viewModel.start() },
+            Modifier.fillMaxWidth(),
+            BentoButtonVariant.GHOST,
+            "wifi",
+            enabled = !busy && status.state != com.pricealert.dossier.remote.ServerState.STARTING,
+            leadingIconBare = true,
+        )
     }
 
     if (workspaceSheet) {
@@ -2388,10 +2370,7 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit) {
     var workspaceSheet by remember { mutableStateOf(false) }
 
     BentoPage {
-        BentoTitleRow("Every endpoint", fontSize = 34.sp, right = {
-            BentoCircleButton("more", { workspaceSheet = true }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
-        })
-        BentoHint("Generated on the phone from RemoteFeatures.kt. Every row is a live endpoint, not documentation.")
+        BentoTitleRow("Every endpoint", fontSize = 34.sp)
         BentoTileCard(wide = true, tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE) {
             BentoLabel("Live endpoint registry")
             BentoValue(operations.toString(), fontSize = 42.sp)
@@ -2471,7 +2450,6 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit) {
                 }
             }
         }
-        BentoPillButton("Settings", { onNavigate("settings") }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sliders")
     }
 
     if (workspaceSheet) {

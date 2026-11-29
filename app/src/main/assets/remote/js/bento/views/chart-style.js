@@ -203,7 +203,6 @@ export default async function chartStyleView(ctx) {
     renderWorkspace(page, 'chart-style',
       region('crumb', crumb('Markets', () => ctx.go('markets'))),
       region('heading', titleRow('Chart style')),
-      region('intro', hint('Choose a surface and candle colours for the chart on your phone.')),
       region('preview', previewHost), region('tabs', tabs),
       surfaces, background, parts,
       region('footer', btn('Back to markets', { wide: true, variant: 'ghost', onClick: () => ctx.go('markets') })));

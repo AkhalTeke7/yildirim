@@ -2370,7 +2370,15 @@ body.is-chart-full .b-screen > .b-route-view {
 /* Inbox mirrors the phone's unread/total tiles and editorial announcements. */
 .b-inbox-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .b-inbox-summary { align-items: stretch; }
-.b-inbox-summary > .b-tile { display: grid; gap: 8px; }
+.b-inbox-summary > .b-tile {
+  width: 100%;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  align-self: stretch;
+}
 .b-inbox-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .b-inbox-card { display: flex; flex-direction: column; gap: 12px; align-items: stretch; min-width: 0; text-align: left; }
 .b-inbox-card__head, .b-inbox-card__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
@@ -3498,12 +3506,12 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
   display: block; width: 100%; height: 100%; transform: none;
 }
 
-/* 2. Appearance — 5 Bento Theme Cards + Forest Custom Theme Card + Interface Style */
-.b-s-section { width: 100%; box-sizing: border-box; }
+/* 2. Appearance — 4 Preset Theme Cards + Unified 05 Custom Theme Card + Interface Style */
+.b-s-section { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; }
 .b-theme-grid {
   width: 100%; box-sizing: border-box;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .b-theme-card {
@@ -3516,7 +3524,8 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
   transition: transform .16s ease, box-shadow .16s ease;
 }
 .b-theme-card:hover { transform: translateY(-2px); }
-.b-theme-card.is-active {
+.b-theme-card.is-active,
+.b-s-custom-card.is-active {
   box-shadow: 0 0 0 3px var(--page), 0 0 0 6px var(--accent);
 }
 .b-theme-card--night { background: linear-gradient(165deg, #6b6f76, #4a4a66); color: #f4f3f8; --theme-bar: #c9ff36; }
@@ -3538,15 +3547,28 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 }
 
 .b-s-custom-card {
+  position: relative; overflow: hidden; isolation: isolate;
   width: 100%; box-sizing: border-box;
   border-radius: 34px; padding: 22px;
-  background: linear-gradient(165deg, #55823c, #123428);
-  color: #ffffff;
+  background: linear-gradient(165deg, #57527a, #332a66);
+  color: #f3f0ff;
+  --theme-bar: #a592ff;
   display: flex; flex-direction: column; gap: 16px;
+  transition: box-shadow .16s ease;
+}
+.b-s-custom-card > .b-s-watermark { opacity: .24; }
+.b-s-custom-card__select {
+  position: relative; z-index: 2;
+  width: 100%; padding: 0; border: 0; background: transparent; color: inherit;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  text-align: left; cursor: pointer;
 }
 .b-s-custom-card__head { display: flex; align-items: center; gap: 14px; }
-.b-s-custom-card .b-s-section__label { color: #e3f3e6; }
+.b-s-custom-card__titles { display: flex; flex-direction: column; gap: 6px; }
+.b-s-custom-card .b-s-section__label { color: rgba(243, 240, 255, .86); margin: 0; }
+.b-s-custom-card .b-theme-card__pill { width: 38px; height: 6px; }
 .b-s-custom-card .b-custom-colors {
+  position: relative; z-index: 2;
   width: 100%; box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
@@ -3563,7 +3585,7 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-s-custom-card .b-custom-color .b-field__text { min-width: 0; flex: 1; gap: 3px; }
 .b-s-custom-card .b-custom-color .b-field__label {
   font: 700 11px/1.1 'JetBrains Mono', monospace;
-  letter-spacing: 2px; text-transform: uppercase; color: #c4d6c8;
+  letter-spacing: 2px; text-transform: uppercase; color: rgba(243, 240, 255, .74);
 }
 .b-s-custom-card .b-custom-color .b-field .b-input {
   font: 700 20px/1.15 'JetBrains Mono', monospace;
@@ -3576,6 +3598,7 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 }
 .b-s-custom-card .b-custom-color .b-field > .color-picker-trigger > span { border: 0; }
 .b-s-custom-card .b-btn.b-s-apply-btn {
+  position: relative; z-index: 2;
   margin-top: 2px; min-height: 62px; border-radius: 999px;
   font: 700 16px/1 'Space Grotesk', sans-serif;
 }

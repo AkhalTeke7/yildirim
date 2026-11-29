@@ -705,10 +705,10 @@ fun BentoGrid(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
         rows.forEach { row ->
             if (row.size == 1 && row[0].wide) {
-                Box(Modifier.fillMaxWidth()) { row[0].content() }
+                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { row[0].content() }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { item -> Box(Modifier.weight(1f)) { item.content() } }
+                    row.forEach { item -> Box(Modifier.weight(1f), propagateMinConstraints = true) { item.content() } }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -988,7 +988,13 @@ fun BentoPillButton(
         horizontalArrangement = Arrangement.Center,
     ) {
         if (leadingIcon != null) {
-            BentoGlyph(leadingIcon, size = if (leadingIconBare) 20.dp else 17.dp, tint = fg, decorated = !leadingIconBare)
+            BentoGlyph(
+                leadingIcon,
+                size = if (leadingIconBare) 19.dp else 17.dp,
+                tint = fg,
+                decorated = !leadingIconBare,
+                plain = leadingIconBare,
+            )
             Spacer(Modifier.width(9.dp))
         }
         Text(
@@ -2462,7 +2468,6 @@ fun BentoDrawer(
                         // No UI style or theme switcher here. Settings → Appearance is the
                         // one place both live; the drawer is a map of the app, not a second
                         // settings page.
-                        BentoHint("Served by the phone. Nothing leaves this device except what the API already sends.")
                     }
                 }
                 BentoCornerClose(

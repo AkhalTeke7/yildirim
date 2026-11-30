@@ -96,7 +96,7 @@ fun BentoNativeScreen(
                 else -> BentoPage {
                     BentoTitleRow("Unknown destination")
                     BentoHint("That page is not in this UI yet. The phone's own endpoint registry is below.")
-                    BentoPillButton("Every endpoint", { onNavigate("capabilities") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "database")
+                    BentoPillButton("Every endpoint", { onNavigate("capabilities") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "database", trailingIcon = "chevronRight")
                 }
             }
         }

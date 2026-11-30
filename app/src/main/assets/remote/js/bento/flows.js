@@ -799,8 +799,9 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       button.disabled = false;
     }
   }
-  // The reference uses numbered, coloured Bento cards; all controls and the
-  // existing save/capture paths remain the same as before.
+  // The reference uses numbered, coloured Bento cards; keep its badge helper in
+  // this sheet's scope (the trade editor has a separate local copy).
+  const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });
   function sendCard(number, tone, glyph, title, wide, ...children) {
     return el('section', { class: `b-send-card b-send-card--${tone}${wide ? ' b-send-card--wide' : ''}` },
       el('div', { class: 'b-send-card__top' },
@@ -998,7 +999,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   let timer = null, progressTimer = null, runToken = 0;
   let available = false, bars = [], context = [], position = null, trades = [];
   let uncertain = false, uncertainCount = 0;
-  let oldestMs = 0, lastMs = 0, providerSymbol = '';
+  let oldestMs = 0, lastMs = 0, providerSymbol = '', providerSince = '';
   let timeframe = 1, speed = 1, sessionStart = 0, sessionEnd = 0;
   const lookbackMonths = 1;
   let message = 'Checking history on the phone…';
@@ -1077,7 +1078,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     if (started) exitReplay();
     symbol = code;
     providerSymbol = code;
-    available = false; oldestMs = 0; lastMs = 0;
+    available = false; oldestMs = 0; lastMs = 0; providerSince = '';
     bars = []; context = []; trades = []; position = null; uncertain = false; uncertainCount = 0;
     setMessage(`Instrument set to ${code}.`);
     try { await refreshAvailability({ keepMessage: true }); } catch { /* keep the message */ }
@@ -1329,45 +1330,27 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     providerSymbol = info.symbol || '';
     oldestMs = Number(info.first) || 0;
     lastMs = Number(info.last) || 0;
+    providerSince = /^\d{4}-\d{2}-\d{2}$/.test(String(info.since || '')) ? String(info.since) : '';
     indexWarning.hidden = !info.differentFeed;
     if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start and end date.'
       : 'No history on this phone yet. Download periods below.');
     const applyWindow = () => {
-      if (lastMs) date.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
-      else date.removeAttribute('max');
-      const months = lookbackMonths;
-      if (oldestMs) {
-        // The phone measures context from midnight on the selected day. Start
-        // at the clamped calendar-month estimate, then advance until subtracting
-        // those months really lands at or after the oldest stored candle. This
-        // also handles month ends and archives that start later than midnight.
-        let floorMs = calendarMonths(reservedDayStart(oldestMs), months);
-        while (oldestMs > calendarMonths(floorMs, -months)) floorMs += DAY_MS;
-        const earliest = utcMinus5Day(floorMs);
-        date.min = earliest;
-        if (date.value && date.value < earliest) date.value = earliest;
-        if (date.max && date.value > date.max && date.max >= earliest) date.value = date.max;
-        const latest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : 'the newest downloaded day';
-        rangeNote.textContent = date.max && earliest > date.max
-          ? `Not enough history for one month of context. Download more history.`
-          : `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
-        rangeNote.hidden = false;
-      } else {
-        date.removeAttribute('min');
-        rangeNote.hidden = true;
-      }
-      // The provider's first day floors the window too. A month before it has no
-      // file on the feed, so the picker must not offer it — the phone snaps such a
-      // date to the series start and says which day that is.
-      const sinceDay = /^\d{4}-\d{2}-\d{2}$/.test(String(info.since || '')) ? String(info.since) : '';
-      if (sinceDay) {
-        if (!date.min || date.min < sinceDay) date.min = sinceDay;
-        if (date.value && date.value < sinceDay) date.value = sinceDay;
-      }
-      endDate.min = date.min;
-      endDate.max = date.max;
-      if (!endDate.value || (endDate.max && endDate.value > endDate.max)) endDate.value = endDate.max || date.value;
-      if (endDate.min && endDate.value < endDate.min) endDate.value = endDate.min;
+      // This is an archive downloader as well as a replay picker. Bound calendar
+      // choices by the provider's lifetime, not the phone's current cache: using
+      // `lastMs` here trapped a one-year cache in that year, so newer (or older)
+      // history could never be selected for download.
+      const earliest = providerSince || (oldestMs ? utcMinus5Day(oldestMs) : '2000-01-01');
+      const latest = lastCompleteDay();
+      date.min = earliest;
+      date.max = latest;
+      if (date.value && date.value < earliest) date.value = earliest;
+      if (date.value && date.value > latest) date.value = latest;
+      rangeNote.textContent = `Dukascopy dates ${earliest}–${latest} (UTC−5). Saved history through ${lastMs ? utcMinus5Day(lastMs) : 'none'}; download any missing range before opening replay.`;
+      rangeNote.hidden = false;
+      endDate.min = earliest;
+      endDate.max = latest;
+      if (!endDate.value || endDate.value > latest) endDate.value = latest;
+      if (endDate.value < earliest) endDate.value = earliest;
       syncControls();
     };
     applyWindow();
@@ -1444,28 +1427,34 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     if (busy) return;
     const start = Date.parse(`${date.value}T${time.value || '00:00'}:00-05:00`);
     if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); paint(); return; }
-    if (lastMs && start >= reservedDayStart(lastMs)) {
-      setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the final day stays on the chart.`);
-      paint(); return;
-    }
     const months = lookbackMonths;
     const endExclusive = Date.parse(`${endDate.value}T00:00:00-05:00`) + DAY_MS;
     if (!Number.isFinite(endExclusive) || endExclusive <= start || endDate.value < date.value || (endDate.max && endDate.value > endDate.max) || (endDate.min && endDate.value < endDate.min)) {
       setMessage('Choose an end date on or after the start, within the available history.'); paint(); return;
     }
-    if (oldestMs && oldestMs > calendarMonths(reservedDayStart(start), -months)) {
-      setMessage(`That date needs ${months} months of earlier history. ${rangeNote.textContent}`);
+    const contextStart = calendarMonths(reservedDayStart(start), -months);
+    const contextStartDay = utcMinus5Day(contextStart);
+    const downloadFrom = providerSince && contextStartDay < providerSince ? providerSince : contextStartDay;
+    const contextMissing = !oldestMs || oldestMs > contextStart;
+    const replayDateMissing = !available || !lastMs || start > lastMs || start < oldestMs - 4 * DAY_MS;
+    // The date picker spans the provider's archive, not just the cached days.
+    // When Open is pressed, fetch the selected period and its required lookback
+    // context together so a date from another year is replayable immediately.
+    if (contextMissing || replayDateMissing) {
+      await download(rangeMonths(downloadFrom, endDate.value || date.value));
+      if (disposed) return;
+    }
+    if (!available || !oldestMs) {
+      setMessage(`No Dukascopy bars for ${symbol} on ${date.value}. Check the date and the instrument.`);
       paint(); return;
     }
-    // The chosen start must be a date the store can actually open on. If it is
-    // not, fetch exactly that range first — never fall through to "whichever bars
-    // the store owns", which opened a 2016 request on a much later date.
-    const covered = available && oldestMs > 0 && start >= oldestMs - 4 * DAY_MS && start <= (lastMs || Number.MAX_SAFE_INTEGER);
-    if (!covered) {
-      const fetched = await download(rangeMonths(date.value, endDate.value || date.value));
-      if (disposed) return;
-      if (!available) { setMessage(`No Dukascopy bars for ${symbol} on ${date.value}. Check the date and the instrument.`); paint(); return; }
-      if (!fetched && !available) return;
+    if (oldestMs > contextStart) {
+      setMessage(`That date needs ${months} months of earlier history. Download the months before ${date.value} too.`);
+      paint(); return;
+    }
+    if (lastMs && start >= reservedDayStart(lastMs)) {
+      setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the final day stays on the chart.`);
+      paint(); return;
     }
     busy = true; syncControls(); paint();
     try {

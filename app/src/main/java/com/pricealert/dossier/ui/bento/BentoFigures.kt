@@ -737,7 +737,7 @@ fun BentoCalendar(
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val gap = if (maxWidth / density.fontScale < 360.dp) 3.dp else 6.dp
-        val weekdayNames = if ((maxWidth - 7 * gap) / 7 / density.fontScale < 34.dp)
+        val weekdayNames = if ((maxWidth - gap * 7f) / 7 / density.fontScale < 34.dp)
             listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
         else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         val cellHeight = maxOf(52.dp, with(density) { 14.sp.toDp() + 11.sp.toDp() + 16.dp })

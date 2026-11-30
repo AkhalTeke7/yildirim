@@ -13,6 +13,7 @@ import { appendBadgeShape } from './icon-badge.js';
 import { appIcon } from './app-icon.js';
 import { LEAF_MOTIF_MARKUP } from './leaf-motifs.js';
 import { ORKHON_MOTIFS } from './orkhon-motifs.js';
+import { uiZoom } from '../viewport.js';
 
 export { flower, icon, appIcon };
 
@@ -795,7 +796,7 @@ export function sparkline(values, opts = {}) {
     svgEl('path', { d: line, fill: 'none', stroke: color, 'stroke-width': opts.width || 1.8,
       'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }),
     opts.dot !== true ? null : svgEl('circle', {
-      cx: points.at(-1)[0], cy: points.at(-1)[1], r: 1.6, fill: color,
+      cx: points[points.length - 1][0], cy: points[points.length - 1][1], r: 1.6, fill: color,
     }));
 }
 
@@ -1039,7 +1040,7 @@ export function candlesSvg(candles, opts = {}) {
     ];
   });
 
-  const last = data.at(-1);
+  const last = data[data.length - 1];
   const formatTime = (value) => typeof opts.timeFormatter === 'function'
     ? opts.timeFormatter(value) : candleTime(value, opts.timeZone);
   const lastY = toY(last.c);
@@ -1081,7 +1082,7 @@ export function candleChart(candles, opts = {}) {
     return tile({ wide: true, pad: 'lg' }, label(opts.title || 'Chart'),
       hint(opts.empty || 'No candles were returned for this instrument.'));
   }
-  const last = bars.at(-1);
+  const last = bars[bars.length - 1];
   const price = Number(opts.price ?? last?.c);
   const level = Number(opts.alertLevel);
   const high = Math.max(...bars.map((bar) => bar.h));
@@ -1214,7 +1215,7 @@ function sheetKey(event) {
   if (event.key !== 'Tab') return;
   const items = [...activeSheet.panel.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')]
     .filter((node) => node.getClientRects().length);
-  const first = items[0], last = items.at(-1);
+  const first = items[0], last = items[items.length - 1];
   if (event.shiftKey && (document.activeElement === first || !activeSheet.panel.contains(document.activeElement))) {
     event.preventDefault(); last?.focus();
   } else if (!event.shiftKey && (document.activeElement === last || !activeSheet.panel.contains(document.activeElement))) {
@@ -1229,8 +1230,11 @@ export function openSheet(opts = {}) {
   if (!sheetStack.length) {
     savedBodyOverflow = document.body.style.overflow;
     savedBodyPaddingRight = document.body.style.paddingRight;
+    // `innerWidth` and the root's `clientWidth` are both window px (the scrollbar's
+    // width is what differs); the padding it compensates is written in layout
+    // px, which is what a UI scale divides.
     const clientWidth = document.documentElement?.clientWidth || 0;
-    const gap = clientWidth > 0 ? Math.max(0, (window.innerWidth || 0) - clientWidth) : 0;
+    const gap = clientWidth > 0 ? Math.max(0, (window.innerWidth || 0) - clientWidth) / uiZoom() : 0;
     if (gap > 0) {
       const base = typeof window.getComputedStyle === 'function'
         ? parseFloat(window.getComputedStyle(document.body).paddingRight) || 0
@@ -1268,7 +1272,7 @@ export function closeSheet(target = activeSheet) {
   if (target instanceof Event) target = activeSheet;
   if (!target || !sheetStack.includes(target)) return;
   const removed = sheetStack.splice(sheetStack.indexOf(target));
-  activeSheet = sheetStack.at(-1) || null;
+  activeSheet = sheetStack[sheetStack.length - 1] || null;
   for (const sheet of removed.reverse()) { sheet.layer.remove(); sheet.onClose?.(); }
   if (activeSheet) { activeSheet.layer.hidden = false; activeSheet.layer.inert = false; }
   else {

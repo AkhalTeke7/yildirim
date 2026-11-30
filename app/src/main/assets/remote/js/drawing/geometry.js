@@ -97,9 +97,7 @@ export function editDrawing(original, part, start, point) {
   } else if (isPosition(d.tool) && part.startsWith('position-')) {
     const direction = d.tool === 'long' ? 1 : -1;
     const epsilon = Math.max(Math.abs(d.p1) * 1e-9, 1e-9);
-    if (part === 'position-entry') {
-      const dp = point.p - d.p1; d.p1 = point.p; d.p2 += dp; d.stopPrice += dp;
-    } else if (part === 'position-target') d.p2 = d.p1 + direction * Math.max(epsilon, direction * (point.p - d.p1));
+    if (part === 'position-entry') d.p1 = point.p; else if (part === 'position-target') d.p2 = d.p1 + direction * Math.max(epsilon, direction * (point.p - d.p1));
     else if (part === 'position-stop') d.stopPrice = d.p1 - direction * Math.max(epsilon, -direction * (point.p - d.p1));
     else if (part === 'position-start') d.t1 = point.t;
     else if (part === 'position-end') d.t2 = point.t;
@@ -134,7 +132,7 @@ export function editDrawing(original, part, start, point) {
       t: fixedT + (pt.t - fixedT) * (movingT === fixedT ? 1 : (point.t - fixedT) / (movingT - fixedT)),
       p: fixedP + (pt.p - fixedP) * (movingP === fixedP ? 1 : (point.p - fixedP) / (movingP - fixedP)),
     }));
-    if (d.points.length) { d.t1 = d.points[0].t; d.p1 = d.points[0].p; d.t2 = d.points.at(-1).t; d.p2 = d.points.at(-1).p; }
+    if (d.points.length) { d.t1 = d.points[0].t; d.p1 = d.points[0].p; d.t2 = d.points[d.points.length - 1].t; d.p2 = d.points[d.points.length - 1].p; }
   } else {
     if (part === 'a' || part === 'ab') d.t1 = point.t;
     if (part === 'b' || part === 'ba') d.t2 = point.t;

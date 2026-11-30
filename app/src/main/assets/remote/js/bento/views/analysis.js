@@ -7,7 +7,7 @@ import { openCalendarDaySheet, openTradeDetailSheet } from '../flows.js';
 import { equityModel, createEquityChart } from '../journal-equity.js';
 import { finiteNumber, tradeOutcome } from '../../journal-values.js';
 import {
-  bar, btn, calendarGrid, chip, circleBtn, donut, el, histogram, hint, input, label,
+  bar, btn, chip, circleBtn, donut, el, histogram, hint, input, label,
   mono, scrollRow, select, svgEl, streak, tile, titleRow, icon,
 } from '../kit.js';
 
@@ -200,43 +200,74 @@ export default async function analysisView(ctx) {
   function calendar() {
     const key = `${year}-${String(month + 1).padStart(2, '0')}`;
     const daily = (Array.isArray(stats.daily) ? stats.daily : []).filter((entry) => String(entry.date).startsWith(key));
-    const monthDays = daily.map((entry) => ({ day: Number(String(entry.date).slice(-2)), pnl: number(entry.pnl), count: count(entry.count) }));
-    const validDays = monthDays.filter((entry) => entry.pnl !== null);
-    const net = validDays.reduce((sum, entry) => sum + entry.pnl, 0);
-    const best = validDays.length ? validDays.reduce((a, b) => b.pnl > a.pnl ? b : a) : null;
-    const summary = el('div', { class: 'b-analysis-calendar-summary' },
-      statCard('lime', 'Net · month', percent(net), ''),
-      statCard('teal', 'Green', String(validDays.filter((day) => day.pnl > 0).length), ''),
-      statCard('plum', 'Red', String(validDays.filter((day) => day.pnl < 0).length), ''),
-      statCard('navy', 'Best day', best ? percent(best.pnl) : '—', ''));
+    const byDay = new Map(daily.map((entry) => [Number(String(entry.date).slice(-2)), {
+      pnl: number(entry.pnl), count: count(entry.count),
+    }]));
     const now = new Date();
     const isCurrentMonth = now.getFullYear() === year && now.getMonth() === month;
-    const monthButton = (direction) => {
-      const next = direction > 0;
-      const control = circleBtn(next ? 'chevronRight' : 'chevronLeft', {
-        size: 'sm', label: next ? 'Next month' : 'Previous month', onClick: () => {
-          month += direction;
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    const mondayOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+    const weekCount = Math.ceil((mondayOffset + totalDays) / 7);
+    const monthName = new Date(year, month, 1).toLocaleString('en', { month: 'long' });
+    const monthButton = (step) => {
+      const forward = step > 0;
+      const control = circleBtn(forward ? 'chevronRight' : 'chevronLeft', {
+        size: 'sm', label: forward ? 'Next month' : 'Previous month', onClick: () => {
+          month += step;
           if (month < 0) { month = 11; year -= 1; }
           if (month > 11) { month = 0; year += 1; }
           paint();
         },
       });
-      control.dataset.focusKey = next ? 'month-next' : 'month-previous';
+      control.dataset.focusKey = forward ? 'month-next' : 'month-previous';
       return control;
     };
-    const view = tile({ wide: true, pad: 'lg', art: 'a', class: 'b-analysis-calendar-card' },
-      el('div', { class: 'b-analysis-calendar-header' },
-        monthButton(-1),
-        el('div', {}, el('strong', { text: new Date(year, month, 1).toLocaleString('en', { month: 'long', year: 'numeric' }) }),
-          mono(isCurrentMonth ? `TODAY · ${now.getDate()}` : 'TAP A DAY')),
-        monthButton(1)),
-      calendarGrid({ year, month, days: monthDays, today: isCurrentMonth ? now.getDate() : null, onPick: (day) => {
+    const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    const cells = weekdays.map((day) => el('span', { class: 'b-calendar__weekday', text: day }));
+    cells.push(el('span', { class: 'b-calendar__weekday b-calendar__weekday--week', text: 'WEEK' }));
+    for (let week = 0; week < weekCount; week += 1) {
+      let weekTotal = 0, hasResult = false;
+      for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek += 1) {
+        const day = week * 7 + dayOfWeek - mondayOffset + 1;
+        if (day < 1 || day > totalDays) {
+          cells.push(el('span', { class: 'b-calendar__day b-calendar__day--blank', 'aria-hidden': 'true' }));
+          continue;
+        }
+        const result = byDay.get(day);
+        const pnl = result?.pnl ?? null;
+        if (pnl !== null) { weekTotal += pnl; hasResult = true; }
+        const today = isCurrentMonth && day === now.getDate();
+        const tone = pnl === null ? '' : pnl >= 4 ? 'big-win' : pnl > 0 ? 'win' : pnl < 0 ? 'loss' : 'flat';
         const date = `${key}-${String(day).padStart(2, '0')}`;
-        openCalendarDaySheet(ctx, date, matchingTrades, reload);
-      } }),
-      el('div', { class: 'b-analysis-calendar-legend' }, mono('Loss'), el('span', { 'aria-hidden': 'true' }), mono('Win')),
-      hint('Select a day to open its dossiers. The month reflects the current filters and range.'));
-    return el('div', { class: 'b-analysis-calendar-layout' }, summary, view);
+        const compactPnl = pnl === null ? '' : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(Math.abs(pnl));
+        const value = pnl === null ? '' : `${pnl > 0 ? '+' : pnl < 0 ? '−' : ''}${compactPnl}%`;
+        const accessibleValue = pnl === null ? '' : `${pnl > 0 ? '+' : pnl < 0 ? '−' : ''}${Math.abs(pnl).toFixed(2)}%`;
+        cells.push(el('button', { type: 'button', class: `b-calendar__day${tone ? ` is-${tone}` : ''}${today ? ' is-today' : ''}`,
+          'aria-label': `${monthName} ${day}${pnl === null ? ', no result' : `, result ${accessibleValue}`}${result?.count ? `, ${result.count} trades` : ''}${today ? ', today' : ''}`,
+          'aria-pressed': 'false', title: result?.count ? `${result.count} trades` : undefined,
+          onClick: () => openCalendarDaySheet(ctx, date, matchingTrades, reload) },
+          el('span', { class: 'b-calendar__date', text: String(day) }),
+          today ? el('span', { class: 'b-calendar__today', text: 'TODAY' }) : null,
+          value ? el('strong', { class: 'b-calendar__pnl', text: value }) : null));
+      }
+      const weekValue = hasResult ? `${weekTotal > 0 ? '+' : weekTotal < 0 ? '−' : ''}${Math.abs(weekTotal).toFixed(0)}%` : '—';
+      cells.push(el('div', { class: `b-calendar__week${hasResult && weekTotal > 0 ? ' is-positive' : hasResult && weekTotal < 0 ? ' is-negative' : ''}` },
+        el('span', { class: 'b-calendar__week-label', text: `W${week + 1}` }),
+        el('strong', { class: 'b-calendar__pnl', text: weekValue })));
+    }
+    const legend = el('div', { class: 'b-calendar__legend' },
+      ...[['BIG WIN', 'big-win'], ['WIN', 'win'], ['LOSS', 'loss'], ['FLAT', 'flat']].map(([name, tone]) =>
+        el('span', { class: 'b-calendar__legend-item' }, el('i', { class: `is-${tone}` }), mono(name))));
+    return el('section', { class: 'b-calendar', 'aria-label': 'Trading performance calendar' },
+      el('header', { class: 'b-calendar__header' },
+        el('div', { class: 'b-calendar__title' },
+          mono(isCurrentMonth ? `CALENDAR · TODAY ${now.getDate()}` : 'CALENDAR', 'b-calendar__eyebrow'),
+          el('h2', { text: `${monthName} ${year}` })),
+        el('div', { class: 'b-calendar__controls' }, monthButton(-1), monthButton(1))),
+      el('div', { class: 'b-calendar__board' },
+        el('div', { class: 'b-calendar__grid', role: 'grid', 'aria-label': `${monthName} ${year}` }, ...cells),
+        el('footer', { class: 'b-calendar__footer' },
+          hint('Select a day to open its dossiers.', 'b-calendar__hint'), legend)));
   }
   function breakdown() {
     const byPnl = (items) => [...(Array.isArray(items) ? items : [])].sort((a, b) => (number(b.pnl) ?? 0) - (number(a.pnl) ?? 0));

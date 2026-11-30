@@ -989,7 +989,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
 
         get("panes") {
             call.require(deps) ?: return@get
-            call.json(panesJson(deps.app.chartPanes))
+            call.json(panesJson(deps.app.webChartPanes))
         }
 
         /**
@@ -1001,15 +1001,15 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             call.require(deps) ?: return@post
             val requested = call.bodyObject().text("layout", 16)
             val layout = ChartPaneLayout.of(requested)
-            deps.app.chartPanes.setLayout(layout)
+            deps.app.webChartPanes.setLayout(layout)
             call.ok("Layout: ${layout.label}") {
                 put("layout", layout.id)
                 put("label", layout.label)
                 put("count", layout.count)
                 put("rows", layout.rows)
                 put("columns", layout.columns)
-                put("layouts", panesJson(deps.app.chartPanes).getJSONArray("layouts"))
-                put("panes", panesJson(deps.app.chartPanes).getJSONArray("panes"))
+                put("layouts", panesJson(deps.app.webChartPanes).getJSONArray("layouts"))
+                put("panes", panesJson(deps.app.webChartPanes).getJSONArray("panes"))
             }
         }
 
@@ -1033,7 +1033,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 return@post
             }
             val bars = if (body.has("bars")) body.optInt("bars", 300).coerceIn(300, 5000) else null
-            if (!deps.app.chartPanes.open(index, meta.symbol, interval, bars)) {
+            if (!deps.app.webChartPanes.open(index, meta.symbol, interval, bars)) {
                 call.fail(HttpStatusCode.BadRequest, "Pane $index is not on screen — choose a layout first")
                 return@post
             }
@@ -1041,7 +1041,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 put("index", index)
                 put("symbol", meta.symbol)
                 put("interval", interval)
-                put("chart", RemoteJson.chart(deps.app.chartPanes.feed(index)?.state?.value ?: ChartSnapshot()))
+                put("chart", RemoteJson.chart(deps.app.webChartPanes.feed(index)?.state?.value ?: ChartSnapshot()))
             }
         }
     }
@@ -2687,8 +2687,8 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 call.fail(HttpStatusCode.BadRequest, "Invalid chart pane")
                 return@get
             }
-            val feed = deps.app.chartPanes.feed(paneIndex)
-            if (paneIndex >= deps.app.chartPanes.layout.value.count || feed == null) {
+            val feed = deps.app.webChartPanes.feed(paneIndex)
+            if (paneIndex >= deps.app.webChartPanes.layout.value.count || feed == null) {
                 call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
                 return@get
             }
@@ -2774,8 +2774,8 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 call.fail(HttpStatusCode.BadRequest, "Invalid chart pane")
                 return@post
             }
-            val feed = deps.app.chartPanes.feed(paneIndex)
-            if (paneIndex >= deps.app.chartPanes.layout.value.count || feed == null) {
+            val feed = deps.app.webChartPanes.feed(paneIndex)
+            if (paneIndex >= deps.app.webChartPanes.layout.value.count || feed == null) {
                 call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
                 return@post
             }
@@ -2896,8 +2896,8 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             // Run against the requested pane's own feed, never pane 0's candles.
             // Omission keeps the existing single-chart API behaviour.
             val paneIndex = body.optInt("paneIndex", 0)
-            val feed = deps.app.chartPanes.feed(paneIndex)
-            if (paneIndex !in 0 until deps.app.chartPanes.layout.value.count || feed == null) {
+            val feed = deps.app.webChartPanes.feed(paneIndex)
+            if (paneIndex !in 0 until deps.app.webChartPanes.layout.value.count || feed == null) {
                 call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
                 return@post
             }

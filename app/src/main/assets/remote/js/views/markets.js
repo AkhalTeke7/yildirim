@@ -23,6 +23,7 @@ import {
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, TOOL_SHORTCUTS, timeAlertLabel } from '../chart.js';
 import { createIndicatorListState } from '../indicator-list-state.js';
+import { layoutRect, viewportHeight, viewportWidth } from '../viewport.js';
 import { createColorPicker } from '../color-picker.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
@@ -285,7 +286,7 @@ export default async function marketsView(ctx, container, feature) {
     const fillMixed = fills.length > 1 && mixed(fills, d => String(d.fillColor || d.color || '').toLowerCase());
     const opacityMixed = fills.length > 1 && mixed(fills, d => fillOpacityOf(d).toFixed(2));
     const widthNow = Number(drawing?.width ?? selection[0]?.width ?? 1.6);
-    const opacityNow = fillOpacityOf(fills.at(-1) || drawing);
+    const opacityNow = fillOpacityOf(fills[fills.length - 1] || drawing);
     const firstDashSource = selection[0];
     const rows = [];
     // One-tap alert, same as the phone: box boundary for rectangles, price level for hlines.
@@ -304,7 +305,7 @@ export default async function marketsView(ctx, container, feature) {
     rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: drawing?.tool === 'text' ? 'Text color' : colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => { selectedColor.value = cssColorOrDefault(drawing?.color || selection[0]?.color); selectedColor.click(); } }));
     // Fill colour + opacity, fillable tools only.
     if (fills.length) {
-      rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => { selectedFill.value = cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color); selectedFill.click(); } }));
+      rows.push(dmenuRow({ dot: cssColorOrDefault(fills[fills.length - 1]?.fillColor || fills[fills.length - 1]?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => { selectedFill.value = cssColorOrDefault(fills[fills.length - 1]?.fillColor || fills[fills.length - 1]?.color); selectedFill.click(); } }));
       rows.push(dmenuRow({ icon: 'droplet', label: 'Fill opacity', trailing: opacityMixed ? 'Mixed' : `${Math.round(opacityNow * 100)}%`,
         choices: OPACITY_STEPS.map(value => ({ value, label: `${Math.round(value * 100)}%` })),
         selectedChoice: opacityNow,
@@ -948,7 +949,12 @@ export default async function marketsView(ctx, container, feature) {
     sheet.style.removeProperty('visibility');
     if (window.innerWidth <= 700) return;
 
-    const anchor = trigger.getBoundingClientRect();
+    // The anchor and the window in layout px — the space `offsetWidth` and
+    // `style.left` speak, which a UI scale (CSS zoom) separates from the
+    // window's own px.
+    const anchor = layoutRect(trigger);
+    const viewWidth = viewportWidth();
+    const viewHeight = viewportHeight();
     const rtl = document.documentElement.dir === 'rtl';
     const gap = 8;
     const margin = 8;
@@ -961,12 +967,12 @@ export default async function marketsView(ctx, container, feature) {
 
     let left = rtl ? anchor.left - width - gap : anchor.right + gap;
     // Not enough room beside the rail (narrow window): sit over the plot.
-    if (left < margin || left + width > window.innerWidth - margin) {
-      left = Math.min(Math.max(margin, anchor.left), window.innerWidth - width - margin);
+    if (left < margin || left + width > viewWidth - margin) {
+      left = Math.min(Math.max(margin, anchor.left), viewWidth - width - margin);
     }
     let top = anchor.top;
-    if (top + height > window.innerHeight - margin) {
-      top = Math.max(margin, window.innerHeight - height - margin);
+    if (top + height > viewHeight - margin) {
+      top = Math.max(margin, viewHeight - height - margin);
     }
     if (top < margin) top = margin;
 
@@ -1164,7 +1170,7 @@ export default async function marketsView(ctx, container, feature) {
             const currentIds = new Set(rows.map(d => String(d.id)));
             oldSynced.forEach(id => { if (!currentIds.has(String(id))) deleted.add(String(id)); });
           }
-          pending ||= wasPending;
+          pending = pending || wasPending;
           rows.forEach((item, index) => {
             if (!item || typeof item !== 'object') return;
             let id = item.id || `legacy-${keyIndex}-${index}`;
@@ -1289,7 +1295,7 @@ export default async function marketsView(ctx, container, feature) {
       toast('This box does not have valid alert levels.', { tone: 'error' }); return;
     }
     const quoted = Number(quotes.get(symbol)?.price);
-    const lastClose = Number(pane.candles?.at(-1)?.c);
+    const lastClose = Number(pane.candles?.[pane.candles.length - 1]?.c);
     const price = Number.isFinite(quoted) && quoted > 0 ? quoted : lastClose;
     let edge = Number.isFinite(price) && price > box.top ? 'top' : Number.isFinite(price) && price < box.bottom ? 'bottom' : '';
     const precision = pair.fixed ?? 5;

@@ -7,6 +7,12 @@
   <meta name="theme-color" content="#0b0a10">
   <meta name="robots" content="noindex, nofollow">
   <title>Yildirim · Bento</title>
+  <!--
+    The UI scale is decided before the first paint (a television reads this from
+    across the room; a phone or a laptop keeps 100 %). Classic script on purpose:
+    it must run where the modules below might not.
+  -->
+  <script src="/js/ui-scale.js"></script>
   <link rel="stylesheet" href="/styles/bento.css">
   <link rel="stylesheet" href="/styles/bento-desktop.css" media="(min-width: 721px)">
   <link rel="stylesheet" href="/styles/ui-style.css">
@@ -32,7 +38,24 @@
     </div>
   </noscript>
 
-  <div id="bento-root"></div>
+  <div id="bento-root">
+    <!--
+      The first paint, before any module has run: a television browser whose
+      engine is a few years older than a phone's can fail to evaluate the module
+      graph at all, and an empty root then shows nothing but the page colour.
+      js/boot-watchdog.js un-hides this card, and either the application
+      replaces it or the watchdog turns it into an explanation with a way out.
+    -->
+    <div class="b-gate" data-boot-placeholder hidden>
+      <div class="b-gate__card" data-boot-card role="status" aria-live="polite">
+        <p class="b-eyebrow">Yildirim · Bento</p>
+        <h1>Starting</h1>
+        <p>Talking to the phone…</p>
+        <div class="b-gate__loading" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+    </div>
+  </div>
+  <script src="/js/boot-watchdog.js" data-root="bento-root" data-other-label="Open Classic UI" data-other-style="classic" data-other-path="/" data-timeout="15000"></script>
   <script type="module" src="/js/bento/app.js"></script>
 </body>
 </html>

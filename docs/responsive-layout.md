@@ -83,11 +83,50 @@ Two more shapes were breaking on a phone:
 `Chart` already re-measures through a `ResizeObserver`, so folding the columns
 redraws at the new size instead of leaving a stale canvas.
 
+## Television: the same layout, at a reading size
+
+The rules above make the dashboard *fit* any window. They do not make it
+*readable* from three metres: a 75-inch television reports a 1280–1920 px
+viewport to its browser, so a 13–16 px label is a few millimetres tall on the
+wall, and the chart is drawn at the device's own pixel ratio and upscaled.
+The fix is not another breakpoint — it is the one knob the whole document
+follows, `js/ui-scale.js`:
+
+* a CSS `zoom` on `<html>` (`data-ui-scale="175"`, `--ui-zoom: 1.75`), chosen
+  before the first paint by a classic script in `<head>`. `auto` (the default)
+  scales only on a television user agent — 175 % on a ≥1600 px viewport, 150 %
+  on a 720p one — and both Settings → Appearance pages offer the steps
+  (100–250 %) by hand. The value lives in the browser (`yildirim.ui.scale`),
+  because it describes the screen, not the phone;
+* every `vh`/`vw`/`dvh` in `bento.css`, `bento-desktop.css`, `dossier.css` and
+  `ai-console.css` is divided by the same factor — `calc(74vh / var(--ui-zoom, 1))`
+  — so a `100dvh` sheet is still exactly one screen tall. `python3
+  tools/zoom-aware-viewport-units.py --check` fails when a new raw viewport
+  unit appears;
+* `js/viewport.js` is the only place that reads geometry under zoom. A rect is
+  layout px on Chromium before 128 and visual px after it; `layoutRect()` tells
+  the two apart, `viewportWidth()` is the window in layout px, and
+  `canvasPixelRatio()` multiplies the chart's backing store by the factor so
+  lines stay crisp. Pointer handling, tooltips and the chart go through these;
+* media queries are unaffected by zoom, so the phone layouts in the table
+  above keep firing exactly as before.
+
+The television browser is also older than the phone's (Chromium 92 on a
+2021 set), which is a separate failure: `matchMedia(...).addEventListener`
+throws there, and one throw at module top level leaves an empty root. Every
+media-query listener goes through `onMediaChange()` in `viewport.js`
+(`addListener` fallback), `Array.prototype.at` is not used, and each document
+carries a static "starting" card that `js/boot-watchdog.js` turns into an
+explanation with a way to the other style when the module graph does not come
+up. `tools/tests/tv-screen-browser.cjs` proves all of it in a real Chromium.
+
 ## Guards
 
 ```
 python3 tools/tests/check-responsive-sizing.py      # both surfaces, static
 bash    tools/tests/run-native-chart-sizing.sh      # the dp maths, compiled
+python3 tools/zoom-aware-viewport-units.py --check  # no raw vh/vw/dvh outside the zoom divisor
+node    tools/tests/tv-screen-browser.cjs           # real Chromium: older engine, television scale, watchdog
 ```
 
 `check-responsive-sizing.py` parses every declaration with its selector and

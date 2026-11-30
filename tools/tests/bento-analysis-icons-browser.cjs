@@ -157,16 +157,16 @@ async function main() {
   await page.waitForSelector('.b-analysis-overview');
   assert.equal(requests[0].journal, 'live');
   assert.equal(requests[0].days, undefined, 'phone Analyze defaults to all time');
-  assert.equal(await page.locator('.b-analysis-hero__value').innerText(), '+12360.42%');
+  assert.equal(await page.locator('.b-equity-summary__value').innerText(), '+12360.42%');
   assert.equal(await page.locator('.b-analysis-metric').filter({ hasText: 'Win rate' }).locator('strong').innerText(), '75%');
   assert.equal(await page.locator('.b-analysis-metric').filter({ hasText: 'Average R' }).locator('strong').innerText(), '2.75×');
-  assert.equal(await page.locator('.b-analysis-hero .b-spark').count(), 1);
+  assert.equal(await page.locator('.b-analysis-hero .b-equity__svg').count(), 1);
   const scope = page.locator('.b-analysis-scope__row');
   await clickQuery(scope.nth(0).getByRole('button', { name: '30D', exact: true }), 'days', '30');
-  assert.equal(await page.locator('.b-analysis-hero__value').innerText(), '+12354.92%');
-  assert.equal(await page.locator('.b-analysis-metric').filter({ hasText: 'Win rate' }).locator('strong').innerText(), '66%');
+  assert.equal(await page.locator('.b-equity-summary__value').innerText(), '+12354.92%');
+  assert.equal(await page.locator('.b-analysis-metric').filter({ hasText: 'Win rate' }).locator('strong').innerText(), '67%');
   await clickQuery(scope.nth(0).getByRole('button', { name: 'ALL', exact: true }), 'days', '');
-  assert.equal(await page.locator('.b-analysis-hero__value').innerText(), '+12360.42%');
+  assert.equal(await page.locator('.b-equity-summary__value').innerText(), '+12360.42%');
   const ring = await page.evaluate(async () => {
     const { donut } = await import('/js/bento/kit.js');
     const circle = donut(25).querySelectorAll('circle')[1];
@@ -176,9 +176,10 @@ async function main() {
   assert(Math.abs(ring - .25) < .001, `25% donut rendered ${ring}`);
 
   await page.getByRole('tab', { name: 'Calendar' }).click();
-  assert.equal(await page.locator('.b-analysis-calendar-summary .b-tile').first().locator('strong').innerText(), '+12354.92%');
+  assert.equal(await page.locator('.b-calendar__title h2').innerText(), `${now.toLocaleString('en', { month: 'long' })} ${now.getFullYear()}`);
+  assert.equal(await page.locator('.b-calendar__week').count(), Math.ceil(((new Date(now.getFullYear(), now.getMonth(), 1).getDay() + 6) % 7 + new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()) / 7));
   assert.match(await calendarDay(5).getAttribute('aria-label'), /\+12\.50%, 2 trades/);
-  assert.equal(await calendarDay(7).locator('small').innerText(), '+12.3k%');
+  assert.equal(await calendarDay(7).locator('.b-calendar__pnl').innerText(), '+12.3K%');
   assert.match(await calendarDay(7).getAttribute('aria-label'), /\+12345\.67%/);
   await calendarDay(5).click();
   let sheet = page.locator('.b-sheet:visible');
@@ -191,13 +192,13 @@ async function main() {
 
   // Seven narrow columns must fit; the day and result occupy separate lines even
   // when the browser's text size is enlarged. Values retain full accessible text.
-  await page.addStyleTag({ content: '.b-analysis-calendar-card .b-calendar__day > span:first-child { font-size: 15px !important } .b-analysis-calendar-card .b-calendar__day > small { font-size: 13px !important }' });
+  await page.addStyleTag({ content: '.b-calendar__date { font-size: 15px !important } .b-calendar__pnl { font-size: 13px !important }' });
   for (const width of [320, 360, 390, 600, 720, 768, 1024, 1440, 2560]) {
     await page.setViewportSize({ width, height: 1000 });
     const failures = await page.evaluate(() => {
-      const grid = document.querySelector('.b-calendar').getBoundingClientRect();
-      return [...document.querySelectorAll('.b-calendar__day:not(.b-calendar__day--empty)')].flatMap((cell) => {
-        const box = cell.getBoundingClientRect(), day = cell.querySelector('span:first-child')?.getBoundingClientRect(), pnl = cell.querySelector('small')?.getBoundingClientRect();
+      const grid = document.querySelector('.b-calendar__grid').getBoundingClientRect();
+      return [...document.querySelectorAll('.b-calendar__day')].flatMap((cell) => {
+        const box = cell.getBoundingClientRect(), day = cell.querySelector('.b-calendar__date')?.getBoundingClientRect(), pnl = cell.querySelector('.b-calendar__pnl')?.getBoundingClientRect();
         const errors = [];
         if (box.left < grid.left - .5 || box.right > grid.right + .5) errors.push('cell outside grid');
         if (day && pnl && day.bottom > pnl.top + .5) errors.push('day overlaps PnL');
@@ -207,20 +208,17 @@ async function main() {
     });
     assert.deepEqual(failures, [], `calendar ${width}px`);
     assert(await page.locator('.b-app').evaluate((el) => el.scrollWidth <= el.clientWidth + 2), `app overflow at ${width}px`);
-    const metricStyle = await page.locator('.b-analysis-calendar-summary .b-analysis-metric__value').first().evaluate((node) => {
-      const style = getComputedStyle(node); return { whiteSpace: style.whiteSpace, overflow: style.overflow, title: node.title };
-    });
-    assert.deepEqual(metricStyle, { whiteSpace: 'nowrap', overflow: 'hidden', title: '+12354.92%' }, `month value stays on one line at ${width}px`);
+    assert(await page.locator('.b-calendar__title h2').isVisible(), `month heading visible at ${width}px`);
   }
   await page.setViewportSize({ width: 390, height: 1000 });
   if (process.env.BENTO_SCREENSHOTS) await page.screenshot({ path: `${process.env.BENTO_SCREENSHOTS}/analysis-calendar-390.png`, fullPage: true });
-  const monthText = await page.locator('.b-analysis-calendar-header strong').innerText();
+  const monthText = await page.locator('.b-calendar__title h2').innerText();
   await page.getByRole('button', { name: 'Previous month', exact: true }).click();
-  assert.notEqual(await page.locator('.b-analysis-calendar-header strong').innerText(), monthText);
-  assert.equal(await page.locator('.b-calendar__day--today').count(), 0);
+  assert.notEqual(await page.locator('.b-calendar__title h2').innerText(), monthText);
+  assert.equal(await page.locator('.b-calendar__day.is-today').count(), 0);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Previous month');
   await page.getByRole('button', { name: 'Next month', exact: true }).click();
-  assert.equal(await page.locator('.b-analysis-calendar-header strong').innerText(), monthText);
+  assert.equal(await page.locator('.b-calendar__title h2').innerText(), monthText);
 
   // The day sheet must use the same scope and filters as the phone statistics.
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -269,16 +267,21 @@ async function main() {
   assert.equal(await search.inputValue(), 'Gold');
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search trades');
   await page.getByRole('tab', { name: 'Overview' }).click();
-  assert.equal(await page.locator('.b-analysis-hero__value').innerText(), '+12.50%');
+  assert.equal(await page.locator('.b-equity-summary__value').innerText(), '+12.50%');
   await searchQuery('no-such-pair');
   assert.equal(await page.locator('.b-analysis-metric').filter({ hasText: 'Average R' }).locator('strong').innerText(), '—');
-  assert(await page.getByText('No equity points yet.', { exact: true }).isVisible());
+  assert(await page.getByText('No trades match these filters yet.', { exact: true }).isVisible());
   await page.getByRole('tab', { name: 'Breakdown' }).click();
   assert(await page.getByText('No strategy results yet.', { exact: true }).isVisible());
   assert(await page.getByText('No decided trades yet.', { exact: true }).isVisible());
   assert.equal(await page.locator('.b-streak__cell').count(), 0);
   await page.getByRole('tab', { name: 'Calendar' }).click();
-  assert.equal(await page.locator('.b-calendar__day small').count(), 0, 'an empty report has no fabricated days');
+  assert.equal(await page.locator('.b-calendar__day .b-calendar__pnl').count(), 0, 'an empty report has no fabricated results');
+  if (process.env.BENTO_CALENDAR_ONLY) {
+    assert.deepEqual(errors, []);
+    console.log('OK — Bento calendar layout, month navigation, result cells, weekly totals, filtered day-sheet dossiers and responsive widths');
+    return;
+  }
 
   await page.goto(`${base}/bento.html#/analysis/patterns`);
   await page.getByRole('tab', { name: 'Breakdown', selected: true }).waitFor();

@@ -12,6 +12,7 @@
  */
 
 import { t } from './i18n.js';
+import { layoutRect, viewportHeight, viewportWidth } from './viewport.js';
 import { iconBadge } from './bento/icon-badge.js';
 import { SHEET } from './bento/icon-sheet.js';
 import { BAR_ART, TOOL_ART, TOOL_ART_EXTRA, iconArt } from './icon-art.js';
@@ -283,15 +284,17 @@ function showTip(target) {
   layer.textContent = short;
   layer.hidden = false;
   const side = target.dataset.tipSide || 'top';
-  const box = target.getBoundingClientRect();
-  const tip = layer.getBoundingClientRect();
+  // Rects and the viewport both in layout px: `style.left/top` are written in
+  // that space, and a UI scale (CSS zoom) makes the window's px a different one.
+  const box = layoutRect(target);
+  const tip = layoutRect(layer);
   let left = box.left + box.width / 2 - tip.width / 2;
-  left = Math.max(6, Math.min(window.innerWidth - tip.width - 6, left));
+  left = Math.max(6, Math.min(viewportWidth() - tip.width - 6, left));
   let top = side === 'bottom' ? box.bottom + 8 : box.top - tip.height - 8;
   // A tooltip that would leave the viewport flips to the other side of the
   // control rather than being clipped at the edge.
   if (top < 6) top = box.bottom + 8;
-  if (top + tip.height > window.innerHeight - 6) top = Math.max(6, box.top - tip.height - 8);
+  if (top + tip.height > viewportHeight() - 6) top = Math.max(6, box.top - tip.height - 8);
   layer.style.left = `${Math.round(left)}px`;
   layer.style.top = `${Math.round(top)}px`;
   layer.dataset.side = side;
@@ -740,7 +743,8 @@ export function modal({ title, rune = null, body, actions = null, onClose = null
 
   function onKey(event) {
     // A chart viewer can be stacked over a trade dossier: close only the top one.
-    if (event.defaultPrevented || [...document.querySelectorAll('.modal-backdrop')].at(-1) !== backdrop) return;
+    const backdrops = [...document.querySelectorAll('.modal-backdrop')];
+    if (event.defaultPrevented || backdrops[backdrops.length - 1] !== backdrop) return;
     if (event.key === 'Escape') { event.preventDefault(); close(); }
   }
 

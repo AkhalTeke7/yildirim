@@ -434,7 +434,7 @@ fun BentoAnalysisScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         BentoCircleButton("chevronLeft", { month = month.minusMonths(1) }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
                         Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            BentoCalendarSummaryValue("${today.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${today.year}")
+                            BentoCalendarSummaryValue("${month.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${month.year}")
                             val nowDate = LocalDate.now()
                             val caption = if (month == YearMonth.now()) "TODAY · ${nowDate.dayOfWeek.name.take(3)} ${nowDate.dayOfMonth}" else "TAP A DAY"
                             Text(caption, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
@@ -612,7 +612,7 @@ fun BentoAnalysisScreen(
                 dayTrades.forEach { trade ->
                     val outcome = journalOutcome(trade)
                     val pnl = if (outcome in DECIDED_OUTCOMES) journalPnl(trade.pnl) else null
-                    BentoListRow(onClick = { pickedCalendarDay = null; onNavigate("journal") }) {
+                    BentoListRow(onClick = { pickedCalendarDay = null; dossierTrade = trade }) {
                         BentoTag(outcome, tone = when (outcome) {
                             "WIN" -> BentoTone.LIME
                             "LOSS" -> BentoTone.PLUM

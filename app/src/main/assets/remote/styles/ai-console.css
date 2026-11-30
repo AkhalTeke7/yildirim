@@ -6,8 +6,8 @@
 /* ---------------- stage shell ---------------- */
 
 .ai-page {
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh / var(--ui-zoom, 1));
+  height: calc(100dvh / var(--ui-zoom, 1));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -334,8 +334,8 @@
 }
 
 .ai-orb-a {
-  width: 46vw;
-  height: 46vw;
+  width: calc(46vw / var(--ui-zoom, 1));
+  height: calc(46vw / var(--ui-zoom, 1));
   top: -18%;
   right: -12%;
   background: radial-gradient(circle, rgba(209, 59, 47, 0.17), transparent 65%);
@@ -343,8 +343,8 @@
 }
 
 .ai-orb-b {
-  width: 38vw;
-  height: 38vw;
+  width: calc(38vw / var(--ui-zoom, 1));
+  height: calc(38vw / var(--ui-zoom, 1));
   bottom: -22%;
   left: -10%;
   background: radial-gradient(circle, rgba(233, 228, 214, 0.09), transparent 65%);
@@ -398,7 +398,7 @@
   left: 50%;
   transform: translate(-50%, -54%);
   font-family: var(--font-orkhon);
-  font-size: clamp(220px, 36vw, 430px);
+  font-size: clamp(220px, calc(36vw / var(--ui-zoom, 1)), 430px);
   line-height: 1;
   color: rgba(233, 228, 214, 0.045);
   pointer-events: none;
@@ -438,7 +438,7 @@
 .ai-hero h1 {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(38px, 6vw, 72px);
+  font-size: clamp(38px, calc(6vw / var(--ui-zoom, 1)), 72px);
   line-height: 1.02;
   letter-spacing: -0.015em;
   color: var(--bone);
@@ -1409,12 +1409,12 @@ button.ai-chip:hover {
 
 @keyframes ai-drift-a {
   from { transform: translate(0, 0) scale(1); }
-  to { transform: translate(-9vw, 7vh) scale(1.12); }
+  to { transform: translate(calc(-9vw / var(--ui-zoom, 1)), calc(7vh / var(--ui-zoom, 1))) scale(1.12); }
 }
 
 @keyframes ai-drift-b {
   from { transform: translate(0, 0) scale(1); }
-  to { transform: translate(7vw, -6vh) scale(1.08); }
+  to { transform: translate(calc(7vw / var(--ui-zoom, 1)), calc(-6vh / var(--ui-zoom, 1))) scale(1.08); }
 }
 
 @keyframes ai-grid-pan {
@@ -1443,7 +1443,7 @@ button.ai-chip:hover {
 
 @media (max-width: 1020px) {
   .ai-rail {
-    width: clamp(200px, 26vw, 250px);
+    width: clamp(200px, calc(26vw / var(--ui-zoom, 1)), 250px);
   }
   .ai-suggestions {
     grid-template-columns: 1fr;

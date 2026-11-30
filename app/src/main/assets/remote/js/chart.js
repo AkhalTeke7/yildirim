@@ -16,6 +16,7 @@ import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
 import { createColorPicker } from './color-picker.js';
+import { canvasPixelRatio, layoutPoint, layoutRect } from './viewport.js';
 
 /** The chart's own editor uses the same bare paths in both UI styles. */
 function chartIcon(_name, paths, size, filled = false, strokeWidth = 1.6) {
@@ -494,6 +495,8 @@ function saveDrawingStyles() {
   const pointers = new Map();
   let gesture = null;
   let pinch = null;
+  // Repeated taps at the same overlap cycle drawings from front to back.
+  let hitCycle = null;
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const total = () => snapshot.candles?.length || 0;
@@ -759,8 +762,10 @@ function saveDrawingStyles() {
   }
 
   function localPoint(event) {
-    const box = canvas.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
+    // In layout px, the space the drawing code speaks. A UI scale (a
+    // television's CSS zoom) makes the window's px and the stylesheet's px
+    // differ; `layoutPoint` converts the pointer into the canvas's own px.
+    return layoutPoint(event, canvas);
   }
   function pushHistory() { drawingHistory.record(drawings); }
   function emitDrawings() {
@@ -784,7 +789,8 @@ function buildDrawing(kind, a, b) {
     if (!geometry) return null;
     const x = geometry.xOfTime(d.t1), y = geometry.yAt(d.p1);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    const box = canvas.getBoundingClientRect(), frame = textHost.getBoundingClientRect();
+    // Both rects in layout px, so the anchor lands on the note under any UI scale.
+    const box = layoutRect(canvas), frame = layoutRect(textHost);
     return {
       x: x + box.left - frame.left - textHost.clientLeft + textHost.scrollLeft,
       y: y + box.top - frame.top - textHost.clientTop + textHost.scrollTop,
@@ -1093,11 +1099,7 @@ function buildDrawing(kind, a, b) {
         .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
       if (handle) return resizeCursor(handle.part, selected);
     }
-    const rectEdge = rectEdgeAt(p.x, p.y);
-    if (rectEdge) return resizeCursor(rectEdge.part, rectEdge.drawing);
-    const positionXEdge = positionXEdgeAt(p.x, p.y);
-    if (positionXEdge) return resizeCursor(positionXEdge.part, positionXEdge.drawing);
-    return positionLineAt(p.x, p.y) ? 'ns-resize' : null;
+    return null;
   }
   // The frame is calculated in time/price, then projected with the candle viewport.
   function groupFrame(items) {
@@ -1293,85 +1295,61 @@ function buildDrawing(kind, a, b) {
     if (region === 'plot') {
       const selected = selectedDrawing();
       const originals = selectedDrawings();
-      const group = !event.shiftKey && !multiSelectMode && !originals.some(d => d.locked) ? groupFrame(originals) : null;
+      const canEditSelection = !event.shiftKey && !multiSelectMode && !originals.some(d => d.locked);
+      const group = canEditSelection && originals.length > 1 ? groupFrame(originals) : null;
       const groupHandle = group?.anchors.map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
-        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+        .filter(h => h.distance <= (event.pointerType === 'touch' ? 24 : 12)).sort((a, b) => a.distance - b.distance)[0];
+      const threshold = event.pointerType === 'touch' ? 8 : 4;
       if (groupHandle) {
         gesture = { mode: 'edit', originals, part: groupHandle.part, bounds: group.bounds,
-          start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false };
+          start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false, threshold };
         schedule();
         return;
       }
-      // The whole Target/Stop edge is a drag target in any state — not only the
-      // midpoint handles, and not only when the drawing happens to be selected.
-      const lineHit = !event.shiftKey && !multiSelectMode ? positionLineAt(p.x, p.y) : null;
-      if (lineHit) {
-        if (!selectedIds.has(lineHit.drawing.id)) setSelection([lineHit.drawing.id], lineHit.drawing.id, 'press');
-        const start = pointOf(p.x, p.y);
-        canvas.focus({ preventScroll: true });
-        gesture = { mode: 'edit', originals: [lineHit.drawing], part: lineHit.part, start, x: p.x, y: p.y, moved: false };
+      // Selected handles outrank every drawing body. They are the only way to
+      // edit a tool; an unselected edge is just part of its body and can pan.
+      const selectedHandle = canEditSelection && originals.length === 1
+        ? handles(selected).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+          .filter(h => h.distance <= (event.pointerType === 'touch' ? 24 : 12))
+          .sort((a, b) => a.distance - b.distance)[0]
+        : null;
+      if (selectedHandle) {
+        gesture = { mode: 'edit', originals, part: selectedHandle.part,
+          start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false, threshold };
         schedule();
         return;
       }
-      // And so is the whole edge of a rectangle — same drag target, same any-state rule.
-      const rectHit = !event.shiftKey && !multiSelectMode ? rectEdgeAt(p.x, p.y) : null;
-      if (rectHit) {
-        if (!selectedIds.has(rectHit.drawing.id)) setSelection([rectHit.drawing.id], rectHit.drawing.id, 'press');
-        const start = pointOf(p.x, p.y);
-        canvas.focus({ preventScroll: true });
-        gesture = { mode: 'edit', originals: [rectHit.drawing], part: rectHit.part, start, x: p.x, y: p.y, moved: false };
-        schedule();
-        return;
+      const stack = hitTest(p.x, p.y, true);
+      // A note is painted over its containing rectangle. Its text is the visible
+      // hit surface, so let it win even though the filled rectangle contains the
+      // same point everywhere.
+      const noteHit = !event.shiftKey && !multiSelectMode ? noteTargetAt(p) : null;
+      if (noteHit) {
+        const noteIndex = stack.findIndex(d => d.id === noteHit.id);
+        if (noteIndex >= 0) stack.splice(noteIndex, 1);
+        stack.unshift(noteHit);
       }
-      // And so are the two time edges of a position — the X-axis drag the canvas used to demand a first click to reach.
-      const positionXEdge = !event.shiftKey && !multiSelectMode ? positionXEdgeAt(p.x, p.y) : null;
-      if (positionXEdge) {
-        if (!selectedIds.has(positionXEdge.drawing.id)) setSelection([positionXEdge.drawing.id], positionXEdge.drawing.id, 'press');
-        const start = pointOf(p.x, p.y);
-        canvas.focus({ preventScroll: true });
-        gesture = { mode: 'edit', originals: [positionXEdge.drawing], part: positionXEdge.part, start, x: p.x, y: p.y, moved: false };
-        schedule();
-        return;
-      }
-      const handle = (selectedIds.size === 1 && !event.shiftKey && !multiSelectMode ? handles(selected) : []).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
-        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
-      const hit = handle ? selected : hitTest(p.x, p.y);
+      const hit = stack[0] || null;
       if (hit) {
-        const additive = event.shiftKey || multiSelectMode;
-        // Tapping the tool that is already selected is the deliberate re-open
-        // of its menu (that is the only click the menu answers to). A press on
-        // any other tool only selects it, so the drag that usually follows is
-        // not interrupted by a card appearing under the finger.
-        const reopen = selectedIds.has(hit.id);
-        selectDrawing(hit, additive, 'press');
-        if (additive) return;
-        const start = pointOf(p.x, p.y);
-        const originals = selectedDrawings();
-        if (!originals.some(d => d.locked)) gesture = { mode: 'edit', originals, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false,
-          reopen, pressed: hit.id };
-        // A locked drawing does not follow the pointer, but it still answers a
-        // tap: its menu is the only way back to "Unlock position". With no
-        // gesture at all it swallowed every press, so a locked note could not be
-        // moved, deleted or unlocked again, and the chart under it would not
-        // pan. Dragging from it pans the chart like dragging empty space.
-        else {
-          gesture = { mode: 'pick', x: p.x, y: p.y, moved: false, box: null, level: null, locked: true, pressed: hit.id };
-          canvas.style.cursor = 'pointer';
-        }
+        const isSelected = selectedIds.has(hit.id);
+        const editable = isSelected && !hit.locked && !multiSelectMode && !originals.some(d => d.locked);
+        gesture = {
+          mode: 'pending-drawing', hit, stack, x: p.x, y: p.y,
+          threshold, action: editable ? 'move' : 'pan', moved: false,
+          additive: event.shiftKey || multiSelectMode,
+          originals: editable ? (originals.length ? originals : [hit]) : null,
+          start: editable ? pointOf(p.x, p.y) : null,
+        };
         canvas.focus({ preventScroll: true });
+        canvas.style.cursor = editable ? 'move' : 'grab';
         schedule();
         return;
       }
-      selectDrawing(null);
-      // A tap that lands on nothing gives the drawing behind it a menu: the box
-      // menu for a rectangle, the level menu for a horizontal or vertical level.
-      const box = boxAtPoint(p.x, p.y);
-      const level = box ? null : levelAtPoint(p.x, p.y);
-      if (box || level) {
-        gesture = { mode: 'pick', x: p.x, y: p.y, moved: false, box, level };
-        canvas.style.cursor = 'pointer';
-        return;
-      }
+      // Defer deselection until pointer-up: an empty-space drag is a pan and
+      // must preserve the current selection. A click alone clears it.
+      gesture = { mode: 'pending-empty', x: p.x, y: p.y, threshold, moved: false };
+      canvas.style.cursor = 'grab';
+      return;
     }
     gesture = { mode: region, x: p.x, y: p.y };
     canvas.style.cursor = region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grabbing';
@@ -1406,7 +1384,27 @@ function buildDrawing(kind, a, b) {
       }
       const region = regionOf(p.x, p.y);
       const handleCursor = handleCursorAt(p, event.shiftKey);
-      canvas.style.cursor = noteHover ? 'text' : tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab');
+      const drawingHover = region === 'plot' && tool === 'none' ? hitTest(p.x, p.y) : null;
+      const bodyCursor = drawingHover && selectedIds.has(drawingHover.id) && !drawingHover.locked ? 'move' : 'grab';
+      canvas.style.cursor = noteHover ? 'text' : tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : bodyCursor);
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'pending-drawing' || gesture.mode === 'pending-empty') {
+      const distance = Math.hypot(p.x - gesture.x, p.y - gesture.y);
+      if (distance < gesture.threshold) return;
+      gesture.moved = true;
+      if (gesture.mode === 'pending-drawing' && gesture.action === 'move' && gesture.start) {
+        gesture = { ...gesture, mode: 'edit', part: 'move', moved: true };
+        const point = pointOf(p.x, p.y);
+        if (point) editDraft = gesture.originals.map(d => editDrawing(d, 'move', gesture.start, point));
+        canvas.style.cursor = 'move';
+      } else {
+        const dx = p.x - gesture.x, dy = p.y - gesture.y;
+        gesture = { mode: 'pan', x: p.x, y: p.y };
+        pan(dx, dy);
+        canvas.style.cursor = 'grabbing';
+      }
       schedule();
       return;
     }
@@ -1423,7 +1421,7 @@ function buildDrawing(kind, a, b) {
       return;
     }
     if (gesture.mode === 'edit') {
-      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) >= (gesture.threshold || 4)) gesture.moved = true;
       const point = pointOf(p.x, p.y);
       if (gesture.moved && point && gesture.start) editDraft = gesture.part.startsWith('group-')
         ? resizeGroup(gesture.originals, gesture.bounds, gesture.part, point)
@@ -1438,7 +1436,7 @@ function buildDrawing(kind, a, b) {
       return;
     }
     if (gesture.mode === 'draw' && draft) {
-      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) >= (gesture.threshold || 4)) gesture.moved = true;
       const anchor = pointOf(p.x, p.y);
       if (anchor) {
         if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
@@ -1487,6 +1485,50 @@ function buildDrawing(kind, a, b) {
       gesture = null;
       schedule();
       return;
+    }
+    if (gesture?.mode === 'pending-drawing' || gesture?.mode === 'pending-empty') {
+      const pending = gesture;
+      const released = localPoint(event);
+      if (Math.hypot(released.x - pending.x, released.y - pending.y) >= pending.threshold) {
+        // A final pointer-up can be the first event beyond the threshold on
+        // some touch engines. Classify it as a drag too; never turn it into a tap.
+        if (pending.mode === 'pending-drawing' && pending.action === 'move' && pending.start) {
+          gesture = { ...pending, mode: 'edit', part: 'move', moved: true };
+          const point = pointOf(released.x, released.y);
+          if (point) editDraft = gesture.originals.map(d => editDrawing(d, 'move', gesture.start, point));
+        } else {
+          pan(released.x - pending.x, released.y - pending.y);
+          gesture = { mode: 'pan', x: released.x, y: released.y };
+        }
+      } else {
+        gesture = null;
+        if (pending.mode === 'pending-empty') {
+          selectDrawing(null);
+        } else {
+          const stack = pending.stack || hitTest(pending.x, pending.y, true);
+          const ids = stack.map(d => d.id);
+          const now = window.performance.now();
+          const sameStack = hitCycle && now - hitCycle.time < 1200
+            && Math.hypot(pending.x - hitCycle.x, pending.y - hitCycle.y) <= (event.pointerType === 'touch' ? 12 : 5)
+            && ids.length === hitCycle.ids.length && ids.every((id, i) => id === hitCycle.ids[i]);
+          const index = ids.length > 1 && sameStack ? (hitCycle.index + 1) % ids.length : 0;
+          hitCycle = { x: pending.x, y: pending.y, ids, index, time: now };
+          const drawing = stack[index];
+          if (drawing) {
+            const wasSelected = selectedIds.has(drawing.id);
+            // First click selects without opening a floating menu over the body;
+            // a second deliberate click is the existing menu gesture. Shift-click
+            // remains the explicit multi-select path; a drag never toggles it.
+            const groupHasLock = unitIds(drawings, drawing.id).some(id => drawings.some(item => item.id === id && item.locked));
+            selectDrawing(drawing, pending.additive, (wasSelected || groupHasLock || pending.additive) ? 'tap' : 'press');
+            if ((wasSelected || drawing.locked) && drawing.tool === 'rect') onBoxAlert?.(boxOf(drawing));
+            else if ((wasSelected || drawing.locked) && (drawing.tool === 'h' || drawing.tool === 'v')) onLevel?.(levelOf(drawing));
+          }
+        }
+        canvas.style.cursor = 'grab';
+        schedule();
+        return;
+      }
     }
     // The press that placed a note is over: the caret belongs in its editor.
     if (textSession?.awaitingRelease) textEditor.focus();
@@ -1616,6 +1658,8 @@ function buildDrawing(kind, a, b) {
   }
   function onChartKey(event) {
     if (event.defaultPrevented) return;
+    const target = event.target;
+    if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
     const key = /^Key[A-Z]$/.test(event.code || '') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
       event.preventDefault();
@@ -1677,9 +1721,10 @@ function buildDrawing(kind, a, b) {
     schedule();
   }, { passive: false });
 
-  function hitTest(x, y) {
-    if (!geometry) return null;
+  function hitTest(x, y, returnStack = false) {
+    if (!geometry) return returnStack ? [] : null;
     const threshold = 14;
+    const candidates = [];
     let best = null;
     let bestDistance = Infinity;
     const distanceToSegment = (px, py, x1, y1, x2, y2) => {
@@ -1750,9 +1795,12 @@ function buildDrawing(kind, a, b) {
       } else {
         distance = distanceToSegment(x, y, x1, y1, x2, y2);
       }
-      if (distance < threshold && distance < bestDistance) { best = d; bestDistance = distance; }
+      if (distance < threshold) {
+        candidates.push(d);
+        if (distance < bestDistance) { best = d; bestDistance = distance; }
+      }
     });
-    return best;
+    return returnStack ? candidates : best;
   }
 
   // Prefer the browser's exact physical-pixel content box where available.
@@ -1783,12 +1831,12 @@ function buildDrawing(kind, a, b) {
   function watchResolution() {
     resolutionQuery?.removeEventListener?.('change', onResolutionChange);
     resolutionQuery?.removeListener?.(onResolutionChange);
-    resolutionQuery = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`) || null;
+    resolutionQuery = window.matchMedia?.(`(resolution: ${canvasPixelRatio()}dppx)`) || null;
     if (resolutionQuery?.addEventListener) resolutionQuery.addEventListener('change', onResolutionChange);
     else resolutionQuery?.addListener?.(onResolutionChange);
   }
   watchResolution();
-  const onViewportResize = () => { devicePixels = null; schedule(); };
+  const onViewportResize = () => { devicePixels = null; watchResolution(); schedule(); };
   window.addEventListener('resize', onViewportResize, { passive: true });
   window.visualViewport?.addEventListener('resize', onViewportResize, { passive: true });
   // Scrolling an ancestor can move the canvas to a different fractional device
@@ -1808,7 +1856,7 @@ function buildDrawing(kind, a, b) {
   function refreshCountdownTimer() {
     if (countdownTimer != null) window.clearTimeout(countdownTimer);
     countdownTimer = null;
-    const last = snapshot.candles?.at(-1);
+    const last = snapshot.candles?.[snapshot.candles.length - 1];
     if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay ||
         !candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now())) return;
     countdownTimer = window.setTimeout(() => {
@@ -1821,7 +1869,7 @@ function buildDrawing(kind, a, b) {
   document.addEventListener('visibilitychange', onVisibilityChange);
   let rootInsets = null;
   function rootContentSize() {
-    const rect = root.getBoundingClientRect();
+    const rect = layoutRect(root);
     if (rootInsets == null) {
       const computed = window.getComputedStyle?.(root);
       const px = (name) => {
@@ -1835,15 +1883,18 @@ function buildDrawing(kind, a, b) {
         top: px('borderTopWidth') + px('paddingTop'),
       };
     }
-    const canvasRect = canvas.getBoundingClientRect();
+    const canvasRect = layoutRect(canvas);
     const width = rect.width ? rect.width - rootInsets.width : root.clientWidth || canvasRect.width;
     const height = rect.height ? rect.height - rootInsets.height : root.clientHeight || canvasRect.height;
     return { width: Math.max(1, width || 1), height: Math.max(1, height || 1),
       left: rect.left + rootInsets.left, top: rect.top + rootInsets.top };
   }
   function resize() {
-    const reportedRatio = window.devicePixelRatio;
-    const deviceRatio = Number.isFinite(reportedRatio) && reportedRatio > 0 ? reportedRatio : 1;
+    // Device pixels per layout px. That is the window's own ratio, times the UI
+    // scale when a television's CSS zoom is on: the canvas is displayed at
+    // `zoom ×` its stylesheet size, and a backing store without the factor
+    // would be upscaled — soft lines on the one screen that shows them largest.
+    const deviceRatio = canvasPixelRatio();
     const displayRatio = Math.min(MAX_RESOLUTION, deviceRatio);
     ratio = forcedRatio || displayRatio;
     // Measure the responsive parent, not the canvas: its CSS dimensions are
@@ -2117,8 +2168,8 @@ function buildDrawing(kind, a, b) {
         const deficit = ctx.measureText(String(cell.text || '')).width + 8 - oldWidth;
         if (deficit > 0) for (let col = merge.startColumn; col <= merge.endColumn; col += 1) widths[col] += deficit / (merge.endColumn - merge.startColumn + 1);
       });
-      const offsets = [0]; widths.forEach((width) => offsets.push(offsets.at(-1) + width));
-      const width = offsets.at(-1);
+      const offsets = [0]; widths.forEach((width) => offsets.push(offsets[offsets.length - 1] + width));
+      const width = offsets[offsets.length - 1];
       const height = rows * 18;
       const position = table.position || '';
       const x = position.includes('left') ? plot.left + 6 : position.includes('center') ? plot.left + (plot.width - width) / 2 : plot.right - width - 6;
@@ -2271,8 +2322,10 @@ function buildDrawing(kind, a, b) {
       const x2 = xOfTime(d.t2); const y2 = yAt(d.p2);
       ctx.strokeStyle = d.color || style.accent;
       ctx.fillStyle = d.color || style.accent;
-      ctx.lineWidth = d.width || 1.6;
-      ctx.globalAlpha = 0.95;
+      const selected = selectedIds.has(d.id);
+      const hovered = hoveredId === d.id;
+      ctx.lineWidth = (d.width || 1.6) + (selected ? 1.3 : hovered ? 0.8 : 0);
+      ctx.globalAlpha = selected || hovered ? 1 : 0.95;
       ctx.beginPath();
       switch (d.tool) {
         // A level is styled like any other drawing: no stored dash means solid.
@@ -2374,9 +2427,9 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id) || hoveredId === d.id;
-          ctx.globalAlpha = 0.20; ctx.fillStyle = zoneFillOf(d.targetColor, '#22a86d');
+          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? zoneFillOf(d.targetColor, '#22a86d') : '#676a6e';
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57');
+          ctx.fillStyle = active ? zoneFillOf(d.stopColor, '#e34f57') : '#676a6e';
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const traceStart = snapshot.replay ? Math.min(d.t1, d.t2) : d.t1;
           const traceEnd = snapshot.replay ? undefined : d.t2;
@@ -2536,6 +2589,18 @@ function buildDrawing(kind, a, b) {
       }
     });
     const chosen = all.filter(d => selectedIds.has(d.id));
+    if (tool === 'none' && chosen.length === 1 && !chosen[0].locked) {
+      ctx.save();
+      for (const handle of handles(chosen[0])) {
+        ctx.beginPath();
+        ctx.fillStyle = style.background;
+        ctx.strokeStyle = style.accent;
+        ctx.lineWidth = 2;
+        ctx.arc(handle.x, handle.y, 5, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
     const frame = tool === 'none' ? groupFrame(chosen) : null;
     if (frame) {
       ctx.globalAlpha = 0.9;
@@ -2613,7 +2678,7 @@ function buildDrawing(kind, a, b) {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const { values, decimals } = priceTicks(low, high, band.height);
-    const last = snapshot.candles?.at(-1);
+    const last = snapshot.candles?.[snapshot.candles.length - 1];
     const close = Number(last?.c);
     const clock = !snapshot.loading && !snapshot.failed && !snapshot.replay
       ? candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now()) : null;

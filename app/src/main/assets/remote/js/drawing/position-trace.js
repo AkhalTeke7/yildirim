@@ -43,7 +43,7 @@ export function positionTrace(bars, startTime, entry, target, stop, intervalMs, 
   if (!Array.isArray(bars) || !bars.length ||
       ![startTime, entry, target, stop, intervalMs].every(Number.isFinite) || intervalMs <= 0 ||
       !((stop < entry && entry < target) || (target < entry && entry < stop))) return null;
-  const last = bars.at(-1);
+  const last = bars[bars.length - 1];
   if (!Number.isFinite(last?.t) || !Number.isFinite(last?.c) || startTime >= last.t + intervalMs) return null;
 
   const limit = last.t + intervalMs;

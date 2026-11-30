@@ -16,6 +16,8 @@ import { loadTranslations } from '../i18n.js';
 import { takePairingCode } from '../router.js';
 import { createSocket, topicsForRoute } from '../socket.js';
 import { prefetchModules } from '../prefetch.js';
+import { onMediaChange } from '../viewport.js';
+import { switchUi } from '../ui-style.js';
 import { applyBentoTheme, getBentoTheme, setBentoTheme } from './theme.js';
 import {
   appIcon, brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
@@ -101,21 +103,47 @@ let connectionState = 'connecting';
 let desktopSidebarEl = null;
 let progressEl = null;
 
-applyBentoTheme(getBentoTheme());
+// The palette is painted before the first card. If a browser cannot run even
+// this, the document's boot watchdog (js/boot-watchdog.js) says so on screen.
+try {
+  applyBentoTheme(getBentoTheme());
+} catch (error) {
+  console.warn('Bento theme not applied', error);
+}
 boot();
 
+/** The phone answers on the local network or not at all. A television browser
+ *  waiting on a dead socket must not sit on "Talking to the phone" forever. */
+const BOOT_TIMEOUT_MS = 20000;
+function withTimeout(promise, message) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), BOOT_TIMEOUT_MS);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+/** Every dead end offers the same two ways out: ask again, or use Classic. */
+function recovery(retry) {
+  return el('div', { class: 'b-stack b-stack--tight', style: { marginTop: '18px' } },
+    btn('Try again', { icon: 'refresh', wide: true, onClick: retry }),
+    btn('Open Classic UI', { variant: 'quiet', wide: true, onClick: () => switchUi('classic') }));
+}
+
 async function boot() {
-  await loadTranslations();
+  try {
+    await loadTranslations();
+  } catch (error) { /* the document is English-only; a translation failure must not stop the shell */ }
   render(root, gate('Talking to the phone', 'The Bento UI reads the same local API as the classic dashboard.', null));
   // The feature registry requires authentication; check pairing before requesting it.
   let answer;
   let payload;
   try {
-    answer = await getStatus();
-    if (answer.paired) payload = await getFeatures();
+    answer = await withTimeout(getStatus(), 'The phone did not answer in time.');
+    if (answer.paired) payload = await withTimeout(getFeatures(), 'The phone did not answer in time.');
   } catch (error) {
-    render(root, gate('The phone is not answering', error.message || 'No response from the local server.',
-      btn('Try again', { onClick: boot })));
+    render(root, gate('The phone is not answering', error.message || 'No response from the local server.', recovery(boot)));
     return;
   }
   status = answer;
@@ -125,8 +153,19 @@ async function boot() {
   }
   features = payload?.features || [];
   document.title = 'Yildirim · Bento';
-  mountShell();
-  navigate();
+  // The shell and the first route are drawn by code that no gate wraps: a
+  // throw here used to leave the "Talking to the phone" card on screen with
+  // nothing to press. Every failure now names itself and offers the way out.
+  try {
+    mountShell();
+  } catch (error) {
+    render(root, gate('The Bento shell could not be drawn', error?.message || String(error), recovery(boot)));
+    return;
+  }
+  navigate().catch((error) => {
+    render(root, gate('This page could not be drawn', error?.message || String(error),
+      recovery(() => location.reload())));
+  });
   socket.connect();
   window.addEventListener('hashchange', navigate);
   prefetchModules(VIEWS, { preferred: [currentRoute().id] });
@@ -163,12 +202,12 @@ function mountShell() {
   render(root, appEl, scrimEl, drawerEl, progressEl);
   buildDrawer();
   setMenu(false);
-  window.matchMedia('(min-width: 721px)').addEventListener('change', () => setMenu(false));
+  onMediaChange('(min-width: 721px)', () => setMenu(false));
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { setMenu(false); closeSheet(); }
     if (event.key === 'Tab' && menuOpen && window.matchMedia('(min-width: 721px)').matches) {
       const items = [...desktopSidebarEl.querySelectorAll('a[href], button:not(:disabled)')];
-      const first = items[0], last = items.at(-1);
+      const first = items[0], last = items[items.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }

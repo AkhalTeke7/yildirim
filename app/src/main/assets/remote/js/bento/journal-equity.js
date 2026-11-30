@@ -70,7 +70,7 @@ export function createEquityChart(model, onOpen) {
     });
     const { x, y } = coords[index];
     guide?.setAttribute('x1', x); guide?.setAttribute('x2', x); guide?.removeAttribute('visibility');
-    const item = points[index], daily = grouped(item.date), last = daily.at(-1);
+    const item = points[index], daily = grouped(item.date), last = daily[daily.length - 1];
     const shown = daily.length <= 5 || daily.slice(0, 5).includes(item) ? daily.slice(0, 5) : [...daily.slice(0, 4), item];
     const dailyTotal = daily.reduce((sum, p) => sum + (p.value ?? 0), 0);
     tip.replaceChildren(

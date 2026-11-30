@@ -222,7 +222,7 @@ textarea {
   grid-template-areas:
     'topbar'
     'main';
-  min-height: 100vh;
+  min-height: calc(100vh / var(--ui-zoom, 1));
 }
 
 .topbar {
@@ -1007,7 +1007,7 @@ td.mono-cell {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(420px, calc(100vw - 36px));
+  max-width: min(420px, calc(calc(100vw / var(--ui-zoom, 1)) - 36px));
 }
 
 .toast {
@@ -1066,7 +1066,7 @@ td.mono-cell {
 
 .modal {
   width: min(680px, 100%);
-  max-height: calc(100vh - 44px);
+  max-height: calc(calc(100vh / var(--ui-zoom, 1)) - 44px);
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--line-strong);
@@ -1233,7 +1233,7 @@ td.mono-cell {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 60vh;
+  max-height: calc(60vh / var(--ui-zoom, 1));
   overflow-y: auto;
   padding-inline-end: 4px;
 }
@@ -1286,7 +1286,7 @@ td.mono-cell {
 /* ------------------------------------------------------------------ pairing */
 
 .gate {
-  min-height: 100vh;
+  min-height: calc(100vh / var(--ui-zoom, 1));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1339,7 +1339,7 @@ td.mono-cell {
 
   /* A phone-width window gets the same drawer — it is a drawer at every width now,
      so there is no second layout to keep in step. */
-  .nav { width: min(300px, 86vw); padding: 14px 12px 28px; }
+  .nav { width: min(300px, calc(86vw / var(--ui-zoom, 1))); padding: 14px 12px 28px; }
 
   .main {
     padding: 16px;
@@ -1350,7 +1350,7 @@ td.mono-cell {
   }
 
   .chart {
-    height: clamp(220px, 46vh, 320px);
+    height: clamp(220px, calc(46vh / var(--ui-zoom, 1)), 320px);
   }
 }
 
@@ -1376,16 +1376,16 @@ td.mono-cell {
 .chart-grid[data-layout='grid'] { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
 .chart-grid[data-layout='six'] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
 .chart-grid[data-layout='nine'] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); }
-.chart-card:not(.chart-card--full) .chart-grid:not([data-layout='single']) { height: clamp(500px, 74vh, 980px); }
-.chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, 74vh, 980px), 586px); }
+.chart-card:not(.chart-card--full) .chart-grid:not([data-layout='single']) { height: clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px); }
+.chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px), 586px); }
 /* On phones, three columns are too narrow. Give each extra row a usable height
    and allow the page to scroll; fullscreen below still fills its available box. */
 @media (max-width: 700px) {
   .chart-grid[data-layout='six'], .chart-grid[data-layout='nine'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chart-grid[data-layout='six'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
   .chart-grid[data-layout='nine'] { grid-template-rows: repeat(5, minmax(0, 1fr)); }
-  .chart-card:not(.chart-card--full) .chart-grid[data-layout='six'] { height: max(clamp(500px, 74vh, 980px), 586px); }
-  .chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, 74vh, 980px), 982px); }
+  .chart-card:not(.chart-card--full) .chart-grid[data-layout='six'] { height: max(clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px), 586px); }
+  .chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px), 982px); }
 }
 /* A slim, independently scrollable drawing rail sits beside all chart panes. */
 .chart-body { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: stretch; min-width: 0; min-height: 0; direction: ltr; }
@@ -1488,12 +1488,12 @@ td.mono-cell {
   border: 0;
   border-radius: 0;
 }
-.remote-ai .ai-sheet-head { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 10px clamp(14px, 2vw, 24px); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); }
+.remote-ai .ai-sheet-head { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 10px clamp(14px, calc(2vw / var(--ui-zoom, 1)), 24px); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); }
 .remote-ai .ai-sheet-head__label { display: inline-flex; align-items: center; gap: 10px; font: 10px var(--font-mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
 .remote-ai .ai-sheet-head__rune { font-family: var(--font-orkhon); font-size: 16px; color: var(--red); }
 .remote-ai .ai-sheet-head .button { height: 32px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: var(--bone); font: 9.5px var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
 .remote-ai .ai-sheet-head .button:hover { border-color: var(--line-strong); background: var(--panel-2); }
-.remote-ai .ai-rail { width: clamp(232px, 23vw, 292px); flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 14px 12px 10px; border-inline-end: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 45%, transparent); animation: none; }
+.remote-ai .ai-rail { width: clamp(232px, calc(23vw / var(--ui-zoom, 1)), 292px); flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 14px 12px 10px; border-inline-end: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 45%, transparent); animation: none; }
 .remote-ai .ai-rail-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 12px; }
 .remote-ai .ai-rail-head .tag { display: inline-flex; align-items: center; gap: 9px; font: 11px var(--font-mono); letter-spacing: 0.26em; text-transform: uppercase; color: var(--muted); }
 .remote-ai .ai-sheet-rune { font-family: var(--font-orkhon); font-size: 17px; color: var(--red); }
@@ -1603,11 +1603,11 @@ td.mono-cell {
 /* --- stage, hero, messages ------------------------------------------------ */
 .remote-ai .ai-stage { background-color: transparent; background-image: none; min-height: 260px; }
 .remote-ai .ai-bg { display: none; }
-.remote-ai .ai-thread { padding: 14px clamp(14px, 3vw, 48px); }
+.remote-ai .ai-thread { padding: 14px clamp(14px, calc(3vw / var(--ui-zoom, 1)), 48px); }
 .remote-ai .ai-hero { position: absolute; inset: 0; min-height: 0; max-width: none; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 28px 24px; overflow-y: auto; }
 .remote-ai .ai-hero-kicker { display: inline-flex; align-items: center; gap: 12px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 3px; background: color-mix(in srgb, var(--panel) 60%, transparent); font: 8.5px var(--font-mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .remote-ai .ai-hero-kicker__tick { width: 5px; height: 5px; background: var(--red); }
-.remote-ai .ai-hero h1 { margin: 0; text-align: center; font: 500 clamp(40px, 5.4vw, 76px)/1.04 var(--font-display); letter-spacing: -0.02em; color: var(--bone); }
+.remote-ai .ai-hero h1 { margin: 0; text-align: center; font: 500 clamp(40px, calc(5.4vw / var(--ui-zoom, 1)), 76px)/1.04 var(--font-display); letter-spacing: -0.02em; color: var(--bone); }
 .remote-ai .ai-hero h1 em { display: inline; color: var(--red); }
 .remote-ai .ai-hero-sub { margin: 0 auto; text-align: center; max-width: 720px; font: 8.5px/2 var(--font-mono); letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); }
 .ai-suggestions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: min(1060px, 100%); margin-top: 4px; }
@@ -1624,7 +1624,7 @@ td.mono-cell {
 .remote-ai .msg-text { white-space: normal; font: 14.5px/1.65 'Inter', sans-serif; color: var(--bone); }
 .remote-ai .msg-meta .mono { color: var(--muted); }
 .remote-ai .proposal { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
-.remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, 2.4vw, 36px) 12px; background: transparent; border-top: 1px solid var(--line); }
+.remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, calc(2.4vw / var(--ui-zoom, 1)), 36px) 12px; background: transparent; border-top: 1px solid var(--line); }
 .ai-composer-wrap { max-width: 1060px; margin-inline: auto; }
 .ai-dossier-chips { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
 .ai-dossier-chips .ai-cache-bar { flex: 0 0 auto; gap: 6px; margin: 0 0 0 2px; margin-inline-end: auto; padding: 0; border: 0; }
@@ -1681,7 +1681,7 @@ td.mono-cell {
 .analysis-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .analysis-head__titles { display: grid; gap: 6px; min-width: 0; }
 .analysis-kicker { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10px; letter-spacing: 0.18em; color: var(--muted); }
-.analysis-title { margin: 0; font: 700 clamp(32px, 4vw, 46px)/1.05 'Fraunces', serif; letter-spacing: -0.015em; color: var(--bone); }
+.analysis-title { margin: 0; font: 700 clamp(32px, calc(4vw / var(--ui-zoom, 1)), 46px)/1.05 'Fraunces', serif; letter-spacing: -0.015em; color: var(--bone); }
 .analysis-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
 .analysis-meta__part + .analysis-meta__part::before { content: '·'; margin-inline-end: 8px; color: var(--dim); }
 
@@ -1938,7 +1938,7 @@ td.mono-cell {
    flex-column stacked header, rail and stage vertically inside a clipped,
    fixed-height box, which collapsed the skill list, squeezed the thread and
    hid the messages below the composer. */
-.remote-ai { display: grid; grid-template-columns: clamp(232px, 23vw, 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }
+.remote-ai { display: grid; grid-template-columns: clamp(232px, calc(23vw / var(--ui-zoom, 1)), 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(calc(100vh / var(--ui-zoom, 1)) - 62px);  height: calc(calc(100dvh / var(--ui-zoom, 1)) - 62px); min-height: 560px; overflow: hidden; }
 .remote-ai .ai-sheet-head { grid-column: 1 / -1; }
 .remote-ai .ai-rail { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 auto; min-height: 0; max-height: none; gap: 0; }
 .remote-ai .ai-skill-list { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; overflow-x: hidden; overflow-y: auto; flex: 1 1 0; min-width: 0; max-height: none; padding: 2px; }
@@ -2006,7 +2006,7 @@ td.mono-cell {
 /* Timeframe panel: one family per section, a real star with an animated fill. */
 .chart-interval-list {
   display: flex; flex-direction: column;
-  min-width: min(232px, 100%); max-height: 62vh; overflow-y: auto;
+  min-width: min(232px, 100%); max-height: calc(62vh / var(--ui-zoom, 1)); overflow-y: auto;
   padding: 4px 0; overscroll-behavior: contain;
   scrollbar-width: thin;
   /* V5: long timeframe lists scroll independently and soften at both edges. */
@@ -2099,7 +2099,7 @@ td.mono-cell {
 /* The chart is the page: it takes most of the viewport, and the price axis on its
    right is a real scale you can scroll. Keep a 500px floor so candle detail does
    not collapse at normal browser zoom compared with the larger 90% view. */
-.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }
+.chart-card .chart { height: clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px); border-radius: 16px; }
 .chart-draw .button, .chart-controls > .button--ghost { height: 44px; border-radius: 14px; padding: 0 18px; border-color: var(--line-strong); }
 .chart-draw .button { width: 100%; justify-content: center; background: var(--filled); color: var(--on-filled); border-color: var(--filled); font: 12px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; }
 .chart-draw .button:hover:not(:disabled) { filter: none; background: var(--bone); border-color: var(--bone); color: var(--bg); }
@@ -2265,7 +2265,7 @@ html.is-chart-full { overflow: hidden; }
 .modal--confirm .row { justify-content: flex-end; margin-top: 14px; }
 .modal--confirm .hint { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
 .modal--image { width: min(1400px, 100%); }
-.journal-image-viewer { width: 100%; height: 70vh; height: 70dvh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.journal-image-viewer { width: 100%; height: calc(70vh / var(--ui-zoom, 1)); height: calc(70dvh / var(--ui-zoom, 1)); overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .journal-image-viewer img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .journal-image-viewer--actual img { width: auto; height: auto; max-width: none; max-height: none; }
 
@@ -2322,7 +2322,7 @@ html.is-chart-full { overflow: hidden; }
   /* Follows the app theme like every other surface. */
   /* The sheet bleeds to the edges of .main, the way the mock fills the page. */
   width: auto; max-width: none; margin: -22px; gap: 0;
-  padding: clamp(20px, 3vw, 36px) clamp(18px, 4vw, 52px) 56px;
+  padding: clamp(20px, calc(3vw / var(--ui-zoom, 1)), 36px) clamp(18px, calc(4vw / var(--ui-zoom, 1)), 52px) 56px;
   background: var(--bg);
   color: var(--bone);
 }
@@ -2369,7 +2369,7 @@ html.is-chart-full { overflow: hidden; }
   padding: 3px 9px 2px;
 }
 .news-event__title em { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 450; font-size: 11.5px; color: var(--muted); }
-.news-event__values { display: flex; align-items: center; gap: clamp(18px, 2.8vw, 44px); margin-inline-start: auto; }
+.news-event__values { display: flex; align-items: center; gap: clamp(18px, calc(2.8vw / var(--ui-zoom, 1)), 44px); margin-inline-start: auto; }
 .news-event__values > div { display: grid; gap: 4px; min-width: 74px; text-align: right; justify-items: end; }
 .news-event__values .mono { font-size: 8px; color: var(--dim); letter-spacing: 0.18em; }
 .news-event__value { font: 500 12px 'JetBrains Mono', monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -2437,7 +2437,7 @@ html.is-chart-full { overflow: hidden; }
 .share-card-preview { min-height: 200px; display: grid; justify-items: center; }
 .share-card-preview canvas {
   display: block; width: auto; height: auto;
-  max-width: 100%; max-height: min(56vh, 520px);
+  max-width: 100%; max-height: min(calc(56vh / var(--ui-zoom, 1)), 520px);
   margin-inline: auto; border-radius: 14px;
 }
 /* One strip per catalog, scrolled sideways with snap points: the artwork and the
@@ -2696,7 +2696,7 @@ html.is-chart-full { overflow: hidden; }
 .check-row.is-checked .check-box svg { opacity: 1; transform: scale(1); }
 
 /* The list editor: one dialog, three groups, every question a field. */
-.check-editor { display: grid; gap: 18px; max-height: min(62vh, 520px); overflow: auto; }
+.check-editor { display: grid; gap: 18px; max-height: min(calc(62vh / var(--ui-zoom, 1)), 520px); overflow: auto; }
 .check-editor__group { display: grid; gap: 8px; }
 .check-editor__head { display: flex; align-items: end; justify-content: space-between; gap: 10px; }
 .check-editor__head .field { flex: 1; min-width: 0; }
@@ -3053,7 +3053,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-active-indicators__count { padding: 1px 5px; border-radius: 9px; background: var(--panel-2); font-size: 10px; }
 .chart-active-indicators__chevron { display: flex; margin-left: auto; transform: rotate(90deg); }
 .chart-active-indicators__chevron.is-open { transform: rotate(-90deg); }
-.chart-active-indicators__rows { max-height: min(200px, 35vh); overflow-y: auto; border-top: 1px solid var(--line); }
+.chart-active-indicators__rows { max-height: min(200px, calc(35vh / var(--ui-zoom, 1))); overflow-y: auto; border-top: 1px solid var(--line); }
 .chart-active-indicators__row { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 2px 4px 2px 9px; }
 .chart-active-indicators__row + .chart-active-indicators__row { border-top: 1px solid var(--line); }
 .chart-active-indicators__row.is-hidden .chart-active-indicators__name { opacity: .55; }
@@ -3174,14 +3174,14 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .article--critical .article__hero:empty { min-height: 8px; background: var(--red); border-radius: 999px; }
 
 .article__header { display: grid; gap: 10px; }
-.article__title { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
-.article__lead { margin: 0; font-size: 15px; line-height: 1.6; color: var(--bone); opacity: 0.82; }
-.article__byline { margin: 0; font-size: 12px; color: var(--muted); }
+.article__title { margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.025em; }
+.article__lead { margin: 0; font-family: 'Inter', sans-serif; font-size: 15px; line-height: 1.65; color: var(--bone); opacity: 0.82; }
+.article__byline { margin: 0; font-family: 'Inter', sans-serif; font-size: 12px; color: var(--muted); }
 
-.article__heading { margin: 6px 0 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
+.article__heading { margin: 6px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 17px; line-height: 1.35; font-weight: 600; }
 h3.article__heading { font-size: 15px; }
-.article__paragraph { margin: 0; font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
-.article__list { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.6; }
+.article__paragraph { margin: 0; font-family: 'Inter', sans-serif; font-size: 15px; line-height: 1.7; white-space: pre-wrap; }
+.article__list { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-family: 'Inter', sans-serif; font-size: 15px; line-height: 1.6; }
 
 .article__figure { margin: 0; display: grid; gap: 6px; }
 .article__figure img { display: block; width: 100%; max-height: 320px; object-fit: cover; border-radius: 12px; background: var(--line-faint); }
@@ -3395,7 +3395,7 @@ h3.article__heading { font-size: 15px; }
 .color-picker-trigger > span { width: 100%; height: 100%; border-radius: 3px; background: var(--picker-swatch); }
 .color-picker-layer { position: fixed; inset: 0; z-index: 2500; display: grid; place-items: center; padding: 18px;
   background: rgba(4,3,8,.72); backdrop-filter: blur(5px); }
-.color-picker-dialog { width: min(100%, 420px); max-height: min(90dvh, 760px); overflow-y: auto; padding: 20px;
+.color-picker-dialog { width: min(100%, 420px); max-height: min(calc(90vh / var(--ui-zoom, 1)), 760px);  max-height: min(calc(90dvh / var(--ui-zoom, 1)), 760px); overflow-y: auto; padding: 20px;
   border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--bone); box-shadow: 0 24px 70px rgba(0,0,0,.45); }
 .color-picker-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
 .color-picker-head h2 { margin: 4px 0 0; font-size: 20px; }
@@ -3453,7 +3453,7 @@ h3.article__heading { font-size: 15px; }
    box; JS measures the trigger and sets left/top. */
 .chart-tool-flyout {
   position: fixed; z-index: 130; top: 0; left: 0; inset-inline-start: auto;
-  min-width: min(240px, calc(100vw - 16px)); max-width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  min-width: min(240px, calc(calc(100vw / var(--ui-zoom, 1)) - 16px)); max-width: min(300px, calc(calc(100vw / var(--ui-zoom, 1)) - 16px)); max-height: calc(calc(100vh / var(--ui-zoom, 1)) - 16px);
   padding: 6px; border-radius: 12px;
   border: 1px solid var(--line-strong); background: var(--panel);
   box-shadow: 0 18px 44px #0008; animation: chart-flyout-in .12s ease-out both;
@@ -3520,7 +3520,7 @@ h3.article__heading { font-size: 15px; }
   .chart-tool-flyout {
     inset-inline-start: 8px; inset-inline-end: 8px; top: auto; bottom: 12px;
     left: 8px; right: 8px; width: auto; min-width: 0; max-width: none;
-    max-height: 60vh; z-index: 130;
+    max-height: calc(60vh / var(--ui-zoom, 1)); z-index: 130;
   }
 }
 /* A pinned tool's star fills in — the same filled/outlined language the
@@ -3592,7 +3592,7 @@ h3.article__heading { font-size: 15px; }
   z-index: 9000;
   top: 0;
   left: 0;
-  max-width: min(240px, calc(100vw - 12px));
+  max-width: min(240px, calc(calc(100vw / var(--ui-zoom, 1)) - 12px));
   padding: 6px 9px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--bone) 94%, var(--bg));

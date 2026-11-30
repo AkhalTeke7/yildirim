@@ -8,7 +8,7 @@ export function aggregateHistory(bars, minutes) {
   const out = [];
   for (const b of bars) {
     const t = bucketStart(b.t, m);
-    const prev = out.at(-1);
+    const prev = out[out.length - 1];
     if (!prev || prev.t !== t) {
       if (prev && prev.t >= t) throw new Error('Bars must be ordered');
       out.push({ ...b, t });
@@ -43,7 +43,7 @@ export function mergeAggregated(left, right) {
   if (!left.length) return right.slice();
   if (!right.length) return left.slice();
   const out = left.slice();
-  const last = out.at(-1);
+  const last = out[out.length - 1];
   const first = right[0];
   if (last.t === first.t) {
     out[out.length - 1] = {

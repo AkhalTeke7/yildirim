@@ -115,8 +115,8 @@ const empty = { x: 120, y: 60 };
   // One tap opens its menu. The press only selects; the release is the tap.
   log.selections.length = 0;
   tap(spot);
-  assert.deepEqual(log.selections.map((entry) => `${entry.id}:${entry.reason}`), ['note:press', 'note:tap'],
-    'a single tap on a locked note opens its menu');
+  assert.deepEqual(log.selections.map((entry) => `${entry.id}:${entry.reason}`), ['note:tap'],
+    'a completed click on a locked note selects it and opens its menu once');
   assert.equal(log.boxes.length + log.levels.length, 0);
   // And it keeps answering: the menu is not a one-off.
   tap(empty);
@@ -211,6 +211,8 @@ const empty = { x: 120, y: 60 };
   // Unlocking by id — what the box menu does — makes it draggable again.
   chart.toggleLockById('box');
   await wait();
+  tap(chart.drawingPoint('box')); // selecting is a click; only the next drag moves it
+  await wait();
   drag(chart.drawingPoint('box'), 30, 0);
   await wait();
   assert.notEqual(chart.findDrawing('box').t1, at(238), 'an unlocked rectangle moves');
@@ -258,14 +260,16 @@ const empty = { x: 120, y: 60 };
   await wait();
   const spot = onNote('note');
 
-  // First tap selects the note (a drag may follow); it must not open the box.
+  // First tap selects the visible topmost note (a drag may follow).
   tap(spot);
   assert.equal(log.boxes.length, 0, 'a tap on a note inside a rectangle is not a tap on the rectangle');
   assert.deepEqual(log.selections.at(-1), { id: 'note', ids: ['note'], reason: 'press' });
-  // Second tap is the deliberate one: the note's own menu.
+  // The same spot cycles to the rectangle below, then back to the note above.
+  tap(spot);
+  assert.equal(log.selections.at(-1).id, 'box', 'overlap click cycles to the next drawing below');
   tap(spot);
   assert.equal(log.boxes.length, 0);
-  assert.deepEqual(log.selections.at(-1), { id: 'note', ids: ['note'], reason: 'tap' }, 'the note opens its own menu');
+  assert.deepEqual(log.selections.at(-1), { id: 'note', ids: ['note'], reason: 'press' }, 'cycling back selects the note again');
   // So Delete removes the note — it used to remove the rectangle.
   key('Delete');
   await wait();
@@ -274,8 +278,10 @@ const empty = { x: 120, y: 60 };
 
   // The rectangle itself still answers where nothing lies on it.
   const centre = chart.drawingPoint('box');
-  tap({ x: centre.x + 60, y: centre.y + 40 });
-  assert.equal(log.boxes.pop()?.id, 'box', 'the rectangle still opens its menu');
+  const openBox = { x: centre.x + 60, y: centre.y + 40 };
+  tap(openBox); // first click selects
+  tap(openBox); // second click opens the existing object menu
+  assert.equal(log.boxes.pop()?.id, 'box', 'the selected rectangle still opens its menu');
 
   // The same holds for a locked note over a rectangle: its menu, at once.
   chart.setDrawings([{ id: 'box', tool: 'rect', t1: at(240), t2: at(285), p1: 108, p2: 92 }, note({ locked: true })]);

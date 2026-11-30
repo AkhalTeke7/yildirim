@@ -682,6 +682,33 @@ Failed pairing/alert/journal requests must leave their buttons retryable.
 Real phone pairing, history downloads, AI streaming/provider tests, sound delivery
 and OS clipboard/share permissions still require device/integration testing.
 
+### The television screen
+
+A 75-inch set is where Bento first failed to appear at all: its browser engine
+is older than a phone's (Chromium 92), `matchMedia(...).addEventListener` is not
+a function there, and the throw at module top level left `#bento-root` empty
+over the page colour. Three things now hold, for both styles:
+
+* every media-query listener goes through `onMediaChange()` (`js/viewport.js`,
+  `addListener` fallback) and no module uses `Array.prototype.at`;
+* `bento.html` carries a static "starting" card inside the root that
+  `js/boot-watchdog.js` turns into "This screen did not start" — naming the
+  browser and the failed module, with *Try again* and *Open Classic UI* — when
+  the graph does not come up, so there is always something to press;
+* the document is scaled for the room: `js/ui-scale.js` applies a CSS `zoom`
+  on `<html>` (175 % on a television by default; Display scale in Settings →
+  Appearance for the steps 100–250 %), the viewport units in the stylesheets are
+  divided by `--ui-zoom`, and the chart's backing store carries the factor.
+
+`tools/tests/tv-screen-browser.cjs` proves the three in a real Chromium:
+Chromium 92's surface (no MQL change listener, no `Array.at`, no
+`Object.hasOwn`) boots Bento and Classic, the television user agent gets 175 %
+with the chart crisp and inside its card, the scale control writes the browser,
+a desktop agent keeps 100 %, an engine reporting layout-px rects places a
+tooltip inside the window, and an aborted `desktop.js` yields the watchdog card
+and its way to Classic. It uses the same `playwright-core` + `@sparticuz/chromium`
+install as the test above and honours `TV_PREVIEW_URL` / `TV_SCREENSHOTS`.
+
 
 ### Reference comparison and verification limits
 

@@ -586,7 +586,7 @@ function snapshotIntervalMs(snapshot) {
   const mins = raw.match(/^(\d+)M?$/);
   if (mins) return Number(mins[1]) * 60_000;
   const candles = snapshot?.candles || [];
-  return candles.length > 1 ? Math.max(1, candles.at(-1).t - candles.at(-2).t) : 60_000;
+  return candles.length > 1 ? Math.max(1, candles[candles.length - 1].t - candles[candles.length - 2].t) : 60_000;
 }
 
 /** Same plan detection, verdict, attachments and payload as Classic's sheet. */
@@ -870,6 +870,7 @@ export function openInboxArticleSheet(ctx, item, onRead = null, workerOrigin = A
   };
   const options = article.options || {};
   const sheet = bentoSheet({ eyebrow: article.category?.label || 'Announcement', title: item.title || 'Inbox', onClose });
+  sheet.panel.classList.add('b-inbox-article-sheet');
   sheet.root.lang = article.lang || '';
   sheet.root.dir = article.dir || (article.lang === 'fa' || article.lang === 'ar' ? 'rtl' : 'ltr');
 
@@ -936,17 +937,6 @@ export function openInboxArticleSheet(ctx, item, onRead = null, workerOrigin = A
   const ctas = (article.cta || []).map((cta) => btn(cta.label, {
     wide: true, variant: cta.style === 'primary' ? 'violet' : 'ghost', onClick: () => runAction(cta.action),
   }));
-  const shareText = [
-    item.title,
-    article.lead,
-    (article.cta || []).find((cta) => cta.action?.type === 'url')?.action.url
-      || (/^https:\/\//.test(item.url || '') ? item.url : ''),
-  ].filter(Boolean).join('\n\n');
-  const share = () => {
-    if (navigator.share) navigator.share({ text: shareText }).catch(() => {});
-    else if (navigator.clipboard) navigator.clipboard.writeText(shareText).catch(() => {});
-  };
-
   sheet.repaint(
     crumb('Inbox', () => sheet.close()),
     titleRow(item.title || 'Announcement'),
@@ -960,8 +950,7 @@ export function openInboxArticleSheet(ctx, item, onRead = null, workerOrigin = A
     article.author?.name ? hint(`By ${article.author.name}`) : null,
     article.lead ? hint(article.lead) : null,
     ...blocks,
-    ...ctas,
-    options.showShare !== false ? btn('Share', { wide: true, variant: 'ghost', onClick: share }) : null);
+    ...ctas);
   if (!item.read) {
     report(ctx, () => markInboxRead([item.id]), 'Marked as read').then(async (answer) => {
       if (answer.ok) { item.read = true; await onRead?.(answer.result); }
@@ -1144,7 +1133,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     return mergeAggregated(context, aggregateHistory(bars, timeframe));
   }
   function progress(visible) {
-    const last = bars.at(-1) || visible.at(-1);
+    const last = bars[bars.length - 1] || visible[visible.length - 1];
     const span = sessionEnd && sessionStart ? sessionEnd - sessionStart : 0;
     return { last, ratio: span > 0 && last
       ? Math.max(0, Math.min(1, (last.t - sessionStart) / span)) : 0 };
@@ -1183,11 +1172,11 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   }
   function currentSimulation() {
     settleOpenPosition();
-    const last = bars.at(-1);
+    const last = bars[bars.length - 1];
     // Mark to market from the newest revealed close; the position's own
     // lastProcessedTime can lag a paint behind the tape.
     if (position && last) return { ...closeHistoryTrade({ ...position, lastProcessedTime: last.t }, last), open: true, uncertain };
-    return trades.at(-1) || null;
+    return trades[trades.length - 1] || null;
   }
   function simulationAction(action) {
     if (busy || running) return;
@@ -1195,7 +1184,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     paint();
   }
   function openPosition(side) {
-    position = openHistoryTrade(side, bars.at(-1), Number(simulationDraft.quantity),
+    position = openHistoryTrade(side, bars[bars.length - 1], Number(simulationDraft.quantity),
       simulationDraft.stop.trim() ? Number(simulationDraft.stop) : null,
       simulationDraft.target.trim() ? Number(simulationDraft.target) : null,
       Number(simulationDraft.spread), Number(simulationDraft.fee));
@@ -1204,7 +1193,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   }
   function closePosition() {
     if (!position) return;
-    const trade = { ...closeHistoryTrade(position, bars.at(-1)), uncertain };
+    const trade = { ...closeHistoryTrade(position, bars[bars.length - 1]), uncertain };
     trades.push(trade); if (uncertain) uncertainCount += 1;
     position = null; uncertain = false;
     setMessage(`Closed simulated position · net ${trade.net.toFixed(2)} quote currency`);
@@ -1212,7 +1201,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   function paintInspector() {
     if (!host?.inspector || !started) return;
     const simulation = currentSimulation();
-    const last = bars.at(-1);
+    const last = bars[bars.length - 1];
     const percent = simulation ? 100 * simulation.net / (simulation.position.entry * simulation.position.quantity) : null;
     const numeric = (value) => Number.isFinite(value) ? Number(value).toFixed(2) : '—';
     render(host.inspector,
@@ -1233,10 +1222,10 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
             [btn('Open long', { sm: true, disabled: busy || running, onClick: () => simulationAction(() => openPosition('LONG')) }),
              btn('Open short', { sm: true, variant: 'ghost', disabled: busy || running, onClick: () => simulationAction(() => openPosition('SHORT')) })],
           position ? btn('Move levels', { sm: true, variant: 'ghost', disabled: busy || running, onClick: () => simulationAction(() => {
-            const updated = openHistoryTrade(position.side, bars.at(-1), position.quantity,
+            const updated = openHistoryTrade(position.side, bars[bars.length - 1], position.quantity,
               simulationDraft.stop.trim() ? Number(simulationDraft.stop) : null,
               simulationDraft.target.trim() ? Number(simulationDraft.target) : null, position.spread, position.fee);
-            position = { ...position, stop: updated.stop, target: updated.target, levelsChangedAt: bars.at(-1)?.t ?? position.openedTime };
+            position = { ...position, stop: updated.stop, target: updated.target, levelsChangedAt: bars[bars.length - 1]?.t ?? position.openedTime };
             setMessage('Simulated stop and target updated; entry and fees are unchanged.');
           }) }) : null)),
       tile({ tone: 'lime', wide: true, pad: 'lg' }, label('Replay journal'),
@@ -1524,14 +1513,14 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   }
   async function advance(allowGap = false, steps = 1) {
     if (busy || !bars.length || disposed) return false;
-    if (bars.at(-1).t >= sessionEnd) {
+    if (bars[bars.length - 1].t >= sessionEnd) {
       running = false;
       setMessage('End of the selected replay period.');
       return false;
     }
     busy = true;
     try {
-      const previous = bars.at(-1);
+      const previous = bars[bars.length - 1];
       const data = await request('next', {
         after: previous.t, timeframeMinutes: timeframe, positionOpen: !!position,
         allowGap, steps, endExclusive: sessionEnd,

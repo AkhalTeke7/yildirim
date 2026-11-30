@@ -3,6 +3,7 @@
  * No Android resources or Classic dashboard styles are involved. */
 import { appIcon, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, openSheet, render } from './kit.js';
 import { BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
+import { onMediaChange, viewportWidth } from '../viewport.js';
 
 export const region = (name, ...children) => el('div', { class: `b-region b-region--${name}`, dataset: { region: name } }, ...children);
 // Independent columns prevent a long inspector/library from distributing its
@@ -21,7 +22,9 @@ function arrangeColumns(host) {
   if (!state) return;
   const { name, nodes } = state;
   const plan = COLUMN_PLANS[name];
-  const grouped = !host.classList.contains('b-chart-embedded') && plan && window.innerWidth >= plan.min;
+  // The window in layout px, so a television's UI scale is not read as a wider
+  // window than the columns actually have.
+  const grouped = !host.classList.contains('b-chart-embedded') && plan && viewportWidth() >= plan.min;
   host.classList.toggle('has-workspace-columns', Boolean(grouped));
   if (!grouped) { host.replaceChildren(...nodes); return; }
   const groups = new Map();
@@ -38,8 +41,11 @@ function arrangeColumns(host) {
   }
   host.replaceChildren(...output);
 }
+// `MediaQueryList.addEventListener` only exists from Chromium 93; calling it at
+// module top level on an older television browser throws before anything is
+// drawn. `onMediaChange` falls back to `addListener` there.
 for (const breakpoint of [721, 1024]) {
-  window.matchMedia(`(min-width: ${breakpoint}px)`).addEventListener('change', () => {
+  onMediaChange(`(min-width: ${breakpoint}px)`, () => {
     document.querySelectorAll('.b-workspace').forEach(arrangeColumns);
   });
 }
@@ -138,8 +144,5 @@ export function pairingIntro() {
 
 /** Lazy desktop workspaces also initialize after resizing a handset window. */
 export function onDesktopEnter(callback) {
-  const media = window.matchMedia('(min-width: 721px)');
-  const changed = () => { if (media.matches) callback(); };
-  media.addEventListener('change', changed);
-  return () => media.removeEventListener('change', changed);
+  return onMediaChange('(min-width: 721px)', (media) => { if (media.matches) callback(); });
 }

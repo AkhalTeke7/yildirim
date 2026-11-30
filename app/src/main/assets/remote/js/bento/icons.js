@@ -401,4 +401,5 @@ export const ICON_NAMES = Object.keys(PATHS);
 /** The names the approved sheet draws; `ICON_NAMES` is still the whole vocabulary. */
 export const SHEET_ICON_NAMES = SHEET_NAMES;
 /** True when the icon is drawn by the sheet itself, not by the kit's fallback line. */
-export const onSheet = (name) => Object.hasOwn(SHEET, name);
+// `Object.hasOwn` is Chromium 93+; the call form reads the same on every engine.
+export const onSheet = (name) => Object.prototype.hasOwnProperty.call(SHEET, name);

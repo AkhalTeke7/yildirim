@@ -51,6 +51,9 @@ class PriceAlertApp : Application() {
     /** Split view: the extra panes around [chartFeed], which stays pane 0. */
     lateinit var chartPanes: ChartPanes
         private set
+    /** Remote-browser split panes must not alter the phone's selected layout. */
+    lateinit var webChartPanes: ChartPanes
+        private set
     lateinit var eventsApi: EventsApi
         private set
     lateinit var botDelivery: BotDeliveryApi
@@ -152,6 +155,9 @@ class PriceAlertApp : Application() {
         }
         chartFeed = TradingViewChartFeed(http, secondCandleStore = secondCandles)
         chartPanes = ChartPanes(http, chartFeed)
+        // Browser split layout has its own pane set; opening a web multi-chart
+        // view must never allocate/close the phone's Compose panes.
+        webChartPanes = ChartPanes(http, chartFeed)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)

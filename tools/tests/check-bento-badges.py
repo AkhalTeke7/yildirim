@@ -101,7 +101,10 @@ assert "'trend'" not in dossier_js and "icon('trend', " not in (
 # The requested instrument grid uses a consistent two-character ticker mark,
 # including crypto pairs: BTCUSD must not inherit USD's generic dollar sign.
 assert "glyphIcon: 'plus'" not in market_js and "glyphIcon: 'trend'" not in market_js
-assert "base.slice(0, 2)" in market_js and "split(':').at(-1)" in market_js
+# `Array.prototype.at` is Chromium 92+ and died on television browsers; the
+# bracket form is the same last segment.
+assert "base.slice(0, 2)" in market_js and "split(':')" in market_js
+assert "symbolParts[symbolParts.length - 1]" in market_js and ".at(" not in market_js
 assert "base.take(2)" in design_kt and "symbol.substringAfter(':')" in design_kt
 assert 'ticker.contains("USD") -> "$"' not in design_kt
 

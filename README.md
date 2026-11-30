@@ -701,6 +701,23 @@ is *not* enough, because Node reads a bare `.js` file as CommonJS, where a top-l
 of endpoints the Markets page calls, which is how a chart that will not mount can be
 seen — and fixed — without an Android build or a phone.
 
+```bash
+node tools/tests/tv-screen-browser.cjs      # the living-room television, in a real Chromium
+python3 tools/zoom-aware-viewport-units.py --check   # every vh/vw/dvh is divided by the UI scale
+```
+
+A television is the one screen the dashboard has that is *bigger* than a phone
+and *older* than one: its browser is often Chromium 92, where
+`matchMedia(...).addEventListener` throws and one throw at module top level is
+an empty page. `tv-screen-browser.cjs` (same `playwright-core` +
+`@sparticuz/chromium` install as the Bento test, `TV_PREVIEW_URL` to reuse a
+running development preview) emulates that engine and boots both documents,
+then checks the automatic television scale (`data-ui-scale="175"`, one-screen-tall
+panels, a chart backing store that carries the factor), the manual Display scale
+setting, the pre-Chromium-128 rect space, and that a module graph that cannot
+load shows the boot watchdog's card instead of a blank root. The scale itself is
+`js/ui-scale.js`; `docs/responsive-layout.md` explains the mechanism.
+
 ## Symbol check before building
 
 `tools/check-symbols.py` runs in about a second with no Android SDK and catches the

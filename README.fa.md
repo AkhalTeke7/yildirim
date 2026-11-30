@@ -640,6 +640,21 @@ node tools/preview-dashboard.mjs          # داشبورد در مرورگر د�
 است. `preview-dashboard.mjs` پوشه‌ی `assets/remote/` و همان چند endpoint صفحه‌ی Markets
 را سرو می‌کند، تا چارتی که بالا نمی‌آید بدون بیلد اندروید و بدون گوشی دیده و درست شود.
 
+```bash
+node tools/tests/tv-screen-browser.cjs      # تلویزیون نشیمن، در یک Chromium واقعی
+python3 tools/zoom-aware-viewport-units.py --check   # هر vh/vw/dvh بر مقیاس UI تقسیم شده است
+```
+
+تلویزیون تنها صفحه‌ای است که از گوشی *بزرگ‌تر* و از آن *قدیمی‌تر* است: مرورگرش معمولاً
+Chromium 92 است، جایی که `matchMedia(...).addEventListener` وجود ندارد و یک خطا در سطح
+ماژول یعنی صفحه‌ی خالی. `tv-screen-browser.cjs` (با همان نصب `playwright-core` و
+`@sparticuz/chromium` که تست Bento لازم دارد، و با `TV_PREVIEW_URL` برای استفاده از
+پیش‌نمایش در حال اجرا) آن موتور را شبیه‌سازی می‌کند و هر دو سند را بالا می‌آورد، سپس
+مقیاس خودکار تلویزیون (`data-ui-scale="175"`، پنل‌های به ارتفاع یک صفحه، بوم چارت با
+وضوح کامل)، تنظیم دستی Display scale، فضای rect موتورهای پیش از Chromium 128، و کارت
+watchdog به‌جای صفحه‌ی خالی را بررسی می‌کند. خود مقیاس در `js/ui-scale.js` است و
+مکانیزم آن در `docs/responsive-layout.md` توضیح داده شده.
+
 ## بررسی نمادها قبل از بیلد
 
 اسکریپت `tools/check-symbols.py` در حدود یک ثانیه و بدون نیاز به Android SDK

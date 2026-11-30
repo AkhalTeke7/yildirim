@@ -250,9 +250,9 @@ export function articleModal(item, { workerOrigin = '', onRoute = null, onClose 
     rune: article.category?.label || null,
     body,
     onClose,
-    actions: article.options.showShare
-      ? [el('button', { class: 'button button--quiet', type: 'button', onClick: () => share(item, article) }, el('span', { text: 'Share' }))]
-      : null,
+    // Inbox announcements are read-only content. Do not expose a native Share
+    // action here; the article body and its explicit CTAs are the supported paths.
+    actions: null,
   });
   return panel;
 }

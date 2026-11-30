@@ -204,7 +204,11 @@ assert 'BentoChip("Classic"' not in bento_drawer
 assert "Interface style" not in bento_server, "Desktop mode repeats the settings page"
 assert "Interface style" not in web_bento_drawer
 assert "switchUi(" not in web_classic_settings, "the classic page repeats the UI switch"
-assert "switchUi(" not in web_bento_drawer
+# The shell itself may only mention the switch in its dead-end recovery card
+# (a boot failure offers "Open Classic UI"); the drawer and menu never do.
+assert web_bento_drawer.count("switchUi(") == 1, "the shell offers the UI switch outside its recovery card"
+assert "import { switchUi }" in web_bento_drawer and "onClick: () => switchUi('classic')" in web_bento_drawer
+assert "Interface style" not in web_bento_drawer
 # The one surviving switch, in Bento's Appearance page, delegates to the
 # shared renderer whose buttons switch in both directions.
 assert "createStyleChoices()" in web_bento_settings

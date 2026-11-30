@@ -126,6 +126,7 @@ class RemoteSync(
         runCatching { app.tradingViewFeed.release(feedOwner) }
             .onFailure { Log.w(TAG, "could not release the quote feed", it) }
         closeRemoteChart()
+        app.webChartPanes.setLayout(com.pricealert.dossier.data.local.ChartPaneLayout.SINGLE)
         Log.i(TAG, "live sync stopped")
     }
 
@@ -188,7 +189,7 @@ class RemoteSync(
      * collector, because [collectLatest] sees the shorter list.
      */
     private fun collectPanes(): Job = scope.launch {
-        app.chartPanes.extra.collectLatest { feeds ->
+        app.webChartPanes.extra.collectLatest { feeds ->
             coroutineScope {
                 feeds.forEachIndexed { offset, feed ->
                     launch {

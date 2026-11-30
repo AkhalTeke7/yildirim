@@ -149,3 +149,61 @@ export function createStyleChoices() {
   }
   return grid;
 }
+
+/* ------------------------------------------------------------------ scale */
+
+/** The steps the Display scale control offers; `auto` is listed first. */
+export const UI_SCALES = [100, 125, 150, 175, 200, 250];
+
+/**
+ * The Display scale control, the same in both documents. The scale itself is
+ * owned by `js/ui-scale.js` (a classic script that runs before first paint and
+ * knows whether this screen is a television); this only offers its steps and
+ * shows which one is in effect. A step is applied at once — the page under the
+ * pointer grows — and kept in this browser.
+ */
+export function createScaleChoices() {
+  const scale = typeof window !== 'undefined' ? window.YildirimScale : null;
+  const wrap = document.createElement('div');
+  wrap.className = 'ui-scale';
+  const row = document.createElement('div');
+  row.className = 'ui-scale-grid';
+  const note = document.createElement('p');
+  note.className = 'ui-scale-note';
+  if (!scale || typeof scale.set !== 'function') {
+    note.textContent = 'The display scale is not available in this browser.';
+    wrap.append(row, note);
+    return wrap;
+  }
+  if (!scale.supportsZoom()) {
+    note.textContent = 'This browser cannot scale the page; zoom it from its own menu instead.';
+    wrap.append(row, note);
+    return wrap;
+  }
+  const options = [{ id: 'auto', label: 'Auto' }, ...UI_SCALES.map((step) => ({ id: String(step), label: `${step}%` }))];
+  const buttons = new Map();
+  const paint = () => {
+    const stored = String(scale.stored() || 'auto');
+    for (const [id, button] of buttons) button.setAttribute('aria-pressed', String(id === stored));
+    const percent = scale.current();
+    const television = scale.isTv();
+    note.textContent = television
+      ? `Television detected: ${stored === 'auto' ? 'Auto' : 'the chosen step'} draws this screen at ${percent}%.`
+      : (stored === 'auto'
+        ? `Auto keeps 100% here and scales up on a television. Currently ${percent}%.`
+        : `This screen is drawn at ${percent}%.`);
+  };
+  for (const option of options) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ui-scale-choice';
+    button.textContent = option.label;
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => { scale.set(option.id); paint(); });
+    buttons.set(option.id, button);
+    row.append(button);
+  }
+  paint();
+  wrap.append(row, note);
+  return wrap;
+}

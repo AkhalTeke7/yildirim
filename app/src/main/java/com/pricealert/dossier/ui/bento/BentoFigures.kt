@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -732,71 +733,79 @@ fun BentoCalendar(
     repeat(offset) { cells.add(null) }
     (1..count).forEach { cells.add(it) }
     while (cells.size % 7 != 0) cells.add(null)
+    val byDay = days.associateBy { it.day }
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val gap = if (maxWidth / density.fontScale < 320.dp) 3.dp else 5.dp
-        val cellWidth = (maxWidth - gap * 6) / 7
-        // Allocate separate, font-scale-aware lines instead of pinning two texts
-        // to opposite corners of a fixed square (which made them overlap).
-        val cellHeight = maxOf(48.dp, with(density) { 14.sp.toDp() + 11.sp.toDp() + 14.dp })
-        val weekdayNames = if (cellWidth / density.fontScale < 30.dp)
+        val gap = if (maxWidth / density.fontScale < 360.dp) 3.dp else 6.dp
+        val weekdayNames = if ((maxWidth - 7 * gap) / 7 / density.fontScale < 34.dp)
             listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
         else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        val cellHeight = maxOf(52.dp, with(density) { 14.sp.toDp() + 11.sp.toDp() + 16.dp })
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
                 weekdayNames.forEach { name ->
-                    Text(
-                        name.uppercase(Locale.US), Modifier.weight(1f),
+                    Text(name.uppercase(Locale.US), Modifier.weight(1f),
                         fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
-                        fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
+                        fontSize = 8.sp, lineHeight = 11.sp, letterSpacing = 0.sp,
                         color = b.inkDim, textAlign = TextAlign.Center,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                    )
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
+                Text("WEEK", Modifier.weight(.92f), fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.SemiBold, fontSize = 7.sp, lineHeight = 11.sp,
+                    color = b.inkDim, textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
             }
-            cells.chunked(7).forEach { week ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            cells.chunked(7).forEachIndexed { weekIndex, week ->
+                val total = week.mapNotNull { day -> day?.let(byDay::get) }.sumOf { it.pnl }
+                val hasResult = week.any { day -> day != null && byDay.containsKey(day) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
                     week.forEach { day ->
                         if (day == null) Box(Modifier.weight(1f).height(cellHeight))
                         else {
-                            val entry = days.firstOrNull { it.day == day }
+                            val entry = byDay[day]
                             val isToday = day == today
                             val bg = when {
-                                entry != null && entry.pnl > 0 -> b.accent
-                                entry != null && entry.pnl < 0 -> b.plum
-                                else -> b.surface2
-                            }
-                            val fg = when {
-                                entry != null && entry.pnl > 0 -> b.onAccent
-                                entry != null && entry.pnl < 0 -> b.onPlum
-                                else -> b.inkSoft
+                                entry != null && entry.pnl > 0 -> b.accent.copy(alpha = if (entry.pnl >= 4.0) .23f else .12f)
+                                entry != null && entry.pnl < 0 -> b.rose.copy(alpha = .12f)
+                                entry != null -> b.ink.copy(alpha = .045f)
+                                else -> b.surface2.copy(alpha = .48f)
                             }
                             val description = if (entry == null) "$year-$month-$day, no trades"
                                 else "$year-$month-$day, ${entry.count} trades, ${String.format(Locale.US, "%+.2f", entry.pnl)} percent"
                             Column(
                                 Modifier.weight(1f).height(cellHeight)
-                                    .clip(RoundedCornerShape(10.dp)).background(bg)
-                                    .border(if (isToday) 2.dp else 0.dp,
-                                        if (isToday) b.accent else Color.Transparent, RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(11.dp)).background(bg)
+                                    .border(if (isToday) 1.5.dp else .5.dp,
+                                        if (isToday) b.accent.copy(alpha = .8f) else b.ink.copy(alpha = .06f), RoundedCornerShape(11.dp))
                                     .clickableNoRipple { onPick(day, entry) }
                                     .semantics(mergeDescendants = true) { contentDescription = description }
-                                    .padding(horizontal = 3.dp, vertical = 4.dp),
+                                    .padding(horizontal = 5.dp, vertical = 5.dp),
                                 verticalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(
-                                    day.toString(), fontFamily = Dossier.fonts.spaceGrotesk,
-                                    fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp,
-                                    color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono,
+                                        fontWeight = FontWeight.Medium, fontSize = 10.sp, lineHeight = 12.sp,
+                                        color = b.inkSoft, maxLines = 1, softWrap = false)
+                                    if (isToday) Box(Modifier.size(4.dp).clip(CircleShape).background(b.accent))
+                                }
                                 if (entry != null) {
-                                    Text(
-                                        calendarCellPnl(entry.pnl), fontFamily = Dossier.fonts.jetbrainsMono,
-                                        fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp,
-                                        color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Text(calendarCellPnl(entry.pnl), Modifier.fillMaxWidth(),
+                                        fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
+                                        fontSize = 8.sp, lineHeight = 10.sp,
+                                        color = if (entry.pnl < 0) b.rose else b.accent,
+                                        textAlign = TextAlign.End, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
+                    }
+                    Column(Modifier.weight(.92f).height(cellHeight).clip(RoundedCornerShape(11.dp))
+                        .background(b.ink.copy(alpha = .035f)).padding(horizontal = 2.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                        Text("W${weekIndex + 1}", fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontWeight = FontWeight.Medium, fontSize = 8.sp, color = b.inkDim, maxLines = 1)
+                        Text(if (hasResult) calendarCellPnl(total) else "—", fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontWeight = FontWeight.SemiBold, fontSize = 8.sp,
+                            color = if (!hasResult) b.inkDim else if (total < 0) b.rose else b.accent,
+                            textAlign = TextAlign.Center, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

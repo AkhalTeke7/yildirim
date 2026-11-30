@@ -215,7 +215,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     // the live feed, and the progress/controls only make sense for revealed bars.
     if (!bars.length && !context.length && !started) return;
     const visible = mergeAggregated(context, aggregateHistory(bars, timeframe));
-    const last = bars.at(-1) || visible.at(-1);
+    const last = bars[bars.length - 1] || visible[visible.length - 1];
     // Progress measures the replay from the chosen start, not the lookback.
     const span = sessionEnd && sessionStart ? sessionEnd - sessionStart : 0;
     const ratio = span > 0 && last ? Math.max(0, Math.min(1, (last.t - sessionStart) / span)) : 0;
@@ -464,7 +464,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
   async function advance(allowGap = false, steps = 1) {
     if (busy || !bars.length || disposed) return false;
     // However long the session plays, the reserved day is never revealed.
-    if (bars.at(-1).t >= sessionEnd) {
+    if (bars[bars.length - 1].t >= sessionEnd) {
       running = false;
       setMessage('End of the selected replay period.');
       paint();
@@ -472,7 +472,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     }
     busy = true;
     try {
-      const previous = bars.at(-1);
+      const previous = bars[bars.length - 1];
       // During Play the phone ships the whole speed burst in one response,
       // so speed is real speed, not a half-second HTTP handshake per candle.
       const data = await request('next', {

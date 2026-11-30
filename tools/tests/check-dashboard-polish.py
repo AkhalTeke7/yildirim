@@ -27,7 +27,8 @@ assert 'border-radius: 999px' in released
 assert 'color: var(--red);' in released
 
 # AI console: the reference's light editorial sheet — vertical skill rail, serif hero, dock.
-assert '.remote-ai { display: grid; grid-template-columns: clamp(232px, 23vw, 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }' in styles
+# (viewport units are divided by the UI scale; see tools/zoom-aware-viewport-units.py)
+assert '.remote-ai { display: grid; grid-template-columns: clamp(232px, calc(23vw / var(--ui-zoom, 1)), 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(calc(100vh / var(--ui-zoom, 1)) - 62px);  height: calc(calc(100dvh / var(--ui-zoom, 1)) - 62px); min-height: 560px; overflow: hidden; }' in styles
 assert '.remote-ai .ai-sheet-head { grid-column: 1 / -1; }' in styles
 assert '.ai-dossier-chips .ai-cache-bar' in styles and '.ai-dossier-chips .ai-cache-btn' in styles
 rail = styles.split('.remote-ai .ai-rail { display: flex; flex-direction: column;', 1)[1].split('}', 1)[0]
@@ -37,9 +38,9 @@ assert '.remote-ai .ai-skill-new {' in styles and '.remote-ai .ai-newchat {' in 
 assert '.remote-ai .ai-cache-bar' in styles and '.remote-ai .ai-cache-btn' in styles
 assert '.remote-ai .ai-sheet-head__rune' in styles and '.remote-ai .ai-hero-kicker' in styles
 assert '.ai-prompt::after' in styles
-assert '.remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, 2.4vw, 36px) 12px;' in styles
+assert '.remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, calc(2.4vw / var(--ui-zoom, 1)), 36px) 12px;' in styles
 assert 'min-height: 44px;' in styles.split('.remote-ai .ai-compose-row textarea {', 1)[1].split('}', 1)[0]
-assert '.remote-ai .ai-thread { padding: 14px clamp(14px, 3vw, 48px); }' in styles
+assert '.remote-ai .ai-thread { padding: 14px clamp(14px, calc(3vw / var(--ui-zoom, 1)), 48px); }' in styles
 
 # Starred tools: icon-only, compact, left-glued and vertical drag only.
 assert 'chart-pinned-tool__label' not in markets

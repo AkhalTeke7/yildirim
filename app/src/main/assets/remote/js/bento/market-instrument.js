@@ -5,7 +5,8 @@ import { classicIcon } from '../ui.js';
 /** Each instrument wears the first two letters of its own ticker, not the
  * quote currency's generic dollar sign. Shared with the native market picker. */
 function identity(pair = {}) {
-  const ticker = String(pair.symbol || '').split(':').at(-1).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  const symbolParts = String(pair.symbol || '').split(':');
+  const ticker = symbolParts[symbolParts.length - 1].replace(/[^a-z0-9]/gi, '').toUpperCase();
   const name = String(pair.pair || '').split('/')[0].replace(/[^a-z0-9]/gi, '').toUpperCase();
   const base = ticker || name;
   return base ? { glyph: base.slice(0, 2) } : { glyphIcon: 'globe' };

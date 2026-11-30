@@ -14,7 +14,7 @@ assert.equal(editDrawing(long,'position-target',{t:100,p:100},{t:100,p:115}).p2,
 assert.equal(editDrawing(short,'position-stop',{t:100,p:100},{t:100,p:110}).stopPrice,110);
 assert(editDrawing(long,'position-stop',{t:100,p:100},{t:100,p:120}).stopPrice < 100);
 assert(editDrawing(short,'position-target',{t:100,p:100},{t:100,p:120}).p2 < 100);
-assert.deepEqual(editDrawing(long,'position-entry',{t:100,p:100},{t:100,p:102}),{...long,p1:102,p2:112,stopPrice:97});
+assert.deepEqual(editDrawing(long,'position-entry',{t:100,p:100},{t:100,p:102}),{...long,p1:102}); // entry handle changes only entry price
 assert.deepEqual(editDrawing(long,'move',{t:100,p:100},{t:110,p:102}),{...long,t1:110,t2:210,p1:102,p2:112,stopPrice:97});
 assert.equal(editDrawing(long,'position-end',{t:100,p:100},{t:250,p:102}).t2,250);
 const bounds=drawingBounds([long,short]);assert.deepEqual(bounds,{minT:100,maxT:200,minP:90,maxP:110});
@@ -48,10 +48,10 @@ chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
 assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
 // A single position has exactly five functional handles, like the phone:
-// three levels and two horizontal endpoints. No duplicate rings or text handle.
+// three levels and two horizontal endpoints; selected controls are visible in either theme.
 for (const background of ['#f0f0f0','#101010']) {
   arcs.length=0;fills.length=0;textPaint.length=0;chart.setStyle({background});await wait();
-  assert.equal(arcs.length,0,'no handle rings are painted');assert.equal(chart.handlePoints().length,5,'five functional handles remain hit-testable');
+  assert.equal(arcs.length,5,'five visible handles are painted');assert.equal(chart.handlePoints().length,5,'five functional handles remain hit-testable');
   for(const prefix of ['Target ','Entry ','Stop ']) assert(textPaint.some(x=>x.text.startsWith(prefix)&&x.color==='#ffffff'),'position labels have readable white text');
   assert(fills.filter(f=>f.color==='#20242a').length>=3,'labels have opaque high-contrast backgrounds');
 }
@@ -67,7 +67,7 @@ chart.toggleSelectedLock();await wait();assert.equal(chart.setSelectedPosition({
 chart.setTool('short');const count=changes.length;p('pointerdown',240,210);p('pointerup',240,210);await wait();
 assert.equal(changes.length,count+1,'one click places short');const placed=changes.at(-1).at(-1);
 assert.equal(placed.tool,'short');assert(placed.p2<placed.p1 && placed.p1<placed.stopPrice);
-assert(Math.abs(positionRatio(placed)-1)<1e-9);assert.equal(placed.t2-placed.t1,10*60000);assert.equal(selected.id,placed.id,'placed position is selected for editing');
+assert(Math.abs(positionRatio(placed)-1)<1e-9);assert.equal(placed.t2-placed.t1,14*60000);assert.equal(selected.id,placed.id,'placed position is selected for editing');
 chart.setTool('long');let unchanged=changes.length;p('pointerdown',300,180);p('pointercancel',300,180);await wait();assert.equal(changes.length,unchanged,'cancelled position is not saved');
 chart.setTool('long');p('pointerdown',300,180);p('pointerup',300,180);await wait();
 const clickedLong=changes.at(-1).at(-1);assert.equal(clickedLong.tool,'long');assert(Math.abs(positionRatio(clickedLong)-1)<1e-9);

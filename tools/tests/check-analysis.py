@@ -55,6 +55,13 @@ for field in ("maxDrawdown", "avgR", "rTrades", "longPnl", "shortPnl", "sessionB
         f"{field} is not serialised for the dashboard"
     )
 assert "avgR" in view and "maxDrawdown" in view, "the page must print what it asks for"
+# Chart-created trade rows may store risk as a reward:risk ratio. Average R must
+# derive the realized multiple from entry/stop/exit prices before falling back to
+# manually recorded risk and P&L.
+assert "val priceRisk = if (entry != null && stop != null) kotlin.math.abs(entry - stop) else null" in models
+assert "val reward = if (trade.direction.equals(\"Short\", ignoreCase = true)) entry - exit else exit - entry" in models
+assert "reward / priceRisk" in models
+assert "val risk = journalPnl(trade.risk)" in models and "pnl / risk" in models
 
 # 3. Buckets carry their own gross legs, which is how the table prints a PF.
 assert "grossProfit: Double = 0.0" in models and "grossLoss: Double = 0.0" in models

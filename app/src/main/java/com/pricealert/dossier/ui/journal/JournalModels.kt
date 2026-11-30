@@ -522,9 +522,25 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         maxDrawdown = maxOf(maxDrawdown, peak - value)
     }
     val rMultiples = trades.mapNotNull { trade ->
-        val risk = journalPnl(trade.risk)
-        val pnl = journalPnl(trade.pnl)
-        if (risk != null && risk > 0.0 && pnl != null) pnl / risk else null
+        if (journalOutcome(trade) !in decided) return@mapNotNull null
+        // Chart-created dossiers already carry the full price plan. Calculate R
+        // from those levels first: older web clients stored `risk` as `1:2.0`
+        // (reward:risk), which is intentionally not a numeric risk amount and
+        // used to leave every such trade out of Average R.
+        val entry = journalPnl(trade.entry)
+        val stop = journalPnl(trade.stop)
+        val exit = journalPnl(trade.exit)
+        val priceRisk = if (entry != null && stop != null) kotlin.math.abs(entry - stop) else null
+        if (entry != null && exit != null && priceRisk != null && priceRisk > 0.0) {
+            val reward = if (trade.direction.equals("Short", ignoreCase = true)) entry - exit else exit - entry
+            reward / priceRisk
+        } else {
+            // Manual entries may record risk and realised P&L as percentages or
+            // currency values without a stop. Keep those usable as before.
+            val risk = journalPnl(trade.risk)
+            val pnl = journalPnl(trade.pnl)
+            if (risk != null && risk > 0.0 && pnl != null) pnl / risk else null
+        }
     }
     val sessionOrder = MarketSessions.ALL.map { it.city }
     val sessionBuckets = bucketsBy { trade ->

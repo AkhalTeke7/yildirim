@@ -47,15 +47,17 @@ assert ".b-desktop-header .b-eyebrow { font-size: 9.5px; }" in desktop_css, (
     "the desktop's 8px header eyebrow steps up with it"
 )
 # The display end keeps its clamp: this was a legibility change, not a redesign.
-assert "font-size: clamp(30px, 9.4vw, 42px)" in css, "titles keep their clamp"
+# (viewport units are divided by the UI scale; see tools/zoom-aware-viewport-units.py)
+assert "font-size: clamp(30px, calc(9.4vw / var(--ui-zoom, 1)), 42px)" in css, "titles keep their clamp"
 assert design_kt.count("fontSize = 11.sp") >= 3, "the phone's label / mono / eyebrow step up too"
 assert "fontSize = 14.sp,\n        lineHeight = 21.sp," in design_kt, "and so does its body copy"
 assert "letterSpacing = 1.7.sp," in design_kt, "with the tracking eased as the size grows"
 
 # ------------------------------------------------------------ how a page loads
-assert "await Promise.all([getStatus(), getFeatures()])" in app_js, (
-    "boot asks both questions at once, not one after the other"
-)
+# The feature registry needs the pairing token, so status is asked first; both
+# answers are bounded by a timeout so a dead socket cannot hold the gate.
+assert "answer = await withTimeout(getStatus()" in app_js, "boot asks the phone for its status first"
+assert "if (answer.paired) payload = await withTimeout(getFeatures()" in app_js, "and for the features once paired"
 assert "function prefetchViews()" in app_js and "requestIdleCallback" in app_js, (
     "every destination's module is warmed while the phone is idle"
 )

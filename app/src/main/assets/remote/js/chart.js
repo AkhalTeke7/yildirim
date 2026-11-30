@@ -962,11 +962,11 @@ function buildDrawing(kind, a, b) {
     let best = null;
     let bestDistance = tolerance;
     for (const d of drawings.slice().reverse()) {
-      if (!isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
+      if (!selectedIds.has(d.id) || !isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
       const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
       const left = Math.min(x1, x2) - 2, right = Math.max(x1, x2) + 2;
       if (x < left || x > right) continue;
-      for (const [part, price] of [['position-target', d.p2], ['position-stop', d.stopPrice]]) {
+      for (const [part, price] of [['position-target', d.p2], ['position-entry', d.p1], ['position-stop', d.stopPrice]]) {
         const distance = Math.abs(y - geometry.yAt(price));
         if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
       }
@@ -985,7 +985,7 @@ function buildDrawing(kind, a, b) {
     let best = null;
     let bestDistance = tolerance;
     for (const d of drawings.slice().reverse()) {
-      if (d.locked || d.tool !== 'rect') continue;
+      if (!selectedIds.has(d.id) || d.locked || d.tool !== 'rect') continue;
       const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
       const left = Math.min(x1, x2), right = Math.max(x1, x2);
       const y1 = geometry.yAt(d.p1), y2 = geometry.yAt(d.p2);
@@ -1041,7 +1041,7 @@ function buildDrawing(kind, a, b) {
     let best = null;
     let bestDistance = tolerance;
     for (const d of drawings.slice().reverse()) {
-      if (!isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
+      if (!selectedIds.has(d.id) || !isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
       const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
       const ys = [geometry.yAt(d.p1), geometry.yAt(d.p2), geometry.yAt(d.stopPrice)];
       const top = Math.min(...ys) - tolerance, bottom = Math.max(...ys) + tolerance;
@@ -1052,6 +1052,36 @@ function buildDrawing(kind, a, b) {
       }
     }
     return best;
+  }
+
+  /**
+   * A selected Long/Short box has no visible resize dots: any press inside it
+   * resolves to the nearest edge (target, entry, stop, start or end). Empty plot
+   * space remains a chart-pan surface and does not alter the selected drawing.
+   */
+  function positionAreaAt(x, y) {
+    if (!geometry) return null;
+    const selected = drawings.slice().reverse().filter((d) =>
+      selectedIds.has(d.id) && isPosition(d.tool) && !d.locked && Number.isFinite(d.stopPrice));
+    for (const d of selected) {
+      const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
+      const left = Math.min(x1, x2), right = Math.max(x1, x2);
+      const levels = [
+        ['position-target', geometry.yAt(d.p2)],
+        ['position-entry', geometry.yAt(d.p1)],
+        ['position-stop', geometry.yAt(d.stopPrice)],
+      ];
+      const top = Math.min(...levels.map(([, levelY]) => levelY));
+      const bottom = Math.max(...levels.map(([, levelY]) => levelY));
+      if (x < left || x > right || y < top || y > bottom) continue;
+      const candidates = [
+        ...levels.map(([part, levelY]) => ({ drawing: d, part, distance: Math.abs(y - levelY) })),
+        { drawing: d, part: 'position-start', distance: Math.abs(x - x1) },
+        { drawing: d, part: 'position-end', distance: Math.abs(x - x2) },
+      ];
+      return candidates.sort((a, b) => a.distance - b.distance)[0];
+    }
+    return null;
   }
 
   /**
@@ -1315,6 +1345,15 @@ function buildDrawing(kind, a, b) {
         : null;
       if (selectedHandle) {
         gesture = { mode: 'edit', originals, part: selectedHandle.part,
+          start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false, threshold };
+        schedule();
+        return;
+      }
+      const resizeHit = canEditSelection && originals.length === 1
+        ? positionLineAt(p.x, p.y) || positionXEdgeAt(p.x, p.y) || rectEdgeAt(p.x, p.y) || positionAreaAt(p.x, p.y)
+        : null;
+      if (resizeHit) {
+        gesture = { mode: 'edit', originals, part: resizeHit.part,
           start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false, threshold };
         schedule();
         return;
@@ -2314,7 +2353,6 @@ function buildDrawing(kind, a, b) {
     const all = draft ? [...base, draft] : base;
     if (!all.length && !typing) return;
     const { plot, xOfTime, yAt } = geometry;
-    const hoveredId = cursor && tool === 'none' && !gesture && regionOf(cursor.x, cursor.y) === 'plot' ? hitTest(cursor.x, cursor.y)?.id : null;
     ctx.save();
     ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
     all.forEach((d) => {
@@ -2323,9 +2361,8 @@ function buildDrawing(kind, a, b) {
       ctx.strokeStyle = d.color || style.accent;
       ctx.fillStyle = d.color || style.accent;
       const selected = selectedIds.has(d.id);
-      const hovered = hoveredId === d.id;
-      ctx.lineWidth = (d.width || 1.6) + (selected ? 1.3 : hovered ? 0.8 : 0);
-      ctx.globalAlpha = selected || hovered ? 1 : 0.95;
+      ctx.lineWidth = (d.width || 1.6) + (selected ? 1.3 : 0);
+      ctx.globalAlpha = selected ? 1 : 0.95;
       ctx.beginPath();
       switch (d.tool) {
         // A level is styled like any other drawing: no stored dash means solid.
@@ -2426,7 +2463,7 @@ function buildDrawing(kind, a, b) {
         case 'long': case 'short': {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
-          const active = selectedIds.has(d.id) || hoveredId === d.id;
+          const active = selectedIds.has(d.id);
           ctx.globalAlpha = 0.20; ctx.fillStyle = active ? zoneFillOf(d.targetColor, '#22a86d') : '#676a6e';
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
           ctx.fillStyle = active ? zoneFillOf(d.stopColor, '#e34f57') : '#676a6e';
@@ -2589,18 +2626,6 @@ function buildDrawing(kind, a, b) {
       }
     });
     const chosen = all.filter(d => selectedIds.has(d.id));
-    if (tool === 'none' && chosen.length === 1 && !chosen[0].locked) {
-      ctx.save();
-      for (const handle of handles(chosen[0])) {
-        ctx.beginPath();
-        ctx.fillStyle = style.background;
-        ctx.strokeStyle = style.accent;
-        ctx.lineWidth = 2;
-        ctx.arc(handle.x, handle.y, 5, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-      }
-      ctx.restore();
-    }
     const frame = tool === 'none' ? groupFrame(chosen) : null;
     if (frame) {
       ctx.globalAlpha = 0.9;

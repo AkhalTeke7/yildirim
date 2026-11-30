@@ -799,8 +799,9 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       button.disabled = false;
     }
   }
-  // The reference uses numbered, coloured Bento cards; all controls and the
-  // existing save/capture paths remain the same as before.
+  // The reference uses numbered, coloured Bento cards; keep its badge helper in
+  // this sheet's scope (the trade editor has a separate local copy).
+  const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });
   function sendCard(number, tone, glyph, title, wide, ...children) {
     return el('section', { class: `b-send-card b-send-card--${tone}${wide ? ' b-send-card--wide' : ''}` },
       el('div', { class: 'b-send-card__top' },

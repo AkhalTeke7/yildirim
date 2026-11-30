@@ -486,7 +486,7 @@ internal fun PriceChart(
             val left = minOf(xOf(drawing.t1), xOf(drawing.t2)) - 2f
             val right = maxOf(xOf(drawing.t1), xOf(drawing.t2)) + 2f
             if (position.x < left || position.x > right) return@forEach
-            for ((part, price) in listOf("position-target" to drawing.p2, "position-stop" to stop)) {
+            for ((part, price) in listOf("position-target" to drawing.p2, "position-entry" to drawing.p1, "position-stop" to stop)) {
                 val distance = abs(position.y - yOf(price))
                 if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
             }
@@ -682,6 +682,43 @@ internal fun PriceChart(
             }
         }
         return best
+    }
+
+    /**
+     * With resize dots removed, a selected Long/Short zone still edits from any
+     * point inside its colored area: the closest of its three price levels or two
+     * time edges becomes the drag target. Empty chart space remains a pan gesture.
+     */
+    fun positionAreaAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val shift = panShift(count, start)
+        val (low, span) = activeRange()
+        val band = priceBand(box, hasPanes)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, barIntervalMsState) - start + 0.5f + shift)
+        fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
+        for (drawing in drawingsState.asReversed()) {
+            if (drawing.id !in selectedIdsState || (drawing.tool != DrawingTool.LONG && drawing.tool != DrawingTool.SHORT) || drawing.locked) continue
+            val stop = drawing.stopPrice ?: continue
+            val x1 = xOf(drawing.t1); val x2 = xOf(drawing.t2)
+            val left = minOf(x1, x2); val right = maxOf(x1, x2)
+            val levels = listOf(
+                "position-target" to yOf(drawing.p2),
+                "position-entry" to yOf(drawing.p1),
+                "position-stop" to yOf(stop),
+            )
+            val top = levels.minOf { it.second }; val bottom = levels.maxOf { it.second }
+            if (position.x !in left..right || position.y !in top..bottom) continue
+            val candidates = levels.map { (part, y) -> Triple(part, abs(position.y - y), drawing) } + listOf(
+                Triple("position-start", abs(position.x - x1), drawing),
+                Triple("position-end", abs(position.x - x2), drawing),
+            )
+            val closest = candidates.minByOrNull { it.second } ?: continue
+            return closest.third to closest.first
+        }
+        return null
     }
 
     /** Resize anchors in screen space; the geometry is shared with the drawing. */
@@ -989,7 +1026,7 @@ internal fun PriceChart(
                             .minByOrNull { (_, p) -> (p - down.position).getDistance() } }
         // The whole Target/Stop edge is a drag target in any state — not only the
         // midpoint handle, and not only when the drawing is selected.
-        val lineHit = if (!multiSelectState) positionLineAt(down.position, box) ?: rectEdgeAt(down.position, box) ?: positionXEdgeAt(down.position, box) else null
+        val lineHit = if (!multiSelectState) positionLineAt(down.position, box) ?: rectEdgeAt(down.position, box) ?: positionXEdgeAt(down.position, box) ?: positionAreaAt(down.position, box) else null
                         // In add/remove mode a tap toggles an entire group as one unit.
                         if (multiSelectState) {
                             val multiHit = hitTest(down.position, box)
@@ -1071,7 +1108,6 @@ internal fun PriceChart(
                             return@awaitEachGesture
                         }
                         lastDrawingTap = null
-                        if (selected != null) selectDrawingState(null)
                     }
 
                     // The interaction type is decided once, on the first touch, and
@@ -1103,6 +1139,7 @@ internal fun PriceChart(
                     }
 
                     var pinching = false
+                    var chartMoved = false
                     var lastSpan = -1f
                     do {
                         val event = awaitPointerEvent()
@@ -1127,6 +1164,7 @@ internal fun PriceChart(
                             event.changes.forEach { it.consume() }
                         } else if (pressed.size == 1 && !pinching) {
                             val change = pressed.first()
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) chartMoved = true
                             val dx = change.position.x - change.previousPosition.x
                             val dy = change.position.y - change.previousPosition.y
                             when (mode) {
@@ -1139,6 +1177,7 @@ internal fun PriceChart(
                             event.changes.forEach { it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
+                    if (selectedIdState != null && !chartMoved && !pinching) selectDrawingState(null)
                 }
             }
             .pointerInput(resetKey, tool, drawings, total, hasPanes) {
@@ -1361,13 +1400,6 @@ internal fun PriceChart(
                     riskDefault = riskDefault,
                     chartFurniture = chartFurniture,
                 )
-                if (drawing.id in selectedDrawingIds && selectedDrawingIds.size == 1 && tool == DrawingTool.NONE && !drawing.locked) {
-                    drawingHandles(drawing, box).forEach { (_, handle) ->
-                        drawCircle(skin.background, radius = 5.dp.toPx(), center = handle)
-                        drawCircle(skin.axisText, radius = 5.dp.toPx(), center = handle,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()))
-                    }
-                }
             }
             val chosen = visibleDrawings.filter { it.id in selectedDrawingIds }
             val frame = if (tool == DrawingTool.NONE) groupFrame(chosen, box) else null
@@ -1378,11 +1410,6 @@ internal fun PriceChart(
                 drawLine(color, Offset(frame.right, frame.top), Offset(frame.right, frame.bottom), 1.dp.toPx(), pathEffect = dash)
                 drawLine(color, Offset(frame.right, frame.bottom), Offset(frame.left, frame.bottom), 1.dp.toPx(), pathEffect = dash)
                 drawLine(color, Offset(frame.left, frame.bottom), Offset(frame.left, frame.top), 1.dp.toPx(), pathEffect = dash)
-                if (chosen.none { it.locked }) frame.handles.forEach { (_, handle) ->
-                    drawCircle(skin.background, radius = 5.dp.toPx(), center = handle)
-                    drawCircle(color, radius = 5.dp.toPx(), center = handle,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()))
-                }
             }
         }
 

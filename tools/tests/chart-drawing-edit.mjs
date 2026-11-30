@@ -20,8 +20,8 @@ chart.update({symbol:'XAUUSD',interval:'1',candles:bars});
 const box={id:'box',tool:'rect',t1:bars[255].t,p1:106,t2:bars[275].t,p2:96};
 const other={id:'other',tool:'h',t1:bars[260].t,p1:108,t2:bars[260].t,p2:108};
 chart.setDrawings([box,other]);await wait();let r=rects.at(-1);assert(r&&r.w>0&&r.h>0);
-// Click the border to select without changing data; the four corner handles appear.
-p('pointerdown',r.x+r.w/2,r.y+r.h);p('pointerup',r.x+r.w/2,r.y+r.h);await wait();assert.equal(selected.id,'box');assert.equal(changes.length,0);assert(chart.handlePoints().length>=4, 'the single selection reports draggable handles');assert(arcs.length>=4,'selected drawings paint visible resize/move handles');
+// Click the border to select without changing data; resize targets stay hit-testable but invisible.
+p('pointerdown',r.x+r.w/2,r.y+r.h);p('pointerup',r.x+r.w/2,r.y+r.h);await wait();assert.equal(selected.id,'box');assert.equal(changes.length,0);assert(chart.handlePoints().length>=4, 'the single selection retains functional resize targets');assert.equal(arcs.length,0,'selected drawings do not paint visible resize/move handles');
 chart.setSelectedStyle({color:'#112233', width:3.2, fillColor:'#aabbcc', fillOpacity:0.35});await wait();
 assert.equal(changes.at(-1).find(d=>d.id==='box').fillColor,'#aabbcc');
 assert.equal(changes.at(-1).find(d=>d.id==='box').fillOpacity,0.35);

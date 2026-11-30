@@ -47,11 +47,10 @@ assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill
 chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
 assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
-// A single position has exactly five functional handles, like the phone:
-// three levels and two horizontal endpoints; selected controls are visible in either theme.
+// A single position keeps five internal resize targets, but no visible resize dots.
 for (const background of ['#f0f0f0','#101010']) {
   arcs.length=0;fills.length=0;textPaint.length=0;chart.setStyle({background});await wait();
-  assert.equal(arcs.length,5,'five visible handles are painted');assert.equal(chart.handlePoints().length,5,'five functional handles remain hit-testable');
+  assert.equal(arcs.length,0,'resize targets are not painted as visible dots');assert.equal(chart.handlePoints().length,5,'five functional resize targets remain available');
   for(const prefix of ['Target ','Entry ','Stop ']) assert(textPaint.some(x=>x.text.startsWith(prefix)&&x.color==='#ffffff'),'position labels have readable white text');
   assert(fills.filter(f=>f.color==='#20242a').length>=3,'labels have opaque high-contrast backgrounds');
 }
@@ -60,6 +59,13 @@ let targetHandle={x:columnX,y:Math.min(...column.map(a=>a.y))};
 assert(targetHandle.y<Math.max(...column.map(a=>a.y)),'the level handles are painted in one column');
 p('pointerdown',targetHandle.x,targetHandle.y);p('pointermove',targetHandle.x,targetHandle.y-25);p('pointerup',targetHandle.x,targetHandle.y-25);await wait();
 assert(changes.at(-1)[0].p2>saved.p2);saved=changes.at(-1)[0];
+// Resize from the selected fill area, well away from every edge/legacy handle.
+const areaHandles=chart.handlePoints();const startHandle=areaHandles.find(h=>h.part==='position-start'),endHandle=areaHandles.find(h=>h.part==='position-end');
+const entryHandle=areaHandles.find(h=>h.part==='position-entry'),targetPoint=areaHandles.find(h=>h.part==='position-target');
+const areaX=(startHandle.x+endHandle.x)/2,areaY=(entryHandle.y+targetPoint.y)/2;
+const interiorBefore=changes.at(-1)[0];p('pointerdown',areaX,areaY);p('pointermove',areaX,areaY-24);p('pointerup',areaX,areaY-24);await wait();
+const interiorAfter=changes.at(-1)[0];assert.equal(['t1','t2','p1','p2','stopPrice'].filter(key=>interiorAfter[key]!==interiorBefore[key]).length,1,'position fill drag resizes only the nearest edge');
+saved=interiorAfter;
 assert.equal(chart.setSelectedPosition({entry:100,target:90,stop:95}),false);
 assert(chart.setSelectedPosition({entry:100,target:112,stop:96}));await wait();
 assert.equal(changes.at(-1)[0].stopPrice,96);assert(texts.some(x=>x.includes('R:R 3.00')));chart.undo();await wait();assert.equal(changes.at(-1)[0].stopPrice,saved.stopPrice);

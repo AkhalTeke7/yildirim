@@ -956,6 +956,8 @@ fun BentoPillButton(
     enabled: Boolean = true,
     /** Filled buttons can use a full-contrast inline glyph instead of a badge. */
     leadingIconBare: Boolean = false,
+    /** Optional end affordance, used by the native route link to match the web card. */
+    trailingIcon: String? = null,
 ) {
     val b = Dossier.bento
     val bg = when (variant) {
@@ -986,7 +988,7 @@ fun BentoPillButton(
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = if (trailingIcon == null) Arrangement.Center else Arrangement.Start,
     ) {
         if (leadingIcon != null) {
             BentoGlyph(
@@ -1007,6 +1009,18 @@ fun BentoPillButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (trailingIcon != null) {
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(fg.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                BentoGlyph(trailingIcon, size = 18.dp, tint = fg, decorated = false)
+            }
+        }
     }
 }
 

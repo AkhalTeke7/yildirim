@@ -823,13 +823,20 @@ fun BentoCalendarBoard(
     val byDay = days.associateBy { it.day }
     val boardRadius = 28.dp
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val boardPadding = if (maxWidth >= 600.dp) 18.dp else 12.dp
+        val desktopBoard = maxWidth >= 600.dp
+        val boardPadding = if (desktopBoard) 18.dp else 12.dp
         val gap = if (maxWidth < 380.dp) 3.dp else 5.dp
         val cellWidth = (maxWidth - boardPadding * 2 - gap * 7) / 7.8f
-        val cellHeight = if (maxWidth >= 600.dp) 96.dp else 56.dp
-        val cellRadius = if (maxWidth >= 600.dp) 20.dp else 13.dp
+        val cellHeight = if (desktopBoard) 96.dp else 56.dp
+        val cellRadius = if (desktopBoard) 20.dp else 13.dp
+        val titleSize = if (desktopBoard) 40.sp else 28.sp
+        val dayNumSize = if (desktopBoard) 14.sp else 10.sp
         // A 36dp cell has ~28dp of room: 10sp keeps "+2.5%" on one line.
-        val valueSize = if (maxWidth >= 600.dp) 24.sp else 10.sp
+        val valueSize = if (desktopBoard) 24.sp else 10.sp
+        val valueLineHeight = if (desktopBoard) 26.sp else 12.sp
+        val valueLetterSpacing = if (desktopBoard) (-0.8).sp else (-0.3).sp
+        val weekValueSize = if (desktopBoard) 20.sp else 10.sp
+        val weekValueLineHeight = if (desktopBoard) 22.sp else 12.sp
         val roomy = cellWidth >= 44.dp
         val weekdayNames = if (cellWidth < 34.dp) listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
         else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -844,7 +851,6 @@ fun BentoCalendarBoard(
                         color = c.eyebrow, maxLines = 1, softWrap = false,
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
-                        val titleSize = if (maxWidth >= 600.dp) 40.sp else 28.sp
                         // The year keeps its width; a long month name at a large font scale
                         // ellipsises instead of running under the controls.
                         Text(
@@ -919,7 +925,7 @@ fun BentoCalendarBoard(
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             day.toString(), fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
-                                            fontSize = if (maxWidth >= 600.dp) 14.sp else 10.sp, lineHeight = 12.sp, color = ink, maxLines = 1, softWrap = false,
+                                            fontSize = dayNumSize, lineHeight = 12.sp, color = ink, maxLines = 1, softWrap = false,
                                         )
                                         when {
                                             // "TODAY" only where it fits; the narrow cell keeps the action dot.
@@ -937,7 +943,7 @@ fun BentoCalendarBoard(
                                     if (entry != null) Text(
                                         calendarCellPnl(entry.pnl), Modifier.fillMaxWidth(),
                                         fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
-                                        fontSize = valueSize, lineHeight = valueSize + 2.sp, letterSpacing = if (maxWidth >= 600.dp) -0.8.sp else -0.3.sp,
+                                        fontSize = valueSize, lineHeight = valueLineHeight, letterSpacing = valueLetterSpacing,
                                         color = ink, textAlign = TextAlign.Start, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -955,7 +961,7 @@ fun BentoCalendarBoard(
                             Text(
                                 if (hasResult) calendarCellPnl(total) else "—", Modifier.fillMaxWidth(),
                                 fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
-                                fontSize = if (maxWidth >= 600.dp) 20.sp else 10.sp, lineHeight = if (maxWidth >= 600.dp) 22.sp else 12.sp,
+                                fontSize = weekValueSize, lineHeight = weekValueLineHeight,
                                 letterSpacing = -0.3.sp,
                                 color = if (!hasResult) c.weekEmpty else if (total < 0) b.rose else c.weekValue,
                                 textAlign = TextAlign.Start, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,

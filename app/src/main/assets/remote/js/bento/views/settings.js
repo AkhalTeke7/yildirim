@@ -1001,10 +1001,7 @@ async function skills(ctx, inSheet = false) {
             flowerSvg('star', badgeFill, '#14131a'),
             el('span', { class: 'b-s-idx', text: padIndex(index + 1) })),
           el('div', { class: 'b-s-skill-card__body' },
-            el('span', {
-              class: `b-s-pill ${skill.builtin ? 'b-s-pill--dark' : 'b-s-pill--accent'}`,
-              text: skill.builtin ? 'Built-in' : 'Custom',
-            }),
+            el('span', { class: 'b-s-pill b-s-pill--dark', text: skill.builtin ? 'Built-in' : 'Custom' }),
             el('strong', { class: 'b-s-skill-card__name', text: skill.name }),
             el('div', { class: 'b-s-skill-card__tagline', text: skill.tagline || '' }),
             skill.builtin ? null : el('div', { class: 'b-s-skill-card__actions' },

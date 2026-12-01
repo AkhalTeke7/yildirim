@@ -904,6 +904,8 @@ p { margin: 0; }
 .b-btn--ghost { background: var(--surface); color: var(--ink); border-color: var(--hairline); }
 .b-btn--quiet { background: var(--ghost); color: var(--ink-soft); }
 .b-btn--violet { background: var(--violet); color: var(--on-violet); }
+.b-btn--dark { background: #14131a; color: #ffffff; border-color: transparent; }
+.b-btn--danger { background: var(--rose); color: var(--on-rose); border-color: transparent; }
 .b-btn--sm { padding: 10px 16px; font-size: 12px; }
 
 .b-toggle {
@@ -3954,7 +3956,9 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
   grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
   gap: 12px;
 }
-.b-s-skill-card { min-height: 200px; }
+/* A custom skill carries an extra actions row; the flex gap keeps that row from
+   riding up under the badge when the card is sized by its content. */
+.b-s-skill-card { min-height: 200px; gap: 20px; }
 .b-s-skill-card--wide { grid-column: 1 / -1; }
 .b-s-skill-card__body {
   position: relative; z-index: 2;
@@ -3965,8 +3969,13 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
   letter-spacing: -.02em; margin-top: 2px;
 }
 .b-s-skill-card__tagline { font-size: 14px; line-height: 1.4; opacity: .92; }
-.b-s-skill-card__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.b-s-skill-card__actions > .b-btn--dark { background: rgba(11, 10, 16, .72); color: #ffffff; border-color: transparent; }
+/* Edit and Delete share one grid track each, so neither depends on its label's width. */
+.b-s-skill-card__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.b-s-skill-card__actions > .b-btn { width: 100%; min-width: 0; min-height: 48px; padding: 0 18px; }
+/* Both actions sit in the same dark pill the badge uses; Delete only borrows the rose ink. */
+.b-s-skill-card__actions > .b-btn--dark,
+.b-s-skill-card__actions > .b-btn--danger { background: rgba(11, 10, 16, .72); color: #ffffff; border-color: transparent; }
+.b-s-skill-card__actions > .b-btn--danger { color: var(--rose); }
 .b-btn.b-s-new-skill-btn {
   width: 100%; box-sizing: border-box;
   min-height: 62px; border-radius: 999px;

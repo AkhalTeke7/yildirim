@@ -456,9 +456,11 @@ export function chip(text, opts = {}) {
 }
 
 export function btn(text, opts = {}) {
+  // 'accent' is the bare `.b-btn`; every other variant names its own class.
   const classes = ['b-btn', opts.wide ? 'b-btn--wide' : '',
     opts.variant === 'ghost' ? 'b-btn--ghost' : opts.variant === 'quiet' ? 'b-btn--quiet'
-      : opts.variant === 'violet' ? 'b-btn--violet' : '',
+      : opts.variant === 'violet' ? 'b-btn--violet' : opts.variant === 'dark' ? 'b-btn--dark'
+      : opts.variant === 'danger' ? 'b-btn--danger' : '',
     opts.sm ? 'b-btn--sm' : '', opts.class || ''].filter(Boolean).join(' ');
   return el('button', {
     class: classes, type: 'button', disabled: opts.disabled,

@@ -1504,7 +1504,7 @@ fun BentoChatComposer(
                             },
                             onClick = { skillMenuOpen = false; onSelectSkill(option.id) },
                             leadingIcon = { BentoGlyph("sparkles", size = 16.dp, tint = b.rose, decorated = false) },
-                            trailingIcon = if (active) ({ Text("✓", color = b.accent, fontSize = 13.sp) }) else null,
+                            trailingIcon = if (active) ({ BentoTickMark(size = 24.dp) }) else null,
                         )
                     }
                 }
@@ -1751,6 +1751,7 @@ fun BentoSelectField(
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option, color = b.ink, fontFamily = Dossier.fonts.inter) },
+                    trailingIcon = if (option == value) ({ BentoTickMark(size = 24.dp) }) else null,
                     onClick = {
                         open = false
                         onSelect(option)
@@ -2042,7 +2043,7 @@ fun BentoSwatch(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) BentoGlyph("check", size = 17.dp, tint = b.onAccent)
+        if (selected) BentoTickMark(size = 24.dp)
     }
 }
 
@@ -2225,28 +2226,15 @@ fun BentoCheckRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        Box(
-            Modifier
-                .size(box)
-                .clip(CircleShape)
-                .background(if (checked) ringColor else Color.Transparent)
-                .border(2.dp, if (checked) ringColor else ringColor.copy(alpha = 0.55f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                // The sheet's "check" glyph is a clipboard, not a checkmark.
-                // Draw the same simple tick used by the web inside this circle.
-                val tickInk = if (com.pricealert.dossier.ui.theme.contrastRatio(Color.Black, ringColor) >=
-                    com.pricealert.dossier.ui.theme.contrastRatio(Color.White, ringColor)) Color.Black else Color.White
-                Canvas(Modifier.size(box * 0.62f)) {
-                    val path = Path().apply {
-                        moveTo(size.width * .20f, size.height * .52f)
-                        lineTo(size.width * .40f, size.height * .72f)
-                        lineTo(size.width * .80f, size.height * .30f)
-                    }
-                    drawPath(path, tickInk, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            }
+        if (checked) {
+            BentoTickMark(size = box)
+        } else {
+            Box(
+                Modifier
+                    .size(box)
+                    .clip(CircleShape)
+                    .border(2.dp, ringColor.copy(alpha = 0.55f), CircleShape),
+            )
         }
         Text(
             text,
@@ -3092,7 +3080,7 @@ fun BentoThemeSwatches(active: ThemeMode, onTheme: (ThemeMode) -> Unit, modifier
                     .clickable { onTheme(spec.mode) },
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) BentoGlyph("check", size = 14.dp, tint = b.onAccent)
+                if (selected) BentoTickMark(size = 22.dp)
             }
         }
     }

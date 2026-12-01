@@ -226,6 +226,7 @@ fun BentoMarketsScreen(
                         BentoMono(market.symbol, color = b.inkDim)
                     }
                     BentoMono(market.quote?.display ?: "—", color = b.accent)
+                    if (isSelected) BentoTickMark(size = 36.dp)
                 }
             }
         }
@@ -495,6 +496,7 @@ fun BentoAlertsScreen(
                                     glyph = bentoPairGlyph(option.symbol, option.pair), glyphColor = b.ink,
                                     shape = BentoBadgeShape.SQUIRCLE)
                             },
+                            trailingIcon = if (pair == option) ({ BentoTickMark(size = 24.dp) }) else null,
                             onClick = {
                                 pair = option
                                 target = quotes[option.symbol]?.price?.let { "%.${option.fixed}f".format(Locale.US, it) }.orEmpty()

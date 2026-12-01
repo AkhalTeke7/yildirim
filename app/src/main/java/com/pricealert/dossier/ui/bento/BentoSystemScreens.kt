@@ -1684,17 +1684,16 @@ fun BentoSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (draftMakeActive) b.accent else b.surface2)
-                        .border(2.dp, if (draftMakeActive) b.accent else b.hairline, RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (draftMakeActive) {
-                        BentoGlyph("check", size = 16.dp, tint = b.onAccent, decorated = false)
-                    }
+                if (draftMakeActive) {
+                    BentoTickMark(size = 28.dp)
+                } else {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(b.surface2)
+                            .border(2.dp, b.hairline, RoundedCornerShape(8.dp)),
+                    )
                 }
                 Text(
                     "Use this key in chat",

@@ -93,7 +93,11 @@ private fun BentoJournalFilterSelect(label: String, value: String, options: List
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             (listOf("" to label) + (options + value).filter(String::isNotBlank).distinct().map { it to it }).forEach { (id, name) ->
-                DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; onChange(id) })
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    trailingIcon = if (id == value) ({ BentoTickMark(size = 24.dp) }) else null,
+                    onClick = { expanded = false; onChange(id) },
+                )
             }
         }
     }

@@ -16,7 +16,7 @@ import {
 } from '../actions.js';
 import {
   appIcon, btn, chip, circleBtn, el, hint, icon, input, label, mono, openSheet, render,
-  svgEl, textarea, tile, flower,
+  svgEl, textarea, tickSvg, tile, flower,
 } from '../kit.js';
 
 const SKILL_PROMPTS = {
@@ -272,7 +272,7 @@ export default async function aiView(ctx) {
         el('span', { class: 'b-ai-menu__text' },
           el('strong', { text: entry.name || entry.id }),
           el('small', { text: entry.tagline || '' })),
-        isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true', text: '✓' }) : null));
+        isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true' }, tickSvg(24)) : null));
     });
     panel.append(el('button', {
       class: 'b-ai-menu__item b-ai-menu__item--quiet', type: 'button',
@@ -315,7 +315,7 @@ export default async function aiView(ctx) {
         el('span', { class: 'b-ai-menu__text' },
           el('strong', { text: withName }),
           el('small', { text: [row.provider.name, row.model && row.model !== withName ? row.model : ''].filter(Boolean).join(' · ') })),
-        isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true', text: '✓' }) : null));
+        isActive ? el('span', { class: 'b-ai-menu__check', 'aria-hidden': 'true' }, tickSvg(24)) : null));
     });
     panel.append(el('button', {
       class: 'b-ai-menu__item b-ai-menu__item--quiet', type: 'button',

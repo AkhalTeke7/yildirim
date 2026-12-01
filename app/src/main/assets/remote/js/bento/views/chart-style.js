@@ -1,7 +1,7 @@
 /** Phone-style chart surface and candle controls, backed by the phone's APIs. */
 import { region, renderWorkspace } from '../desktop.js';
 import { report, getSkins, getCandleThemes, getChart, setSkin, setBackground, setCandles } from '../actions.js';
-import { btn, candlesSvg, crumb, el, hint, icon, input, label, mono, render, tile, titleRow, toggle } from '../kit.js';
+import { btn, candlesSvg, crumb, el, hint, icon, input, label, mono, render, tickSvg, tile, titleRow, toggle } from '../kit.js';
 import { createColorPicker } from '../../color-picker.js';
 
 const color = (value, fallback = '') => /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(String(value || '')) ? value : fallback;
@@ -91,7 +91,7 @@ export default async function chartStyleView(ctx) {
         click: () => act(() => setSkin(skin.id), 'Skin applied') },
       miniCandles(bull, bear), el('strong', { text: name }),
       el('span', { class: 'b-style-skin__note', text: skin.id === 'steel' ? 'green & ink' : 'green & red' }),
-      active ? el('span', { class: 'b-style-check' }, icon('check', 15)) : null);
+      active ? el('span', { class: 'b-style-check' }, tickSvg(28)) : null);
     });
     return el('div', { class: 'b-stack b-style-section' }, label('Surface'),
       choices.length ? el('div', { class: 'b-style-skin-grid' }, ...choices) : hint('No skins reported by the phone.'));
@@ -122,7 +122,7 @@ export default async function chartStyleView(ctx) {
         style: { background: color(entry.color, 'var(--surface-2)') },
         onClick: () => act(() => setBackground({ id: entry.id }), 'Background applied') },
       entry.id === 'default' ? el('span', { text: 'AUTO' }) : null,
-      active ? el('span', { class: 'b-style-check' }, icon('check', 14)) : null);
+      active ? el('span', { class: 'b-style-check' }, tickSvg(24)) : null);
     });
     return el('div', { class: 'b-stack b-style-section' }, label('Background'),
       el('div', { class: 'b-style-swatches' }, ...buttons),
@@ -170,7 +170,7 @@ export default async function chartStyleView(ctx) {
       selected: Boolean(theme.active), class: 'b-style-preset', attrs: { 'aria-label': theme.label || displayName(theme.id),
         'aria-pressed': String(Boolean(theme.active)) }, click: () => act(() => setCandles({ theme: theme.id }), 'Candles applied') },
     miniCandles(color(theme.bull, bull), color(theme.bear, bear), theme.appearance || {}),
-    el('strong', { text: theme.label || displayName(theme.id) }), theme.active ? icon('check', 15) : null));
+    el('strong', { text: theme.label || displayName(theme.id) }), theme.active ? tickSvg(24) : null));
     return el('div', { class: 'b-stack b-style-section' },
       el('div', { class: 'b-style-part' }, el('strong', { text: 'Color bars by previous close' }), previous),
       ...parts, label('Candle presets'),

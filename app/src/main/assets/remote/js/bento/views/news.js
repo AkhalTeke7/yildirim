@@ -16,7 +16,7 @@ import { region, renderWorkspace } from '../desktop.js';
  * `/api/news/countries` for the country sheet.
  */
 import { getNews, getNewsCountries } from '../actions.js';
-import { btn, chip, circleBtn, closeSheet, el, hint, icon, label, mono, openSheet, render, tile, titleRow } from '../kit.js';
+import { btn, chip, circleBtn, closeSheet, el, hint, icon, label, mono, openSheet, render, tickSvg, tile, titleRow } from '../kit.js';
 
 // The phone's three buckets, in its order and with its wording.
 const IMPORTANCE = [
@@ -270,7 +270,7 @@ export default async function newsView(ctx) {
   function sheetRow(text, active, onPick) {
     return el('button', { class: `b-news-sheet-row${active ? ' is-active' : ''}`, type: 'button', onClick: onPick },
       el('span', { class: 'b-news-sheet-row__label', text }),
-      active ? el('span', { class: 'b-news-sheet-row__check' }, icon('check', 18, { bare: true })) : null);
+      active ? el('span', { class: 'b-news-sheet-row__check' }, tickSvg(36)) : null);
   }
 
   function openImpactSheet() {

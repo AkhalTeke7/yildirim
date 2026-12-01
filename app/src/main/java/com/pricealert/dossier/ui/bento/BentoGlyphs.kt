@@ -268,6 +268,48 @@ fun BentoMenuMark(
     }
 }
 
+private val BENTO_TICK_FILL = Color(0xFFB9E92B)
+private val BENTO_TICK_INK = Color(0xFF17151F)
+private val BENTO_TICK_CIRCLES = arrayOf(
+    floatArrayOf(26f, 26f, 18f),
+    floatArrayOf(26f, 9f, 8f),
+    floatArrayOf(38f, 14f, 8f),
+    floatArrayOf(43f, 26f, 8f),
+    floatArrayOf(38f, 38f, 8f),
+    floatArrayOf(26f, 43f, 8f),
+    floatArrayOf(14f, 38f, 8f),
+    floatArrayOf(9f, 26f, 8f),
+    floatArrayOf(14f, 14f, 8f),
+)
+
+/** The 8-petal lime tick mark (`tick.svg`, 52-unit viewBox). */
+@Composable
+fun BentoTickMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+) {
+    Canvas(modifier.size(size)) {
+        val unit = this.size.minDimension / 52f
+        for (circle in BENTO_TICK_CIRCLES) {
+            drawCircle(
+                color = BENTO_TICK_FILL,
+                radius = circle[2] * unit,
+                center = Offset(circle[0] * unit, circle[1] * unit),
+            )
+        }
+        val check = Path().apply {
+            moveTo(16f * unit, 27f * unit)
+            lineTo(23f * unit, 34f * unit)
+            lineTo(37f * unit, 19f * unit)
+        }
+        drawPath(
+            path = check,
+            color = BENTO_TICK_INK,
+            style = Stroke(width = 5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
 /** Parsed sheet outlines, so a two-tone glyph is parsed once, not every frame. */
 private val sheetPathCache = mutableMapOf<String, Path>()
 

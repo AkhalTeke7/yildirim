@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -51,8 +52,13 @@ import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.sessions.SessionRow
 import com.pricealert.dossier.ui.i18n.Text
+import com.pricealert.dossier.ui.theme.BentoColors
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.mix
 import java.time.LocalDate
+import java.time.Month
+import java.time.YearMonth
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -716,16 +722,97 @@ internal fun calendarCellPnl(pnl: Double): String {
     }
 }
 
+/** The calendar's own small palette, derived from the kit exactly like the
+ *  `.b-calendar` tokens in bento.css: the board follows the surface, "today" is
+ *  the inverted cell (ink on paper, paper on ink), the WEEK column is a well,
+ *  and the four result fills are pale tints of the action, rose and violet
+ *  voices — so a green day, a red day and a flat day read the same in every
+ *  theme, in Custom, and on the web document. `paper` is a light palette. */
+private data class BentoCalendarColors(
+    val board: Color,
+    val boardInk: Color,
+    val boardMuted: Color,
+    val eyebrow: Color,
+    val prevBg: Color,
+    val prevInk: Color,
+    val nextBg: Color,
+    val nextInk: Color,
+    val emptyBg: Color,
+    val emptyInk: Color,
+    val todayBg: Color,
+    val todayInk: Color,
+    val weekBg: Color,
+    val weekInk: Color,
+    val weekLabel: Color,
+    val weekValue: Color,
+    val weekEmpty: Color,
+    val bigWin: Color,
+    val bigWinInk: Color,
+    val win: Color,
+    val winInk: Color,
+    val loss: Color,
+    val lossInk: Color,
+    val flat: Color,
+    val flatInk: Color,
+    val pickRing: Color,
+) {
+    companion object {
+        fun of(b: BentoColors): BentoCalendarColors {
+            val paper = !b.dark
+            return BentoCalendarColors(
+                board = if (paper) Color(0xFFFFFDF9) else b.surface,
+                boardInk = b.ink,
+                boardMuted = b.inkSoft,
+                eyebrow = if (paper) b.plum else b.rose,
+                prevBg = mix(b.violet, b.surface, 0.72f),
+                prevInk = b.ink,
+                nextBg = if (paper) b.ink else b.accent,
+                nextInk = if (paper) b.accent else b.onAccent,
+                emptyBg = mix(b.ink, b.surface, 0.95f),
+                emptyInk = b.inkSoft,
+                todayBg = b.ink,
+                todayInk = b.page,
+                weekBg = if (paper) b.ink else b.page,
+                weekInk = if (paper) b.page else b.ink,
+                weekLabel = b.inkSoft,
+                weekValue = b.accent,
+                weekEmpty = b.inkDim,
+                bigWin = b.accent,
+                bigWinInk = b.onAccent,
+                win = mix(b.accent, Color.White, 0.60f),
+                winInk = b.onAccent,
+                loss = mix(b.rose, Color.White, 0.60f),
+                lossInk = Color(0xFF4A1029),
+                flat = mix(b.violet, Color.White, 0.72f),
+                flatInk = Color(0xFF2A1A66),
+                pickRing = b.violet,
+            )
+        }
+    }
+}
+
+/** A month of daily results: eyebrow and "Month YYYY" with the previous / next
+ *  controls, the board of day cells with a WEEK column, and a footer that names
+ *  the picked day beside the legend. The web twin is `calendar()` in
+ *  views/analysis.js. */
 @Composable
-fun BentoCalendar(
+fun BentoCalendarBoard(
     days: List<BentoCalendarDay>,
     modifier: Modifier = Modifier,
     year: Int = LocalDate.now().year,
     month: Int = LocalDate.now().monthValue,
     today: Int = LocalDate.now().dayOfMonth,
+    picked: Int? = null,
+    status: String? = null,
     onPick: (Int, BentoCalendarDay?) -> Unit = { _, _ -> },
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     val b = Dossier.bento
+    val c = BentoCalendarColors.of(b)
+    val fonts = Dossier.fonts
+    val monthName = Month.of(month).getDisplayName(TextStyle.FULL, Locale.US)
+    val current = YearMonth.of(year, month) == YearMonth.now()
     val first = LocalDate.of(year, month, 1).dayOfWeek.value % 7
     val offset = (first + 6) % 7
     val count = LocalDate.of(year, month, 1).lengthOfMonth()
@@ -734,82 +821,182 @@ fun BentoCalendar(
     (1..count).forEach { cells.add(it) }
     while (cells.size % 7 != 0) cells.add(null)
     val byDay = days.associateBy { it.day }
-    val density = LocalDensity.current
+    val boardRadius = 28.dp
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val gap = if (maxWidth / density.fontScale < 360.dp) 3.dp else 6.dp
-        val weekdayNames = if ((maxWidth - gap * 7f) / 7 / density.fontScale < 34.dp)
-            listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+        val boardPadding = if (maxWidth >= 600.dp) 18.dp else 12.dp
+        val gap = if (maxWidth < 380.dp) 3.dp else 5.dp
+        val cellWidth = (maxWidth - boardPadding * 2 - gap * 7) / 7.8f
+        val cellHeight = if (maxWidth >= 600.dp) 96.dp else 56.dp
+        val cellRadius = if (maxWidth >= 600.dp) 20.dp else 13.dp
+        // A 36dp cell has ~28dp of room: 10sp keeps "+2.5%" on one line.
+        val valueSize = if (maxWidth >= 600.dp) 24.sp else 10.sp
+        val roomy = cellWidth >= 44.dp
+        val weekdayNames = if (cellWidth < 34.dp) listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
         else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        val cellHeight = maxOf(52.dp, with(density) { 14.sp.toDp() + 11.sp.toDp() + 16.dp })
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-                weekdayNames.forEach { name ->
-                    Text(name.uppercase(Locale.US), Modifier.weight(1f),
-                        fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
-                        fontSize = 8.sp, lineHeight = 11.sp, letterSpacing = 0.sp,
-                        color = b.inkDim, textAlign = TextAlign.Center,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Header: eyebrow + month, then the two controls on the right.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (current) "CALENDAR · TODAY $today" else "CALENDAR",
+                        fontFamily = fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 2.2.sp,
+                        color = c.eyebrow, maxLines = 1, softWrap = false,
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        val titleSize = if (maxWidth >= 600.dp) 40.sp else 28.sp
+                        // The year keeps its width; a long month name at a large font scale
+                        // ellipsises instead of running under the controls.
+                        Text(
+                            monthName, Modifier.weight(1f, fill = false),
+                            fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+                            fontSize = titleSize, lineHeight = titleSize, letterSpacing = -1.sp,
+                            color = c.boardInk, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            " $year", fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+                            fontSize = titleSize, lineHeight = titleSize, letterSpacing = -1.sp,
+                            color = c.boardMuted, maxLines = 1, softWrap = false,
+                        )
+                    }
                 }
-                Text("WEEK", Modifier.weight(.92f), fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontWeight = FontWeight.SemiBold, fontSize = 7.sp, lineHeight = 11.sp,
-                    color = b.inkDim, textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BentoCalendarNav("chevronLeft", c.prevBg, c.prevInk, "Previous month", onPrevious)
+                    BentoCalendarNav("chevronRight", c.nextBg, c.nextInk, "Next month", onNext)
+                }
             }
-            cells.chunked(7).forEachIndexed { weekIndex, week ->
-                val total = week.mapNotNull { day -> day?.let(byDay::get) }.sumOf { it.pnl }
-                val hasResult = week.any { day -> day != null && byDay.containsKey(day) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-                    week.forEach { day ->
-                        if (day == null) Box(Modifier.weight(1f).height(cellHeight))
-                        else {
-                            val entry = byDay[day]
-                            val isToday = day == today
-                            val bg = when {
-                                entry != null && entry.pnl > 0 -> b.accent.copy(alpha = if (entry.pnl >= 4.0) .23f else .12f)
-                                entry != null && entry.pnl < 0 -> b.rose.copy(alpha = .12f)
-                                entry != null -> b.ink.copy(alpha = .045f)
-                                else -> b.surface2.copy(alpha = .48f)
-                            }
-                            val description = if (entry == null) "$year-$month-$day, no trades"
-                                else "$year-$month-$day, ${entry.count} trades, ${String.format(Locale.US, "%+.2f", entry.pnl)} percent"
-                            Column(
-                                Modifier.weight(1f).height(cellHeight)
-                                    .clip(RoundedCornerShape(11.dp)).background(bg)
-                                    .border(if (isToday) 1.5.dp else .5.dp,
-                                        if (isToday) b.accent.copy(alpha = .8f) else b.ink.copy(alpha = .06f), RoundedCornerShape(11.dp))
-                                    .clickableNoRipple { onPick(day, entry) }
-                                    .semantics(mergeDescendants = true) { contentDescription = description }
-                                    .padding(horizontal = 5.dp, vertical = 5.dp),
-                                verticalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono,
-                                        fontWeight = FontWeight.Medium, fontSize = 10.sp, lineHeight = 12.sp,
-                                        color = b.inkSoft, maxLines = 1, softWrap = false)
-                                    if (isToday) Box(Modifier.size(4.dp).clip(CircleShape).background(b.accent))
+            // The board: weekday header, a row per week with the WEEK well at the end.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(boardRadius)).background(c.board)
+                    .then(if (b.dark) Modifier.border(1.dp, b.hairline, RoundedCornerShape(boardRadius)) else Modifier)
+                    .padding(boardPadding),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    weekdayNames.forEach { name ->
+                        Text(
+                            name.uppercase(Locale.US), Modifier.weight(1f),
+                            fontFamily = fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp, lineHeight = 10.sp, letterSpacing = 1.sp,
+                            color = c.boardMuted, textAlign = TextAlign.Center,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        "WEEK", Modifier.weight(.8f), fontFamily = fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp, lineHeight = 10.sp, letterSpacing = 1.sp,
+                        color = c.boardMuted, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                    )
+                }
+                cells.chunked(7).forEachIndexed { weekIndex, week ->
+                    val total = week.mapNotNull { day -> day?.let(byDay::get) }.sumOf { it.pnl }
+                    val hasResult = week.any { day -> day != null && byDay.containsKey(day) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
+                        week.forEach { day ->
+                            if (day == null) Box(Modifier.weight(1f).height(cellHeight))
+                            else {
+                                val entry = byDay[day]
+                                val isToday = day == today
+                                val (bg, ink) = when {
+                                    isToday -> c.todayBg to c.todayInk
+                                    entry != null && entry.pnl >= 4.0 -> c.bigWin to c.bigWinInk
+                                    entry != null && entry.pnl > 0.0 -> c.win to c.winInk
+                                    entry != null && entry.pnl < 0.0 -> c.loss to c.lossInk
+                                    entry != null -> c.flat to c.flatInk
+                                    else -> c.emptyBg to c.emptyInk
                                 }
-                                if (entry != null) {
-                                    Text(calendarCellPnl(entry.pnl), Modifier.fillMaxWidth(),
-                                        fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
-                                        fontSize = 8.sp, lineHeight = 10.sp,
-                                        color = if (entry.pnl < 0) b.rose else b.accent,
-                                        textAlign = TextAlign.End, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                val description = if (entry == null) "$year-$month-$day, no trades"
+                                else "$year-$month-$day, ${entry.count} trades, ${String.format(Locale.US, "%+.2f", entry.pnl)} percent"
+                                val shape = RoundedCornerShape(cellRadius)
+                                Column(
+                                    Modifier.weight(1f).height(cellHeight).clip(shape).background(bg)
+                                        .then(if (picked == day) Modifier.border(2.dp, c.pickRing, shape) else Modifier)
+                                        .clickableNoRipple { onPick(day, entry) }
+                                        .semantics(mergeDescendants = true) { contentDescription = description }
+                                        .padding(horizontal = if (roomy) 7.dp else 4.dp, vertical = 5.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            day.toString(), fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+                                            fontSize = if (maxWidth >= 600.dp) 14.sp else 10.sp, lineHeight = 12.sp, color = ink, maxLines = 1, softWrap = false,
+                                        )
+                                        when {
+                                            // "TODAY" only where it fits; the narrow cell keeps the action dot.
+                                            isToday && roomy -> Box(Modifier.clip(RoundedCornerShape(6.dp)).background(b.accent).padding(horizontal = 5.dp, vertical = 3.dp)) {
+                                                Text("TODAY", fontFamily = fonts.jetbrainsMono, fontWeight = FontWeight.Bold, fontSize = 7.sp, lineHeight = 8.sp, letterSpacing = .8.sp, color = b.onAccent, maxLines = 1, softWrap = false)
+                                            }
+                                            isToday -> Box(Modifier.size(6.dp).clip(CircleShape).background(b.accent))
+                                            // Direction mark in the corner, in the cell's own ink at low alpha.
+                                            entry != null && entry.pnl != 0.0 && roomy -> BentoGlyph(
+                                                "arrowUpRight", size = 14.dp, tint = ink.copy(alpha = .36f), decorated = false, plain = true,
+                                                modifier = if (entry.pnl > 0) Modifier else Modifier.rotate(180f),
+                                            )
+                                        }
+                                    }
+                                    if (entry != null) Text(
+                                        calendarCellPnl(entry.pnl), Modifier.fillMaxWidth(),
+                                        fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+                                        fontSize = valueSize, lineHeight = valueSize + 2.sp, letterSpacing = if (maxWidth >= 600.dp) -0.8.sp else -0.3.sp,
+                                        color = ink, textAlign = TextAlign.Start, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
+                        Column(
+                            Modifier.weight(.8f).height(cellHeight).clip(RoundedCornerShape(cellRadius)).background(c.weekBg)
+                                .padding(horizontal = if (roomy) 7.dp else 3.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "W${weekIndex + 1}", fontFamily = fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                                fontSize = 8.sp, lineHeight = 10.sp, letterSpacing = 1.sp, color = c.weekLabel, maxLines = 1, softWrap = false,
+                            )
+                            Text(
+                                if (hasResult) calendarCellPnl(total) else "—", Modifier.fillMaxWidth(),
+                                fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+                                fontSize = if (maxWidth >= 600.dp) 20.sp else 10.sp, lineHeight = if (maxWidth >= 600.dp) 22.sp else 12.sp,
+                                letterSpacing = -0.3.sp,
+                                color = if (!hasResult) c.weekEmpty else if (total < 0) b.rose else c.weekValue,
+                                textAlign = TextAlign.Start, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Column(Modifier.weight(.92f).height(cellHeight).clip(RoundedCornerShape(11.dp))
-                        .background(b.ink.copy(alpha = .035f)).padding(horizontal = 2.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
-                        Text("W${weekIndex + 1}", fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontWeight = FontWeight.Medium, fontSize = 8.sp, color = b.inkDim, maxLines = 1)
-                        Text(if (hasResult) calendarCellPnl(total) else "—", fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontWeight = FontWeight.SemiBold, fontSize = 8.sp,
-                            color = if (!hasResult) b.inkDim else if (total < 0) b.rose else b.accent,
-                            textAlign = TextAlign.Center, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                // Footer: the pick's status line, then the legend.
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        status ?: "Tap a day to open its dossiers.",
+                        fontFamily = fonts.spaceGrotesk, fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp, lineHeight = 16.sp, color = c.boardInk, maxLines = 2,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf("BIG WIN" to c.bigWin, "WIN" to c.win, "LOSS" to c.loss, "FLAT" to c.flat).forEach { (name, swatch) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(swatch))
+                                Text(
+                                    name, fontFamily = fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
+                                    fontSize = 7.sp, lineHeight = 9.sp, letterSpacing = .8.sp, color = c.boardMuted, maxLines = 1, softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** A 44dp rounded-square month control — lavender "previous", action or ink "next". */
+@Composable
+private fun BentoCalendarNav(icon: String, bg: Color, ink: Color, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(bg)
+            .clickableNoRipple(onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        BentoGlyph(icon, size = 20.dp, tint = ink, decorated = false, plain = true)
     }
 }
 

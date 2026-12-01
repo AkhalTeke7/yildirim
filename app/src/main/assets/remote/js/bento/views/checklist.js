@@ -40,18 +40,70 @@ function scoreArt() {
         ...[[64, 48], [336, 52], [52, 236], [348, 232]].map(([cx, cy]) => svgEl('circle', { cx, cy, r: 4 })))));
 }
 
-/** A quiet trading-plan motif, confined to the top right behind the heading. */
+/** Candlestick + entry/TP/SL zones + bullseye badge artwork for Plan the trade. */
 function planArt() {
+  const dots = [];
+  for (let x = 36; x <= 530; x += 26) {
+    for (let y = 18; y <= 202; y += 23) {
+      dots.push(svgEl('circle', { cx: x, cy: y, r: 1.9 }));
+    }
+  }
+  const candles = [
+    [56, false, 76, 132, 86, 120],
+    [86, true, 92, 154, 104, 136],
+    [116, false, 60, 118, 72, 106],
+    [146, true, 84, 148, 98, 134],
+    [176, false, 66, 126, 78, 112],
+    [206, true, 96, 154, 108, 140],
+    [278, true, 78, 132, 90, 118],
+    [326, true, 62, 114, 74, 102],
+    [374, false, 72, 124, 82, 108],
+    [422, true, 48, 104, 60, 92],
+    [470, true, 34, 86, 44, 74],
+  ].map(([cx, bull, w0, w1, b0, b1]) => {
+    const color = bull ? '#b9e92b' : '#ff9bb9';
+    return svgEl('g', {},
+      svgEl('line', { x1: cx, y1: w0, x2: cx, y2: w1, stroke: color, 'stroke-width': 2.6, 'stroke-linecap': 'round' }),
+      svgEl('rect', { x: cx - 6.5, y: b0, width: 13, height: b1 - b0, rx: 3.5, fill: color }));
+  });
   return el('div', { class: 'b-tile__art b-check-plan__art' },
-    svgEl('svg', { viewBox: '220 0 240 135', preserveAspectRatio: 'xMidYMid meet', class: 'b-check-art', 'aria-hidden': 'true' },
-      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.12', 'stroke-width': 1 },
-        svgEl('path', { d: 'M230 28H440M230 67H440M230 106H440M264 12V120M320 12V120M376 12V120M432 12V120' })),
-      svgEl('rect', { x: 315, y: 30, width: 105, height: 62, rx: 18, fill: 'currentColor', 'fill-opacity': '.08',
-        stroke: 'currentColor', 'stroke-opacity': '.26', 'stroke-width': 1.5 }),
-      svgEl('path', { d: 'M245 99 L282 78 L310 88 L350 51 L395 34', fill: 'none', stroke: 'var(--accent)',
-        'stroke-opacity': '.72', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
-      svgEl('circle', { cx: 350, cy: 51, r: 4, fill: 'var(--accent)' }),
-      svgEl('circle', { cx: 395, cy: 34, r: 5, fill: 'var(--accent)' })));
+    svgEl('svg', { viewBox: '0 0 560 220', preserveAspectRatio: 'xMaxYMid slice', class: 'b-check-art', 'aria-hidden': 'true' },
+      svgEl('g', { fill: '#ffffff', 'fill-opacity': '.14' }, ...dots),
+      svgEl('rect', { x: 238, y: 34, width: 302, height: 80, rx: 8, fill: '#b9e92b', 'fill-opacity': '.14' }),
+      svgEl('rect', { x: 238, y: 114, width: 302, height: 68, rx: 8, fill: '#ff9bb9', 'fill-opacity': '.13' }),
+      svgEl('line', { x1: 238, y1: 34, x2: 492, y2: 34, stroke: '#b9e92b', 'stroke-width': 2.2, 'stroke-dasharray': '7 7', 'stroke-linecap': 'round' }),
+      svgEl('line', { x1: 238, y1: 182, x2: 540, y2: 182, stroke: '#ff9bb9', 'stroke-width': 2.2, 'stroke-dasharray': '7 7', 'stroke-linecap': 'round' }),
+      svgEl('line', { x1: 24, y1: 114, x2: 540, y2: 114, stroke: '#ffffff', 'stroke-opacity': '.52', 'stroke-width': 2, 'stroke-dasharray': '6 7', 'stroke-linecap': 'round' }),
+      ...candles,
+      svgEl('circle', { cx: 238, cy: 114, r: 15, fill: '#ffffff', 'fill-opacity': '.16' }),
+      svgEl('circle', { cx: 238, cy: 114, r: 8, fill: '#4b2fa8', stroke: '#ffffff', 'stroke-width': 3.2 }),
+      svgEl('circle', { cx: 516, cy: 36, r: 21, fill: '#b9e92b' }),
+      svgEl('circle', { cx: 516, cy: 36, r: 11, fill: 'none', stroke: '#17151f', 'stroke-width': 2.2 }),
+      svgEl('circle', { cx: 516, cy: 36, r: 4.2, fill: '#17151f' })));
+}
+
+function defaultsGlyph() {
+  return svgEl('svg', {
+    viewBox: '0 0 24 24',
+    width: 19,
+    height: 19,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 2.2,
+    'stroke-linecap': 'round',
+    'aria-hidden': 'true',
+  }, svgEl('path', { d: 'M5 7h14M5 12h14M5 17h9' }));
+}
+
+function planActionBtn(text, variant, glyphNode, opts = {}) {
+  return el('button', {
+    class: `b-check-plan__btn b-check-plan__btn--${variant} ${opts.class || ''}`.trim(),
+    type: 'button',
+    disabled: opts.disabled ? true : undefined,
+    onClick: opts.onClick,
+  },
+  el('span', { class: 'b-check-plan__btn-badge', 'aria-hidden': 'true' }, glyphNode),
+  el('span', { class: 'b-check-plan__btn-label', text }));
 }
 
 /** A simple check inside the row's own circle — no nested badge or tiny mark. */
@@ -259,18 +311,27 @@ export default async function checklistView(ctx) {
   }
 
   function planCard() {
-    const pair = sheet.pairLabel || sheet.pair || 'Instrument';
+    const titleText = (sheet.setup || '').trim() || 'Plan the trade';
     return tile({ tone: 'violet', wide: true, class: 'b-check-plan', pad: 'lg' },
       planArt(),
-      el('h2', { class: 'b-check-plan__title', text: 'Plan the trade' }),
-      el('div', { class: 'b-check-plan__pills' },
-        el('span', { class: 'b-check-pill', text: pair }),
-        el('span', { class: 'b-check-pill', text: sheet.timeframe || 'Timeframe' })),
-      mono(`${pair} · ${sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`, 'b-check-plan__note'),
+      el('div', { class: 'b-check-plan__head' },
+        el('h2', { class: 'b-check-plan__title', text: titleText }),
+        el('button', {
+          class: 'b-check-plan__edit-title',
+          type: 'button',
+          'aria-label': 'Edit plan title',
+          onClick: planSheet,
+        }, icon('pencil', 19, { bare: true }))),
       el('div', { class: 'b-check-plan__actions' },
-        btn('Edit plan', { class: 'b-check-plan__edit', onClick: planSheet }),
-        btn('Reset checks', { class: 'b-check-plan__reset', onClick: () => send({ reset: true }, 'Sheet cleared') }),
-        btn('Restore defaults', {
+        planActionBtn('Edit plan', 'edit', icon('sliders', 19, { bare: true }), {
+          class: 'b-check-plan__edit',
+          onClick: editor,
+        }),
+        planActionBtn('Reset checks', 'reset', icon('refresh', 19, { bare: true }), {
+          class: 'b-check-plan__reset',
+          onClick: () => send({ reset: true }, 'Sheet cleared'),
+        }),
+        planActionBtn('Restore defaults', 'restore', defaultsGlyph(), {
           class: 'b-check-plan__restore',
           disabled: sheet.isDefault !== false,
           onClick: () => send({ restoreDefaults: true }, 'Default sheet restored'),
@@ -398,8 +459,7 @@ export default async function checklistView(ctx) {
           eyebrow('Trading journal'),
           el('h1', { class: 'b-title', text: 'Checklist' })),
         el('div', { class: 'b-check-head__actions' },
-          el('span', { class: 'b-check-live' }, el('i', { 'aria-hidden': 'true' }), 'Live'),
-          circleBtn('pencil', { label: 'Edit the questions', onClick: editor })))),
+          el('span', { class: 'b-check-live' }, el('i', { 'aria-hidden': 'true' }), 'Live')))),
       region('plan', el('div', { class: 'b-check-hero' }, scoreCard(), planCard())),
       groupsRegion);
     groups.forEach((group, index) => groupsRegion.append(groupCard(group, index)));
@@ -408,28 +468,18 @@ export default async function checklistView(ctx) {
   }
 
   function planSheet() {
-    let pair = sheet.pair || '';
-    let timeframe = sheet.timeframe || '';
-    let setup = sheet.setup || '';
-    const pairs = [...new Set([pair, ...(sheet.pairs || [])].filter(Boolean))];
-    const times = el('div', { class: 'b-plan-editor__times' });
-    const summary = el('strong', { class: 'b-plan-editor__summary-value' });
-    const updateSummary = () => { summary.textContent = [pair || 'Pick an instrument', setup.trim() || 'No setup', timeframe || '—'].join(' · '); };
-    const paintTimes = () => render(times, ...(sheet.timeframes || []).map((name) => chip(name, {
-      active: timeframe === name,
-      onClick: () => { timeframe = name; paintTimes(); updateSummary(); },
-    })));
-    const instrument = select(pairs, pair, (value) => { pair = value; updateSummary(); }, { label: 'Instrument', icon: 'markets' });
-    const setupField = input({ value: setup, label: 'Setup', placeholder: 'Describe your setup', maxlength: 80,
-      onInput: (value) => { setup = value; updateSummary(); } });
-    paintTimes(); updateSummary();
+    let setup = (sheet.setup || '').trim() || 'Plan the trade';
+    const setupField = input({
+      value: setup,
+      label: 'Plan title',
+      placeholder: 'Plan the trade',
+      maxlength: 80,
+      onInput: (value) => { setup = value; },
+    });
     const plan = el('div', { class: 'b-plan-editor' },
-      el('section', { class: 'b-plan-editor__instrument' }, label('Instrument'), instrument),
-      el('section', { class: 'b-plan-editor__setup' }, label('Setup'), setupField),
-      el('section', { class: 'b-plan-editor__timeframe' }, label('Timeframe'), times),
-      el('div', { class: 'b-plan-editor__summary' }, label('Your plan'), summary),
-      btn('Save plan', { class: 'b-plan-editor__save', onClick: async () => {
-        const answer = await send({ pair: pair.trim(), setup: setup.trim(), timeframe }, 'Plan saved');
+      el('section', { class: 'b-plan-editor__setup' }, label('Plan title'), setupField),
+      btn('Save title', { class: 'b-plan-editor__save', onClick: async () => {
+        const answer = await send({ setup: setup.trim() || 'Plan the trade' }, 'Plan saved');
         if (answer.ok) sheetUi.close();
       } }));
     const sheetUi = openSheet({ eyebrow: 'Checklist', title: 'Plan the trade', body: plan });

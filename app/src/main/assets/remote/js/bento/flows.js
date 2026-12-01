@@ -14,7 +14,7 @@ import { formatRealisedPnl, realisedPnl, tradeOutcome } from '../journal-values.
 
 import {
   api, report, getSessions, getTrades, getFolders, getStrategies, getJournalPairs,
-  saveTrade, updateTrade, deleteTrade, duplicateTrade, createStrategy,
+  saveTrade, updateTrade, deleteTrade, createStrategy,
   deleteStrategy, saveSettings, getHistory, getHistoryProgress, controlHistory,
   markInboxRead, clearInbox, getNewsCountries,
 } from './actions.js';
@@ -265,8 +265,6 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
         btn('Pin to journal', { icon: 'check', onClick: save })));
   } else {
   sheet.repaint(
-    crumb('Journal', () => sheet.close()),
-    titleRow(trade ? 'Edit dossier' : 'New dossier'),
     tile({ wide: true, pad: 'lg' }, label('Instrument'), fields.pair, label('Date'), fields.date,
       label('Journal'), fields.journal),
     tile({ wide: true, pad: 'lg' }, label('Direction'), fields.direction, label('Result'), fields.result,
@@ -318,8 +316,6 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
     const decided = list.map(realisedPnl).filter((value) => value !== null);
     const net = decided.reduce((sum, value) => sum + value, 0);
     sheet.repaint(
-      crumb('Analyze', () => sheet.close()),
-      titleRow(`Day dossiers · ${date}`),
       tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label(`${list.length} trade(s)`),
         el('span', { class: 'b-tile__value', text: `${net >= 0 ? '+' : ''}${net.toFixed(2)}%` }),
@@ -333,7 +329,6 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
           btn('View', { sm: true, onClick: () => openTradeDetailSheet(ctx, trade, paint, reload) }),
           btn('Card', { sm: true, variant: 'ghost', onClick: () => openShareCardSheet(ctx, trade) }),
           btn('Edit', { sm: true, variant: 'ghost', onClick: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); paint(); }) }),
-          btn('Duplicate', { sm: true, variant: 'ghost', onClick: () => act(ctx, 'Duplicate', () => duplicateTrade(trade.id), 'Trade duplicated', async () => { await reload?.(); paint(); }) }),
           btn('Delete', { sm: true, variant: 'quiet', onClick: async () => {
             if (!window.confirm(`Delete ${trade.pair}?`)) return;
             const answer = await report(ctx, () => deleteTrade(trade.id), 'Trade deleted');
@@ -351,7 +346,6 @@ export function tradeDetailContent(ctx, trade, { close, reload, refresh, onDelet
     edit: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); await refresh?.(); }, { stack }),
     share: () => openShareCardSheet(ctx, trade, { stack }),
     copy: () => shareTradeText(ctx, trade),
-    duplicate: async () => { const answer = await report(ctx, () => duplicateTrade(trade.id), 'Trade duplicated'); if (answer.ok) await reload?.(); },
     delete: async () => {
       if (!window.confirm(`Delete ${trade.pair || 'this dossier'}? This cannot be undone.`)) return;
       const answer = await report(ctx, () => deleteTrade(trade.id), 'Dossier deleted');
@@ -939,8 +933,6 @@ export function openInboxArticleSheet(ctx, item, onRead = null, workerOrigin = A
     wide: true, variant: cta.style === 'primary' ? 'violet' : 'ghost', onClick: () => runAction(cta.action),
   }));
   sheet.repaint(
-    crumb('Inbox', () => sheet.close()),
-    titleRow(item.title || 'Announcement'),
     article.hero?.imageUrl ? image(article.hero.imageUrl, article.hero.caption, article.hero.fit) : null,
     !article.hero?.imageUrl && item.imageUrl ? image(item.imageUrl, item.title) : null,
     el('div', { class: 'b-row b-row--wrap' },

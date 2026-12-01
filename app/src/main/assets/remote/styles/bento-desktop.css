@@ -14,8 +14,6 @@ body { background: var(--page); }
 .b-desktop-header h1 { font: 700 clamp(22px, calc(2vw / var(--ui-zoom, 1)), 30px)/1.15 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
 .b-desktop-header .b-eyebrow { display: block; margin-bottom: 4px; font-size: 8px; letter-spacing: .2em; }
 .b-desktop-header .b-circle { width: 34px; height: 34px; }
-.b-desktop-search { display: flex; align-items: center; gap: 9px; border: 1px solid var(--hairline); padding: 9px 13px; background: var(--surface); color: var(--ink-dim); border-radius: 999px; font-size: 11px; }
-.b-desktop-search kbd { margin-left: 18px; padding: 2px 5px; background: var(--ghost); border-radius: 5px; font: 9px 'JetBrains Mono', monospace; }
 .b-desktop-live { display: inline-flex; align-items: center; gap: 6px; font: 700 9px 'JetBrains Mono', monospace; letter-spacing: .12em; text-transform: uppercase; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); padding: 8px 12px; }
 .b-desktop-live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .b-desktop-live.is-live { background: var(--accent); color: var(--on-accent); }
@@ -63,7 +61,7 @@ body { background: var(--page); }
 .b-region--heading { justify-self: end; grid-column: 1 / -1; }
 .b-region--heading:not(:has(button)) { display: none; }
 .b-region--heading .b-circle { width: 34px; height: 34px; }
-.b-region--heading:has(button) { margin-top: -59px; margin-right: 370px; }
+.b-region--heading:has(button) { margin-top: -59px; margin-right: 136px; }
 .b-region--crumb .b-crumb { margin: 0; font-size: 10px; }
 .b-region--intro .b-hint { font-size: 11px; }
 .b-tile { border-radius: 24px; min-width: 0; }
@@ -489,10 +487,9 @@ body { background: var(--page); }
 }
 .b-region--heading:has(button) { top: -59px; }
 .b-workspace--markets .b-region--plot > .b-chart-frame { height: clamp(360px, calc(calc(100vh / var(--ui-zoom, 1)) - 360px), 1100px) !important;  height: clamp(360px, calc(calc(100dvh / var(--ui-zoom, 1)) - 360px), 1100px) !important; }
-.b-workspace--analysis .b-calendar { gap: 5px; margin-top: 12px; }
-.b-workspace--analysis .b-calendar__day { aspect-ratio: auto; min-height: 28px; border-radius: 8px; padding: 5px; font-size: 10px; }
-.b-workspace--analysis .b-calendar__head { font-size: 7px; }
-.b-workspace--analysis .b-calendar__dot { width: 4px; height: 4px; top: 4px; right: 4px; }
+/* The calendar is the board itself on a desk: the reference's 32px frame and
+   22px cells, with the month header above it rather than inside a tile. */
+.b-workspace--analysis .b-calendar { margin-top: 6px; }
 .b-workspace--checklist .b-check-group { min-height: 0; }
 .b-market-replay-prompt:empty { display: none; }
 .b-workspace--markets.is-replay-setup .b-region--quotes > .b-stack { display: none; }

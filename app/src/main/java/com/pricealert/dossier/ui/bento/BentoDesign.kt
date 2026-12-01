@@ -2760,10 +2760,13 @@ fun BentoSettingsFlowerBadge(
                 drawLine(ink, Offset(23f * s, 27f * s), Offset(34f * s, 16f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
             }
             "key" -> {
-                drawCircle(ink, radius = 6.5f * s, center = Offset(30f * s, 21f * s), style = stroke)
-                drawCircle(ink, radius = 2f * s, center = Offset(30f * s, 21f * s))
-                drawLine(ink, Offset(25f * s, 26f * s), Offset(15f * s, 36f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
-                drawLine(ink, Offset(18f * s, 33f * s), Offset(21f * s, 36f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                // Ring bow, shaft, two teeth — the same drawing as flowerSvg("key") in
+                // settings.js, so the AI providers badge reads as a key on both documents.
+                drawCircle(ink, radius = 6.5f * s, center = Offset(31f * s, 18f * s), style = stroke)
+                drawCircle(ink, radius = 1.9f * s, center = Offset(31f * s, 18f * s))
+                drawLine(ink, Offset(26.4f * s, 22.6f * s), Offset(14f * s, 35f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(18.5f * s, 30.5f * s), Offset(21.5f * s, 33.5f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                drawLine(ink, Offset(14f * s, 35f * s), Offset(17f * s, 38f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
             }
             "sparkles", "star" -> {
                 val cx = if (kind == "sparkles") 23f else 25f

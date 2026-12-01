@@ -49,7 +49,9 @@ function flowerSvg(kind, fill = '#c9ff36', ink = '#14131a') {
     tune: `<path d="M16 19h18M16 31h18M21 15v8M29 27v8" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
     pulse: `<path d="M13 26h6l4-10 5 19 4-9h5" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
     send: `<path d="M34 16L15 24l8 3 3 8zM23 27l11-11" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`,
-    key: `<path d="M29 15a7 7 0 1 1-1 14L18 39l-4-4 10-10a7 7 0 0 1 5-10z" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round"/><circle cx="30" cy="21" r="2" fill="${ink}"/>`,
+    // A ring bow, a shaft and two teeth: the previous outline-drawn key read as
+    // a blob with a stem at badge size. Same drawing as BentoDesign.kt's "key".
+    key: `<circle cx="31" cy="18" r="6.5" fill="none" stroke="${ink}" stroke-width="2.6"/><circle cx="31" cy="18" r="1.9" fill="${ink}"/><path d="M26.4 22.6L14 35M18.5 30.5l3 3M14 35l3 3" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
     sparkles: `<path d="M23 13l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM35 33v8M31 37h8" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`,
     star: `<path d="M25 13l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>`,
     moon: `<path d="M31 29a9 9 0 0 1-11-11 9 9 0 1 0 11 11z" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round"/>`,

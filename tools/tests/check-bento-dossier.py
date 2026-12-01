@@ -18,10 +18,10 @@ flows = (W / 'flows.js').read_text()
 journal = (W / 'views/journal.js').read_text()
 
 for token in ('Chart evidence', 'Execution · planned vs filled', 'Exit · actual',
-              'Trade thesis · notes', 'Copy summary', 'Delete dossier'):
+              'Trade thesis · notes', 'Copy summary', 'Delete'):
     assert token in dossier, f'Web dossier information missing: {token}'
 for token in ('JournalBentoDossier(', 'JournalDetailTile(', 'EXIT · ACTUAL',
-              'JournalChartImage(', 'Copy summary', 'onShare', 'onDuplicate', 'onEdit', 'onDelete'):
+              'JournalChartImage(', 'Copy summary', 'onShare', 'onEdit', 'onDelete'):
     assert token in native, f'Native dossier information missing: {token}'
 for source in (dossier, native):
     assert 'sampleBentoCandles' not in source and 'sampleBars' not in source

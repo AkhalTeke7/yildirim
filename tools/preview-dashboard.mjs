@@ -53,6 +53,31 @@ const JOURNAL_TRADES = [
     strategies: ['BOS retest 15m'], note: 'Retest entry from the replay, filed into Scalp.',
     journalDate: '2026-11-04', createdAt: 1762262400000, images: [], journal: 'scalp', timeframe: '5M' },
 ];
+// Two months of daily results, so Analyze › Calendar shows every fill (big win,
+// win, loss, flat, today) without waiting for real dossiers: the previous month
+// in full, and the current one up to today — never a dated result in the future.
+// The pattern is the design reference's November.
+{
+  const pattern = { 3: 6, 5: 1, 7: 0, 9: -1, 10: 1, 12: 0, 15: 1, 16: 1, 17: 0, 22: 4, 23: 5, 24: -2 };
+  const pad = (n) => String(n).padStart(2, '0');
+  const pairs = ['Gold / USD', 'EUR / USD', 'GBP / USD', 'US Oil'];
+  const strategies = ['Breakout', 'BOS retest 15m', 'Range', 'Liquidity sweep'];
+  const now = new Date();
+  const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  [[previous, 31], [now, now.getDate()]].forEach(([month, lastDay]) => {
+    Object.entries(pattern).forEach(([day, pnl], index) => {
+      if (Number(day) > lastDay) return;
+      const date = `${month.getFullYear()}-${pad(month.getMonth() + 1)}-${pad(day)}`;
+      JOURNAL_TRADES.push({
+        id: `preview-month-${date}`, externalId: `preview-month-${date}`, pair: pairs[index % pairs.length], direction: pnl < 0 ? 'Short' : 'Long',
+        outcome: pnl > 0 ? 'WIN' : pnl < 0 ? 'LOSS' : 'BE', result: pnl > 0 ? 'WIN' : pnl < 0 ? 'LOSS' : 'BE',
+        pnlValue: pnl, pnl: `${pnl > 0 ? '+' : ''}${pnl}%`, strategy: strategies[index % strategies.length],
+        strategies: [strategies[index % strategies.length]], note: 'Seeded for the calendar preview.',
+        journalDate: date, createdAt: now.getTime(), images: [], journal: 'live', timeframe: '15M',
+      });
+    });
+  });
+}
 const JOURNAL_FOLDERS = [
   { id: 'live', name: 'Live', createdAt: 0, builtin: true },
   { id: 'backtest', name: 'Backtest', createdAt: 1, builtin: true },
@@ -466,6 +491,18 @@ function api(pathname, method, body, url) {
     const losses = rows.length - wins;
     const grossProfit = rows.filter((t) => pnlOf(t) > 0).reduce((sum, t) => sum + pnlOf(t), 0);
     const grossLoss = Math.abs(rows.filter((t) => pnlOf(t) < 0).reduce((sum, t) => sum + pnlOf(t), 0));
+    // One entry per journal date — what the Analyze calendar's day cells read.
+    const byDate = new Map();
+    for (const trade of rows) {
+      const date = String(trade.journalDate || '').slice(0, 10);
+      if (!date) continue;
+      const entry = byDate.get(date) || { date, pnl: 0, count: 0, wins: 0, losses: 0 };
+      entry.pnl += pnlOf(trade);
+      entry.count += 1;
+      if (pnlOf(trade) > 0) entry.wins += 1; else if (pnlOf(trade) < 0) entry.losses += 1;
+      byDate.set(date, entry);
+    }
+    const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
     return {
       journal: effective ?? 'all', totalTrades: rows.length, days: null,
       trades: rows.length, wins, losses, breakeven: 0,
@@ -475,7 +512,7 @@ function api(pathname, method, body, url) {
       grossProfit, grossLoss,
       avgR: null, expectancy: null, averageWin: wins ? grossProfit / wins : null, averageLoss: losses ? -grossLoss / losses : null,
       maxDrawdown: 0, bestWinStreak: 0, worstLossStreak: 0, currentStreak: '—',
-      equity: [], daily: [],
+      equity: [], daily,
       weekdayBuckets: [], sessionBuckets: [], strategyBuckets: [], pairBuckets: [],
       histogram: [], outcomeStreaks: [], best: null, worst: null,
       byStrategy: [], bySession: [],

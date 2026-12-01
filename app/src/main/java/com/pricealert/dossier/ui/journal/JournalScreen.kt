@@ -1705,9 +1705,6 @@ private fun CalendarDayTradesDialog(
                 item {
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onDismiss) {
-                            BentoIcon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back to calendar", tint = palette.bone)
-                        }
                         Column(Modifier.weight(1f)) {
                             MonoLabel("CALENDAR · $date", palette.red)
                             Text(
@@ -1858,9 +1855,6 @@ private fun TradeDossierDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) {
-                        BentoIcon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back", tint = palette.bone)
-                    }
                     Column(Modifier.weight(1f)) {
                         MonoLabel("DOSSIER · ${journalRankLabel(rank)} · ${folderName.uppercase(Locale.ROOT)}", palette.red)
                         Text(
@@ -2003,10 +1997,7 @@ private fun TradeDossierDialog(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled, onShare, Modifier.weight(1f))
-                        JournalActionButton("Duplicate", Icons.Filled.ContentCopy, palette.bone, palette.panel2, onDuplicate, Modifier.weight(1f))
-                    }
+                    JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled, onShare, Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         JournalActionButton("Edit", Icons.Filled.Edit, palette.bone, palette.panel2, onEdit, Modifier.weight(1f))
                         JournalActionButton("Delete", Icons.Filled.Delete, palette.red, palette.panel2, onDelete, Modifier.weight(1f))
@@ -2850,12 +2841,6 @@ private fun JournalTradeCard(
             Text(journalRankLabel(rank), fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 9.5.sp, letterSpacing = 1.sp, color = palette.dim,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            if (showActions) {
-                IconButton(onClick = onDuplicate, modifier = Modifier.size(26.dp)) {
-                    BentoIcon(Icons.Filled.ContentCopy, "Duplicate dossier", tint = palette.dim,
-                        modifier = Modifier.size(13.dp))
-                }
-            }
         }
         Spacer(Modifier.height(11.dp))
         Row(verticalAlignment = Alignment.Bottom) {

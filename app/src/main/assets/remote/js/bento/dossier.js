@@ -1,10 +1,85 @@
 /** One real dossier composition for every viewport. Only saved trade fields and
  * chart images are rendered; decorative graphics are never presented as data. */
 import { api } from './actions.js';
-import { btn, chip, circleBtn, el, hint, icon, label, mono, motif, openSheet, render, tile } from './kit.js';
+import { btn, chip, circleBtn, el, hint, icon, label, mono, motif, openSheet, render, svgEl, tile } from './kit.js';
+import { appendBadgeShape } from './icon-badge.js';
 import { dossierBadge, dossierMotif } from './dossier-art.js';
 import { journalResultDirection } from './journal-result-direction.js';
 import { formatRealisedPnl, tradeOutcome } from '../journal-values.js';
+
+function dossierActionFlower() {
+  const shape = svgEl('svg', { viewBox: '0 0 100 100', class: 'b-dossier-action__flower-shape' });
+  appendBadgeShape(shape, 'flower', 'currentColor');
+  const arrow = svgEl('svg', { viewBox: '0 0 24 24', class: 'b-dossier-action__glyph' },
+    svgEl('path', { d: 'M12 18V6M7 11l5-5 5 5', fill: 'none', stroke: 'currentColor',
+      'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  return el('span', { class: 'b-dossier-action__badge b-dossier-action__badge--flower', 'aria-hidden': 'true' },
+    shape, arrow);
+}
+
+function dossierActionSquircle(paths) {
+  return el('span', { class: 'b-dossier-action__badge b-dossier-action__badge--squircle', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 24 24', class: 'b-dossier-action__glyph' },
+      ...paths.map((d) => svgEl('path', { d, fill: 'none', stroke: 'currentColor',
+        'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))));
+}
+
+function dossierShareArt() {
+  return el('span', { class: 'b-dossier-action__art b-dossier-action__art--share', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 180 180' },
+      svgEl('circle', { cx: 108, cy: 74, r: 68, fill: 'none', stroke: 'currentColor',
+        'stroke-width': 3, 'stroke-dasharray': '7 7' }),
+      svgEl('circle', { cx: 108, cy: 74, r: 50, fill: 'none', stroke: 'currentColor', 'stroke-width': 3 }),
+      svgEl('path', { d: 'M86 96L124 58M96 58h28v28', fill: 'none', stroke: 'currentColor',
+        'stroke-width': 3.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+}
+
+function dossierEditArt() {
+  return el('span', { class: 'b-dossier-action__art b-dossier-action__art--edit', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 160 120' },
+      svgEl('path', { d: 'M118 16l18 18-46 46-22 4 4-22 46-46zM107 27l18 18', fill: 'none', stroke: 'currentColor',
+        'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      svgEl('path', { d: 'M52 102h92', fill: 'none', stroke: 'currentColor',
+        'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-dasharray': '6 7' })));
+}
+
+function dossierActionsFooter(actions) {
+  const items = [];
+  if (actions.share) {
+    items.push(el('button', {
+      type: 'button', class: 'b-dossier-action b-dossier-action--share', onClick: actions.share,
+    }, dossierShareArt(), dossierActionFlower(), el('span', { class: 'b-dossier-action__label', text: 'Share result' })));
+  }
+  if (actions.edit) {
+    items.push(el('button', {
+      type: 'button', class: 'b-dossier-action b-dossier-action--edit',
+      'aria-label': 'Edit dossier', onClick: actions.edit,
+    }, dossierEditArt(),
+    dossierActionSquircle(['M15.5 4.5l4 4L8 20H4v-4L15.5 4.5z', 'M13.5 6.5l4 4']),
+    el('span', { class: 'b-dossier-action__label', text: 'Edit' })));
+  }
+  if (actions.copy) {
+    items.push(el('button', {
+      type: 'button', class: 'b-dossier-action b-dossier-action--copy', onClick: actions.copy,
+    }, dossierActionSquircle([
+      'M9 4.5H6.5A2 2 0 0 0 4.5 6.5v12a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2H15',
+      'M9.5 3h5a1 1 0 0 1 1 1v2h-7V4a1 1 0 0 1 1-1z',
+      'M9 11h6M9 15h4',
+    ]), el('span', { class: 'b-dossier-action__label', text: 'Copy summary' })));
+  }
+  if (actions.delete) {
+    items.push(el('button', {
+      type: 'button', class: 'b-dossier-action b-dossier-action--delete',
+      'aria-label': 'Delete dossier', onClick: actions.delete,
+    }, dossierActionSquircle([
+      'M4 7h16',
+      'M9 7V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V7',
+      'M6.5 7l1 12a2 2 0 0 0 2 1.8h5a2 2 0 0 0 2-1.8l1-12',
+      'M10 11v5M14 11v5',
+    ]), el('span', { class: 'b-dossier-action__label', text: 'Delete' })));
+  }
+  return el('footer', { class: 'b-dossier-actions' }, ...items);
+}
 
 export function journalImageUrl(image) {
   const value = typeof image === 'string' ? image : image?.url || image?.src || '';
@@ -121,7 +196,7 @@ export function dossierContent(trade, actions = {}) {
   const joinedResult = journalResultDirection(result, direction);
   render(root,
     el('div', { class: 'b-dossier-top' },
-      actions.close ? circleBtn('chevronLeft', { label: 'Back', onClick: actions.close }) : el('span'),
+      el('span', { class: 'b-dossier-top__spacer', 'aria-hidden': 'true' }),
       el('div', { class: 'b-dossier-top__center' },
         mono(`DOSSIER · ${rank} · ${journal}`, 'b-dossier-top__eyebrow'),
         el('strong', { text: `${trade.pair || 'Trade dossier'} · ${direction}` })),
@@ -156,12 +231,6 @@ export function dossierContent(trade, actions = {}) {
         .filter(([, text]) => String(text || '').trim())
         .map(([title, text]) => tile({ pad: 'lg', class: 'b-dossier-extra' }, label(title),
           el('p', { class: 'b-dossier-prose', text }))),
-      el('footer', { class: 'b-dossier-actions' },
-        ...[['Share result', 'share', 'share', ''], ['Duplicate', 'copy', 'duplicate', 'violet'],
-          ['Edit', 'pencil', 'edit', 'ghost'], ['Delete', 'trash', 'delete', 'quiet']]
-          .filter(([, , key]) => actions[key])
-          .map(([text, iconName, key, variant]) => btn(text, { icon: iconName, variant, onClick: actions[key],
-            ariaLabel: key === 'delete' ? 'Delete dossier' : key === 'edit' ? 'Edit dossier' : null })),
-        actions.copy ? btn('Copy summary', { icon: 'copy', variant: 'ghost', class: 'b-dossier-actions__aux', onClick: actions.copy }) : null)));
+      dossierActionsFooter(actions)));
   return root;
 }

@@ -223,7 +223,6 @@ private fun BentoJournalList(
                 JournalBentoCard(
                     trade = trade,
                     rankLabel = journalRankLabel(ranks[trade.id]),
-                    onDuplicate = { viewModel.duplicateTrade(trade) },
                     onEdit = { ui.editingTrade = trade; ui.editorOpen = true },
                     onDelete = { ui.pendingDeleteTrade = trade },
                     onViewImage = { ui.lightboxSrc = it },
@@ -394,7 +393,6 @@ private fun BentoJournalDetailOverlay(
             onDismiss = { ui.detailTrade = null },
             onViewImage = { ui.lightboxSrc = it },
             onShare = { ui.shareTrade = trade },
-            onDuplicate = { viewModel.duplicateTrade(trade); ui.detailTrade = null },
             onEdit = { ui.editingTrade = trade; ui.detailTrade = null; ui.editorOpen = true },
             onDelete = { ui.pendingDeleteTrade = trade },
         )

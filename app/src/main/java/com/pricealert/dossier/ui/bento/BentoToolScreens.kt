@@ -430,31 +430,24 @@ fun BentoAnalysisScreen(
                         }
                     }
                 }
-                BentoTileCard(wide = true, art = "a", pad = BentoPad.LARGE) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        BentoCircleButton("chevronLeft", { month = month.minusMonths(1) }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
-                        Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            BentoCalendarSummaryValue("${month.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${month.year}")
-                            val nowDate = LocalDate.now()
-                            val caption = if (month == YearMonth.now()) "TODAY · ${nowDate.dayOfWeek.name.take(3)} ${nowDate.dayOfMonth}" else "TAP A DAY"
-                            Text(caption, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-                                color = b.accent, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        }
-                        BentoCircleButton("chevronRight", { month = month.plusMonths(1) }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
-                    }
-                    BentoCalendar(
-                        calendarDays,
-                        year = month.year,
-                        month = month.monthValue,
-                        today = if (month == YearMonth.now()) LocalDate.now().dayOfMonth else -1,
-                        onPick = { day, _ -> pickedCalendarDay = day },
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BentoMono("LOSS", color = b.rose)
-                        BentoGradientLegendBar(modifier = Modifier.weight(1f))
-                        BentoMono("WIN", color = b.accent)
-                    }
+                // The board carries its own header (eyebrow, month, previous / next),
+                // WEEK column, legend and status line — the web's Analyze › Calendar.
+                val pickedEntry = calendarDays.firstOrNull { it.day == pickedCalendarDay }
+                val calendarStatus = pickedCalendarDay?.let { day ->
+                    "${month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.US).take(3)} $day · " +
+                        (pickedEntry?.let { String.format(Locale.US, "%+.2f%%", it.pnl) } ?: "no result")
                 }
+                BentoCalendarBoard(
+                    calendarDays,
+                    year = month.year,
+                    month = month.monthValue,
+                    today = if (month == YearMonth.now()) LocalDate.now().dayOfMonth else -1,
+                    picked = pickedCalendarDay,
+                    status = calendarStatus,
+                    onPick = { day, _ -> pickedCalendarDay = day },
+                    onPrevious = { month = month.minusMonths(1); pickedCalendarDay = null },
+                    onNext = { month = month.plusMonths(1); pickedCalendarDay = null },
+                )
             }
 
             else -> {
@@ -685,7 +678,6 @@ fun BentoAnalysisScreen(
             onDismiss = { dossierTrade = null },
             onViewImage = { dossierImage = it },
             onShare = { dossierShare = trade },
-            onDuplicate = { viewModel.duplicateTrade(trade); dossierTrade = null },
             onEdit = {
                 dossierTrade = null
                 viewModel.requestEdit(trade.id)
@@ -1370,27 +1362,131 @@ private fun DrawScope.checklistOrnamentBody(
         }
     }
 }
-/** Restrained plan motif: chart grid and a rising line behind the heading. */
+/** Candlestick + entry/TP/SL zones + bullseye badge artwork for Plan the trade. */
 private fun DrawScope.checklistPlanArt(ink: Color, accent: Color) {
-    val left = size.width * .52f
-    val width = size.width * .43f
-    val top = size.height * .08f
-    val height = size.height * .28f
-    for (index in 0..3) {
-        val x = left + width * index / 3f
-        drawLine(ink.copy(alpha = .11f), Offset(x, top), Offset(x, top + height), 1.dp.toPx())
-        val y = top + height * index / 3f
-        drawLine(ink.copy(alpha = .11f), Offset(left, y), Offset(left + width, y), 1.dp.toPx())
+    val rose = Color(0xFFFF9BB9)
+    val dark = Color(0xFF17151F)
+    val violetFill = Color(0xFF4B2FA8)
+    val left = size.width * .34f
+    val right = size.width * .97f
+    val width = (right - left).coerceAtLeast(1f)
+    val top = size.height * .06f
+    val height = size.height * .56f
+    val entryY = top + height * .52f
+    val tpTop = top + height * .14f
+    val slBottom = top + height * .86f
+    val zoneX = left + width * .42f
+    val zoneW = (right - zoneX).coerceAtLeast(1f)
+
+    for (col in 0..8) {
+        for (row in 0..4) {
+            val dx = left + width * (col / 8f)
+            val dy = top + height * (row / 4f)
+            drawCircle(ink.copy(alpha = 0.14f), 2.dp.toPx(), Offset(dx, dy))
+        }
     }
-    val line = Path().apply {
-        moveTo(left, top + height * .82f)
-        lineTo(left + width * .25f, top + height * .62f)
-        lineTo(left + width * .43f, top + height * .7f)
-        lineTo(left + width * .72f, top + height * .32f)
-        lineTo(left + width, top + height * .13f)
+    drawRoundRect(
+        accent.copy(alpha = 0.14f),
+        topLeft = Offset(zoneX, tpTop),
+        size = Size(zoneW, (entryY - tpTop).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(8.dp.toPx()),
+    )
+    drawRoundRect(
+        rose.copy(alpha = 0.13f),
+        topLeft = Offset(zoneX, entryY),
+        size = Size(zoneW, (slBottom - entryY).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(8.dp.toPx()),
+    )
+    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f)
+    drawLine(accent, Offset(zoneX, tpTop), Offset(right - 22.dp.toPx(), tpTop), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
+    drawLine(rose, Offset(zoneX, slBottom), Offset(right, slBottom), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
+    drawLine(ink.copy(alpha = 0.52f), Offset(left, entryY), Offset(right, entryY), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
+
+    val candles = listOf(
+        floatArrayOf(0.06f, 0f, 0.34f, 0.62f, 0.40f, 0.56f),
+        floatArrayOf(0.14f, 1f, 0.42f, 0.72f, 0.48f, 0.64f),
+        floatArrayOf(0.22f, 0f, 0.26f, 0.54f, 0.32f, 0.48f),
+        floatArrayOf(0.30f, 1f, 0.38f, 0.68f, 0.45f, 0.62f),
+        floatArrayOf(0.52f, 1f, 0.34f, 0.60f, 0.40f, 0.54f),
+        floatArrayOf(0.64f, 1f, 0.26f, 0.52f, 0.32f, 0.46f),
+        floatArrayOf(0.76f, 0f, 0.30f, 0.56f, 0.36f, 0.48f),
+        floatArrayOf(0.88f, 1f, 0.16f, 0.42f, 0.22f, 0.36f),
+    )
+    val bodyW = 7.dp.toPx()
+    candles.forEach { spec ->
+        val cx = left + width * spec[0]
+        val cColor = if (spec[1] > 0.5f) accent else rose
+        val w0 = top + height * spec[2]
+        val w1 = top + height * spec[3]
+        val b0 = top + height * spec[4]
+        val b1 = top + height * spec[5]
+        drawLine(cColor, Offset(cx, w0), Offset(cx, w1), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        drawRoundRect(
+            cColor,
+            topLeft = Offset(cx - bodyW / 2f, b0),
+            size = Size(bodyW, (b1 - b0).coerceAtLeast(3.dp.toPx())),
+            cornerRadius = CornerRadius(2.5.dp.toPx()),
+        )
     }
-    drawPath(line, accent.copy(alpha = .65f), style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawCircle(accent.copy(alpha = .7f), 3.dp.toPx(), Offset(left + width, top + height * .13f))
+    val entryCenter = Offset(zoneX, entryY)
+    drawCircle(ink.copy(alpha = 0.16f), 10.dp.toPx(), entryCenter)
+    drawCircle(violetFill, 5.5.dp.toPx(), entryCenter)
+    drawCircle(ink, 5.5.dp.toPx(), entryCenter, style = Stroke(width = 2.2.dp.toPx()))
+
+    val badgeCenter = Offset(right - 14.dp.toPx(), tpTop + 2.dp.toPx())
+    drawCircle(accent, 14.dp.toPx(), badgeCenter)
+    drawCircle(dark, 7.5.dp.toPx(), badgeCenter, style = Stroke(width = 1.8.dp.toPx()))
+    drawCircle(dark, 2.8.dp.toPx(), badgeCenter)
+}
+
+@Composable
+private fun ChecklistPlanActionButton(
+    text: String,
+    glyph: String,
+    ground: Color,
+    ink: Color,
+    badgeBg: Color,
+    badgeInk: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dashedBorder: Color? = null,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier
+            .heightIn(min = 62.dp)
+            .clip(shape)
+            .background(ground)
+            .let { base -> if (dashedBorder != null) base.border(1.5.dp, dashedBorder, shape) else base }
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                BentoGlyph(glyph, size = 18.dp, tint = badgeInk.copy(alpha = if (enabled) 1f else 0.45f), decorated = false)
+            }
+            Text(
+                text,
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                letterSpacing = (-0.4).sp,
+                color = ink.copy(alpha = if (enabled) 1f else 0.45f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable
@@ -1409,7 +1505,6 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            BentoCircleButton("pencil", { editorOpen = true }, size = 44.dp, variant = BentoCircleVariant.DEFAULT)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BentoLabel("Trading journal")
                 Text(
@@ -1465,7 +1560,7 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
         }
 
         BentoTileCard(
-            Modifier.fillMaxWidth().heightIn(min = 290.dp),
+            Modifier.fillMaxWidth().heightIn(min = 270.dp),
             tone = BentoTone.VIOLET,
             gradient = true,
             radius = 34.dp,
@@ -1473,27 +1568,62 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             ornament = { checklistPlanArt(b.onViolet, b.accent) },
         ) {
             val planInk = b.onViolet
-            Text(
-                "Plan the trade",
-                fontFamily = Dossier.fonts.spaceGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 30.sp,
-                letterSpacing = (-1.1).sp,
-                color = planInk,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChecklistPill(view.pairLabel)
-                ChecklistPill(view.timeframe)
+            val planTitle = state.setup.trim().ifBlank { "Plan the trade" }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    planTitle,
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 30.sp,
+                    letterSpacing = (-1.1).sp,
+                    color = planInk,
+                )
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFDDD3FF))
+                        .clickable { metaSheet = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BentoGlyph("pencil", size = 18.dp, tint = Color(0xFF17151F), decorated = false)
+                }
             }
-            BentoMono("${view.pairLabel} · ${view.setupLabel}", color = planInk.copy(alpha = 0.78f))
-            BentoPillButton("Edit plan", { metaSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "sliders")
+            Spacer(Modifier.height(22.dp))
+            ChecklistPlanActionButton(
+                text = "Edit plan",
+                glyph = "sliders",
+                ground = b.accent,
+                ink = b.onAccent,
+                badgeBg = Color(0xFF17151F),
+                badgeInk = b.accent,
+                onClick = { editorOpen = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BentoPillButton("Reset checks", { viewModel.reset() }, Modifier.weight(1f), BentoButtonVariant.GHOST)
-                BentoPillButton(
-                    "Restore defaults",
-                    { viewModel.restoreDefaults() },
-                    Modifier.weight(1f),
-                    BentoButtonVariant.QUIET,
+                ChecklistPlanActionButton(
+                    text = "Reset checks",
+                    glyph = "refresh",
+                    ground = Color(0xFFFFFDF9),
+                    ink = Color(0xFF17151F),
+                    badgeBg = Color(0xFFDDD3FF),
+                    badgeInk = Color(0xFF17151F),
+                    onClick = { viewModel.reset() },
+                    modifier = Modifier.weight(1f),
+                )
+                ChecklistPlanActionButton(
+                    text = "Restore defaults",
+                    glyph = "menu",
+                    ground = Color.White.copy(alpha = 0.06f),
+                    ink = Color(0xFFEBE4FF),
+                    badgeBg = Color.White.copy(alpha = 0.14f),
+                    badgeInk = Color(0xFFDDD3FF),
+                    onClick = { viewModel.restoreDefaults() },
+                    modifier = Modifier.weight(1f),
+                    dashedBorder = Color.White.copy(alpha = 0.34f),
                     enabled = !view.isDefault,
                 )
             }
@@ -1574,31 +1704,13 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     }
 
     if (metaSheet) {
-        var pairDraft by remember { mutableStateOf(view.pair) }
-        var setupDraft by remember { mutableStateOf(state.setup) }
-        var tfDraft by remember { mutableStateOf(view.timeframe) }
+        var setupDraft by remember { mutableStateOf(state.setup.trim().ifBlank { "Plan the trade" }) }
         BentoSheet("Plan the trade", "Checklist", { metaSheet = false }) {
             BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
-                BentoSelectField("Instrument", pairDraft.ifBlank { "Pick an instrument" },
-                    (listOf(pairDraft) + TRACKED_PAIRS.map { it.pair }).filter { it.isNotBlank() }.distinct(),
-                    onSelect = { pairDraft = it }, icon = "markets")
-                BentoInput(setupDraft, { setupDraft = it.take(80) }, "Setup", placeholder = "Describe your setup")
+                BentoInput(setupDraft, { setupDraft = it.take(80) }, "Plan title", placeholder = "Plan the trade")
             }
-            BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
-                BentoLabel("Timeframe")
-                BentoScrollRow {
-                    PreTradeChecklist.TIMEFRAMES.forEach { tf ->
-                        BentoChip(tf, active = tfDraft == tf, sm = true, onClick = { tfDraft = tf })
-                    }
-                }
-            }
-            BentoTileCard(wide = true, tone = BentoTone.INK, pad = BentoPad.NORMAL) {
-                BentoLabel("Your plan")
-                Text(listOf(pairDraft.ifBlank { "Pick an instrument" }, setupDraft.ifBlank { "No setup" }, tfDraft).joinToString(" · "),
-                    color = b.ink, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.Bold)
-            }
-            BentoPillButton("Save plan", {
-                viewModel.setPlan(pairDraft.trim(), setupDraft.trim(), tfDraft)
+            BentoPillButton("Save title", {
+                viewModel.setPlan(view.pair, setupDraft.trim().ifBlank { "Plan the trade" }, view.timeframe)
                 metaSheet = false
             }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
         }

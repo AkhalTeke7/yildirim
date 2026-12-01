@@ -90,7 +90,6 @@ assert "JournalBentoDossier(" in tools, "a selected point opens the same dossier
 assert "import com.pricealert.dossier.ui.journal.JournalBentoDossier" in tools
 assert "journalRankLabel(equity.points.firstOrNull { it.trade.id == trade.id }?.rank)" in tools
 assert "onEdit = {" in tools and "viewModel.requestEdit(trade.id)" in tools
-assert "viewModel.duplicateTrade(trade)" in tools
 assert "DossierConfirmDialog(" in tools and "viewModel.deleteTrade(trade)" in tools
 assert "ImageLightbox(" in tools and "JournalShareDialog(" in tools
 

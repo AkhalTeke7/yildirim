@@ -37,8 +37,8 @@ import {
   nextSpeed, normalizeMinutes, lastCompleteDay, rangeMonths, DOWNLOAD_SENTENCE,
 } from '../replay-timeframes.js';
 import {
-  btn, chip, continuous, crumb, el, eyebrow, hint, icon, input, label, mono, numberTile, openSheet, render,
-  scrollRow, select, textarea, tile, titleRow, candleChart, bar, toast,
+  btn, chip, continuous, crumb, el, eyebrow, flower, hint, icon, input, label, mono, numberTile, openSheet, render,
+  scrollRow, select, svgEl, textarea, tickSvg, tile, titleRow, candleChart, bar, toast,
 } from './kit.js';
 
 /** A sheet whose body can be repainted without mounting Classic's modal. */
@@ -1043,19 +1043,175 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
    * rail does not carry (Dukascopy lists far more than TradingView) is still one
    * click away — it is simply marked "replay only".
    */
-  const instrumentSelect = el('select', { class: 'b-select', 'aria-label': 'Replay instrument' });
+  const instrumentSelect = el('select', { class: 'b-select b-replay-instrument__native', 'aria-label': 'Replay instrument' });
   let instruments = [];
+  let instrumentModalOpen = false;
+  let instrumentSearch = '';
+  let instrumentFilter = 'all';
+  let helpOpen = false;
+
+  const currentInstrument = () => {
+    const wanted = providerSymbol || symbol;
+    return instruments.find((item) => item.code === wanted)
+      || instruments.find((item) => item.liveSymbol === symbol || symbol.endsWith(`:${item.code}`))
+      || null;
+  };
+  const instrumentGlyph = (item) => {
+    const code = String(item?.code || symbol || '').toUpperCase();
+    const kind = String(item?.kind || '').toLowerCase();
+    if (code.includes('XAU') || code.includes('XAG') || kind === 'metal') return 'sparkle';
+    if (code.includes('BTC') || code.includes('ETH') || kind === 'crypto') return 'bolt';
+    if (kind === 'index' || /IDX|US30|US500|NAS|GER|DEU|UK100|JPN/.test(code)) return 'activity';
+    return 'markets';
+  };
+  const instrumentTriggerTitle = el('strong', { class: 'b-replay-instrument__title' });
+  const instrumentTriggerMeta = el('span', { class: 'b-replay-instrument__meta' });
+  const instrumentTriggerBadge = el('span', { class: 'b-replay-instrument__badge' });
+  const instrumentTrigger = el('button', {
+    type: 'button',
+    class: 'b-replay-instrument__trigger',
+    'aria-haspopup': 'dialog',
+    'aria-expanded': 'false',
+    onClick: () => {
+      if (downloading || busy) return;
+      instrumentModalOpen = !instrumentModalOpen;
+      paintInstrumentModal();
+    },
+  },
+    instrumentTriggerBadge,
+    el('span', { class: 'b-replay-instrument__copy' },
+      el('span', { class: 'b-replay-instrument__kicker', text: 'DUKASCOPY M1 ARCHIVE' }),
+      instrumentTriggerTitle,
+      instrumentTriggerMeta),
+    el('span', { class: 'b-replay-instrument__chev' }, icon('chevd', 28)));
+
+  const instrumentModalList = el('div', { class: 'b-replay-instrument-modal__list', role: 'listbox', 'aria-label': 'Dukascopy instruments' });
+  const instrumentSearchInput = el('input', {
+    type: 'search',
+    class: 'b-input b-replay-instrument-modal__search-input',
+    placeholder: 'Search instrument or code (e.g. Gold, XAUUSD, EURUSD)…',
+    'aria-label': 'Search replay instrument',
+    onInput: (event) => {
+      instrumentSearch = event.target.value || '';
+      paintInstrumentModalList();
+    },
+  });
+  const instrumentFilterRow = el('div', { class: 'b-replay-instrument-modal__filters' });
+  const instrumentModal = el('div', {
+    class: 'b-replay-picker__panel b-replay-instrument-modal',
+    hidden: true,
+    onClick: (event) => {
+      if (event.target === instrumentModal) {
+        instrumentModalOpen = false;
+        paintInstrumentModal();
+      }
+    },
+  },
+    el('div', { class: 'b-replay-picker__dialog b-replay-instrument-modal__dialog', role: 'dialog', 'aria-label': 'Select replay instrument' },
+      el('div', { class: 'b-replay-picker__modal-head' },
+        el('div', { class: 'b-replay-picker__modal-copy' },
+          mono('DUKASCOPY CATALOGUE'),
+          el('strong', { class: 'b-replay-picker__modal-title', text: 'Select instrument' })),
+        el('button', {
+          type: 'button', class: 'b-replay-picker__modal-close', 'aria-label': 'Close instrument picker',
+          onClick: () => { instrumentModalOpen = false; paintInstrumentModal(); },
+        }, icon('close', 20, { bare: true, plain: true }))),
+      el('div', { class: 'b-replay-instrument-modal__search' },
+        icon('search', 24),
+        instrumentSearchInput),
+      instrumentFilterRow,
+      instrumentModalList));
+
+  const instrumentWrap = el('div', { class: 'b-replay-instrument__wrap' },
+    instrumentTrigger, instrumentSelect, instrumentModal);
+
+  function paintInstrumentModalList() {
+    render(instrumentFilterRow, ...[
+      ['all', 'All'],
+      ['saved', 'Saved'],
+      ['live', 'Live + Replay'],
+      ['replay', 'Replay only'],
+    ].map(([id, text]) => chip(text, {
+      sm: true,
+      active: instrumentFilter === id,
+      onClick: () => { instrumentFilter = id; paintInstrumentModalList(); },
+    })));
+    const q = instrumentSearch.trim().toLowerCase();
+    const activeItem = currentInstrument();
+    const activeCode = activeItem?.code || providerSymbol || symbol;
+    const rows = instruments.filter((item) => {
+      if (instrumentFilter === 'saved' && !item.available) return false;
+      if (instrumentFilter === 'live' && !item.liveSymbol) return false;
+      if (instrumentFilter === 'replay' && item.liveSymbol) return false;
+      if (!q) return true;
+      return `${item.label} ${item.code} ${item.kind || ''}`.toLowerCase().includes(q);
+    });
+    if (!rows.length) {
+      render(instrumentModalList, el('div', { class: 'b-replay-instrument-modal__empty', text: instruments.length ? 'No matching instruments.' : 'Loading instruments…' }));
+      return;
+    }
+    render(instrumentModalList, ...rows.map((item) => {
+      const selected = item.code === activeCode;
+      return el('button', {
+        type: 'button',
+        role: 'option',
+        'aria-selected': String(selected),
+        class: `b-replay-instrument-option${selected ? ' is-selected' : ''}`,
+        onClick: () => {
+          instrumentModalOpen = false;
+          paintInstrumentModal();
+          instrumentSelect.value = item.code;
+          void switchSymbol(item.code);
+        },
+      },
+        flower(40, {
+          color: selected ? 'var(--accent)' : 'var(--violet-soft)',
+          glyph: instrumentGlyph(item),
+          glyphColor: selected ? 'var(--on-accent)' : 'var(--ink)',
+          shape: 'squircle',
+        }),
+        el('span', { class: 'b-replay-instrument-option__copy' },
+          el('strong', { text: item.label }),
+          el('span', { class: 'b-replay-instrument-option__sub' },
+            mono(item.code),
+            el('span', { class: `b-replay-instrument__tag${item.liveSymbol ? ' is-live' : ''}`, text: item.liveSymbol ? 'LIVE + REPLAY' : 'REPLAY ONLY' }),
+            el('span', { class: `b-replay-instrument__tag${item.available ? ' is-saved' : ' is-empty'}`, text: item.available ? 'SAVED' : 'NO BARS YET' }))),
+        selected ? el('span', { class: 'b-replay-instrument-option__check', 'aria-hidden': 'true' }, tickSvg(32)) : null);
+    }));
+  }
+
+  function paintInstrumentModal() {
+    instrumentTrigger.setAttribute('aria-expanded', String(instrumentModalOpen));
+    instrumentModal.hidden = !instrumentModalOpen;
+    if (instrumentModalOpen) paintInstrumentModalList();
+  }
+
   function paintInstruments() {
     if (!instruments.length) {
       render(instrumentSelect, el('option', { value: '', text: 'Loading instruments…' }));
-      return;
+    } else {
+      render(instrumentSelect, ...instruments.map((item) => el('option', {
+        value: item.code,
+        text: `${item.label} · ${item.code}${item.liveSymbol ? '' : ' · replay only'}${item.available ? '' : ' · no bars yet'}`,
+      })));
+      const wanted = providerSymbol || symbol;
+      const match = instruments.find((item) => item.code === wanted)
+        || instruments.find((item) => item.liveSymbol === symbol || symbol.endsWith(`:${item.code}`));
+      if (match) instrumentSelect.value = match.code;
     }
-    render(instrumentSelect, ...instruments.map((item) => el('option', {
-      value: item.code,
-      text: `${item.label} · ${item.code}${item.liveSymbol ? '' : ' · replay only'}${item.available ? '' : ' · no bars yet'}`,
-    })));
-    const wanted = providerSymbol || symbol;
-    if (instruments.some((item) => item.code === wanted)) instrumentSelect.value = wanted;
+    const item = currentInstrument();
+    render(instrumentTriggerBadge, flower(46, {
+      color: 'var(--violet)',
+      glyph: instrumentGlyph(item),
+      glyphColor: 'var(--on-violet)',
+      shape: 'squircle',
+    }));
+    instrumentTriggerTitle.textContent = item ? `${item.label} · ${item.code}` : symbol;
+    render(instrumentTriggerMeta,
+      mono(item?.code || symbol),
+      el('span', { class: `b-replay-instrument__tag${item?.liveSymbol ? ' is-live' : ''}`, text: item ? (item.liveSymbol ? 'LIVE + REPLAY' : 'REPLAY ONLY') : 'DUKASCOPY' }),
+      el('span', { class: `b-replay-instrument__tag${(item ? item.available : available) ? ' is-saved' : ' is-empty'}`, text: (item ? item.available : available) ? 'SAVED' : 'NO BARS YET' }));
+    if (instrumentModalOpen) paintInstrumentModalList();
   }
   async function loadInstruments() {
     try {
@@ -1088,15 +1244,21 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   indexWarning.hidden = true;
   const sourceNote = hint('Dukascopy bid M1 · fixed UTC−5 · simulated trades only. Every instrument Dukascopy publishes can be replayed here, whether the live rail carries it or not.');
 
-  const downloadButton = btn('Download range', { sm: true, variant: 'ghost', onClick: () => download() });
-  const openButton = btn('Open replay', { sm: true, onClick: () => openReplay() });
+  const downloadButton = btn('Download range', {
+    variant: 'ghost', icon: 'download', class: 'b-replay-btn b-replay-btn--download',
+    onClick: () => download(),
+  });
+  const openButton = btn('Open replay', {
+    icon: 'play', class: 'b-replay-btn b-replay-btn--open',
+    onClick: () => openReplay(),
+  });
   const playButton = btn('Play', { sm: true, onClick: () => togglePlay() });
   const nextButton = btn('+1 candle', { sm: true, variant: 'ghost', onClick: () => advance(false, 1).then(paint) });
   const speedButton = btn('Speed 1×', { sm: true, variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
   const gapButton = btn('Continue across gap', { sm: true, variant: 'violet', onClick: () => advance(true, 1).then(paint) });
   const journalButton = btn('Journal', { sm: true, variant: 'ghost', onClick: () => sendJournal() });
   const exitButton = btn('Exit', { sm: true, variant: 'quiet', onClick: () => exitReplay() });
-  const buttonText = (node, text) => { const span = node.querySelector('span'); if (span) span.textContent = text; };
+  const buttonText = (node, text) => { const span = node.querySelector(':scope > span:last-of-type') || node.querySelector('span'); if (span) span.textContent = text; };
 
   function syncControls() {
     buttonText(downloadButton, stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download range');
@@ -1261,6 +1423,50 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     overlayMessage.hidden = !message;
     overlay.hidden = false;
   }
+  function helpBadge() {
+    const questionSvg = svgEl('svg', { viewBox: '0 0 24 24', width: 16, height: 16, 'aria-hidden': 'true' },
+      svgEl('path', {
+        d: 'M9.2 9.2a3 3 0 1 1 4.8 2.4c-.9.7-1.6 1.3-1.6 2.4v.5',
+        fill: 'none', stroke: 'currentColor', 'stroke-width': '2.3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      }),
+      svgEl('circle', { cx: '12.4', cy: '18', r: '1.3', fill: 'currentColor' }));
+    const container = el('div', { class: `b-replay-help${helpOpen ? ' is-open' : ''}` });
+    const trigger = el('button', {
+      type: 'button',
+      class: 'b-replay-help__btn',
+      'aria-label': 'Replay guide',
+      'aria-expanded': String(helpOpen),
+      onClick: (event) => {
+        event.stopPropagation();
+        helpOpen = !helpOpen;
+        container.classList.toggle('is-open', helpOpen);
+        trigger.setAttribute('aria-expanded', String(helpOpen));
+      },
+    }, questionSvg);
+    const popover = el('div', { class: 'b-replay-help__popover', role: 'tooltip' },
+      el('div', { class: 'b-replay-help__head' },
+        mono('REPLAY GUIDE · UTC−5'),
+        el('button', {
+          type: 'button',
+          class: 'b-replay-help__close',
+          'aria-label': 'Close guide',
+          onClick: (event) => {
+            event.stopPropagation();
+            helpOpen = false;
+            container.classList.remove('is-open');
+            trigger.setAttribute('aria-expanded', 'false');
+          },
+        }, '×')),
+      hint(message),
+      rangeNote,
+      sourceNote,
+      indexWarning,
+      hint(DOWNLOAD_SENTENCE),
+      hint('Keep this sheet open while downloading; days already saved stay saved.'));
+    container.append(trigger, popover);
+    return container;
+  }
+
   function paintPrompt(visible) {
     const { last, ratio } = progress(visible);
     const chartNode = visible.length ? candleChart(visible, {
@@ -1270,18 +1476,19 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     }) : tile({ wide: true, pad: 'lg' }, label('Replay chart'), hint('Open a start time to reveal history.'));
     const back = crumb('Markets', () => sheet.close());
     back.querySelector('button')?.setAttribute('aria-label', 'Back to markets');
+    paintInstruments();
+    const head = el('div', { class: 'b-title-row b-replay-title-row' },
+      el('h1', { class: 'b-title', text: `Historical replay · ${symbol}` }),
+      helpBadge());
     sheet.repaint(
       back,
-      titleRow(`Historical replay · ${symbol}`),
-      sourceNote, indexWarning, hint(message), rangeNote,
+      head,
       tile({ wide: true, pad: 'lg', class: 'b-replay-instrument' }, label('Instrument'),
-        instrumentSelect,
-        hint('Dukascopy serves every instrument here. One TradingView also quotes keeps its live chart; the rest are replay-only.')),
+        instrumentWrap),
       tile({ wide: true, pad: 'lg', class: 'b-replay-archive' }, label('Archive'),
         picker.node,
-        el('div', { class: 'b-row b-row--wrap' }, downloadButton, openButton),
-        hint(DOWNLOAD_SENTENCE)),
-      hint('Keep this sheet open while downloading; days already saved stay saved.'),
+        downloading ? el('div', { class: 'b-replay-status-pill' }, mono(message)) : null,
+        el('div', { class: 'b-replay-actions' }, downloadButton, openButton)),
       started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
         bar(ratio * 100, { color: 'var(--accent)' }),
         el('div', { class: 'b-row b-row--between' }, mono(`${Math.round(ratio * 100)}%`),
@@ -1428,7 +1635,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     const contextStartDay = utcMinus5Day(contextStart);
     const downloadFrom = providerSince && contextStartDay < providerSince ? providerSince : contextStartDay;
     const contextMissing = !oldestMs || oldestMs > contextStart;
-    const replayDateMissing = !available || !lastMs || start > lastMs || start < oldestMs - 4 * DAY_MS;
+    const replayDateMissing = !available || !lastMs || start >= reservedDayStart(lastMs) || start < oldestMs - 4 * DAY_MS;
     // The date picker spans the provider's archive, not just the cached days.
     // When Open is pressed, fetch the selected period and its required lookback
     // context together so a date from another year is replayable immediately.

@@ -43,6 +43,13 @@ import org.tukaani.xz.LZMAInputStream
 internal object DukascopyProtocol {
     const val ORIGIN = "https://datafeed.dukascopy.com"
     const val FEED = "$ORIGIN/datafeed"
+    const val JETTA_ORIGIN = "https://jetta.dukascopy.com"
+    const val JETTA_FEED = "$JETTA_ORIGIN/v1"
+    const val CHART_ORIGIN = "https://chart.dukascopy.com"
+    const val FREESERV_ORIGIN = "https://freeserv.dukascopy.com"
+    const val FREESERV_URL = "$FREESERV_ORIGIN/2.0/index.php"
+    const val FREESERV_REFERER =
+        "https://freeserv.dukascopy.com/2.0/?path=chart/index&showUI=true&showTabs=true&showParameterToolbar=true&showOfferSide=true&allowInstrumentChange=true&allowPeriodChange=true&allowOfferSideChange=true&showAdditionalToolbar=true&showExportImportWorkspace=true&allowSocialSharing=true&showUndoRedoButtons=true&showDetachButton=true&presentationType=candle&axisX=true&axisY=true&legend=true&timeline=true&showDateSeparators=true&showZoom=true&showScrollButtons=true&showAutoShiftButton=true&crosshair=true&borders=false&freeMode=false&theme=Pastelle&uiColor=%23000&availableInstruments=l%3A&instrument=EUR/USD&period=5&offerSide=BID&timezone=0&live=true&allowPan=true&width=100%25&height=700&adv=popup&lang=en"
 
     /**
      * An optional cache standing in front of the provider, or null for the provider.
@@ -67,6 +74,7 @@ internal object DukascopyProtocol {
 
     /** Bytes per M1 candle record, and the two fixed sizes used below. */
     const val RECORD_BYTES = 24
+    const val TICK_RECORD_BYTES = 20
 
     /** Standard LZMA-alone properties byte (lc=3, lp=0, pb=2): every bi5 starts with it. */
     private const val LZMA_PROPERTIES = 0x5D
@@ -225,6 +233,61 @@ internal object DukascopyProtocol {
         return "$FEED/${instrument.code}/${day.year}/$month/$dayOfMonth/BID_candles_min_1.bi5"
     }
 
+    /** The URL of one hour of tick records (`00h_ticks.bi5`..`23h_ticks.bi5`) on the `.bi5` feed. */
+    fun hourTicksUrl(code: String, day: LocalDate, hour: Int): String {
+        val instrument = requireNotNull(instrument(code)) { "Unknown Dukascopy instrument $code" }
+        val month = "%02d".format(Locale.US, day.monthValue - 1)
+        val dayOfMonth = "%02d".format(Locale.US, day.dayOfMonth)
+        val hourOfDay = "%02d".format(Locale.US, hour.coerceIn(0, 23))
+        return "$FEED/${instrument.code}/${day.year}/$month/$dayOfMonth/${hourOfDay}h_ticks.bi5"
+    }
+
+    /** Dukascopy's v1/v2 JSON API instrument code (`EUR-USD`, `XAU-USD`, `USA500.IDX-USD`). */
+    fun jettaCode(code: String): String = splitInstrumentCode(code, '-')
+
+    /** Dukascopy's live chart JSONP instrument code (`EUR/USD`, `XAU/USD`, `USA500.IDX/USD`). */
+    fun freeservCode(code: String): String = splitInstrumentCode(code, '/')
+
+    private fun splitInstrumentCode(code: String, sep: Char): String {
+        val upper = code.uppercase(Locale.US)
+        return when {
+            upper == "XPTUSD" -> "XPT.CMD${sep}USD"
+            upper == "XPDUSD" -> "XPD.CMD${sep}USD"
+            upper == "USARUSSELLIDXUSD" -> "USSC2000.IDX${sep}USD"
+            upper.endsWith("CMDUSD") -> "${upper.removeSuffix("CMDUSD")}.CMD${sep}USD"
+            upper.contains("IDX") -> {
+                val idx = upper.indexOf("IDX")
+                "${upper.substring(0, idx)}.IDX${sep}${upper.substring(idx + 3)}"
+            }
+            upper.length > 3 -> "${upper.substring(0, upper.length - 3)}$sep${upper.substring(upper.length - 3)}"
+            else -> upper
+        }
+    }
+
+    /**
+     * Dukascopy's live chart JSON endpoint (`jetta.dukascopy.com/v1`):
+     * completed UTC days use `/{year}/{month}/{day}` (1-based month), while the
+     * active UTC day uses `?from={dayStartMs}` so in-progress/forming M1 candles
+     * are included too.
+     */
+    fun jettaDayUrl(code: String, day: LocalDate, today: LocalDate = LocalDate.now(ZoneOffset.UTC)): String {
+        val instrument = requireNotNull(instrument(code)) { "Unknown Dukascopy instrument $code" }
+        val base = "$JETTA_FEED/candles/minute/${jettaCode(instrument.code)}/BID"
+        return if (!day.isBefore(today)) {
+            val fromMs = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            "$base?from=$fromMs"
+        } else {
+            "$base/${day.year}/${day.monthValue}/${day.dayOfMonth}"
+        }
+    }
+
+    /** Dukascopy's `freeserv` chart JSONP endpoint, which serves historical and forming M1 bars. */
+    fun freeservUrl(code: String, fromMs: Long, jsonp: String = "_callbacks____duka"): String {
+        val instrument = requireNotNull(instrument(code)) { "Unknown Dukascopy instrument $code" }
+        val encoded = java.net.URLEncoder.encode(freeservCode(instrument.code), "UTF-8")
+        return "$FREESERV_URL?path=chart%2Fjson3&splits=true&stocks=true&time_direction=N&jsonp=$jsonp&last_update=$fromMs&offer_side=B&instrument=$encoded&interval=1MIN&limit=2000"
+    }
+
     /** The same URL a human can open in a browser, for the probe route. */
     fun dayUrlFor(symbol: String, day: LocalDate): String? = resolve(symbol)?.let { dayUrl(it, day) }
 
@@ -319,6 +382,16 @@ internal object DukascopyProtocol {
      * are dropped rather than guessed at.
      */
     fun decodeDay(payload: ByteArray, instrument: ReplayInstrument, day: LocalDate): List<Candle> {
+        if (payload.isEmpty()) return emptyList()
+        val firstNonWs = payload.firstOrNull { it != ' '.code.toByte() && it != '\n'.code.toByte() && it != '\r'.code.toByte() && it != '\t'.code.toByte() }
+        if (firstNonWs == '{'.code.toByte()) {
+            return decodeJettaDay(payload, instrument, day)
+        }
+        if (firstNonWs == '['.code.toByte() || firstNonWs == '_'.code.toByte()) {
+            val dayStart = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            val dayEnd = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            return decodeFreeservCandles(payload).filter { it.time in dayStart until dayEnd }
+        }
         val raw = decompress(payload)
         if (raw.isEmpty()) return emptyList()
         require(raw.size % RECORD_BYTES == 0) { "Dukascopy day file is not a multiple of $RECORD_BYTES bytes" }
@@ -352,6 +425,166 @@ internal object DukascopyProtocol {
             )
             if (out.isNotEmpty() && bar.time <= out.last().time) continue
             out.add(bar)
+        }
+        return out
+    }
+
+    /**
+     * Decodes a `jetta.dukascopy.com/v1/candles/minute/...` JSON payload into M1 candles
+     * for [day] (both completed UTC days and the active/in-progress UTC day).
+     */
+    fun decodeJettaDay(payload: ByteArray, instrument: ReplayInstrument, day: LocalDate): List<Candle> {
+        val text = payload.toString(Charsets.UTF_8).trim()
+        if (text.isEmpty()) return emptyList()
+        val json = org.json.JSONObject(text)
+        val times = json.optJSONArray("times") ?: throw IllegalArgumentException("Missing times in Dukascopy JSON")
+        val count = times.length()
+        if (count == 0) return emptyList()
+        val opens = json.getJSONArray("opens")
+        val highs = json.getJSONArray("highs")
+        val lows = json.getJSONArray("lows")
+        val closes = json.getJSONArray("closes")
+        val volumes = json.getJSONArray("volumes")
+        val multiplier = json.getDouble("multiplier")
+        val shift = json.optLong("shift", 60_000L)
+        require(multiplier > 0.0 && multiplier.isFinite() && shift > 0L) { "Invalid Dukascopy JSON multiplier/shift" }
+        var timestamp = json.getLong("timestamp")
+        var openUnits = kotlin.math.round(json.getDouble("open") / multiplier).toLong()
+        var highUnits = kotlin.math.round(json.getDouble("high") / multiplier).toLong()
+        var lowUnits = kotlin.math.round(json.getDouble("low") / multiplier).toLong()
+        var closeUnits = kotlin.math.round(json.getDouble("close") / multiplier).toLong()
+        val dayStart = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dayEnd = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val decimals = maxOf(instrument.digits, kotlin.math.round(-kotlin.math.log10(multiplier)).toInt()).coerceIn(0, 8)
+        val scale = 10.0.pow(decimals)
+        val out = ArrayList<Candle>(count)
+        for (i in 0 until count) {
+            val dt = times.getLong(i)
+            timestamp += dt * shift
+            openUnits += opens.getLong(i)
+            highUnits += highs.getLong(i)
+            lowUnits += lows.getLong(i)
+            closeUnits += closes.getLong(i)
+            if (timestamp < dayStart || timestamp >= dayEnd) continue
+            val open = kotlin.math.round(openUnits * multiplier * scale) / scale
+            val high = kotlin.math.round(highUnits * multiplier * scale) / scale
+            val low = kotlin.math.round(lowUnits * multiplier * scale) / scale
+            val close = kotlin.math.round(closeUnits * multiplier * scale) / scale
+            val volume = volumes.optDouble(i, 0.0)
+            if (!open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
+            if (open <= 0.0 || close <= 0.0 || low <= 0.0 || high <= 0.0) continue
+            if (high < low) continue
+            val bodyHigh = maxOf(open, close)
+            val bodyLow = minOf(open, close)
+            val bar = Candle(
+                time = timestamp,
+                open = open,
+                high = maxOf(high, bodyHigh),
+                low = minOf(low, bodyLow),
+                close = close,
+                volume = if (volume.isFinite() && volume >= 0.0) volume else 0.0,
+            )
+            if (out.isNotEmpty() && bar.time <= out.last().time) continue
+            out.add(bar)
+        }
+        return out
+    }
+
+    /**
+     * Decodes a `freeserv.dukascopy.com/2.0/index.php?path=chart/json3` JSONP payload
+     * (`_callbacks____duka([[timeMs, open, high, low, close, volume], ...]);`) into M1 candles.
+     */
+    fun decodeFreeservCandles(payload: ByteArray, jsonp: String = "_callbacks____duka"): List<Candle> {
+        var text = payload.toString(Charsets.UTF_8).trim()
+        if (text.isEmpty()) return emptyList()
+        if (text.startsWith("$jsonp(")) {
+            text = text.removePrefix("$jsonp(")
+        } else {
+            val openParen = text.indexOf('(')
+            if (openParen in 1..48 && text.startsWith("_callbacks")) {
+                text = text.substring(openParen + 1)
+            }
+        }
+        if (text.endsWith(");")) text = text.removeSuffix(");")
+        else if (text.endsWith(")")) text = text.removeSuffix(")")
+        text = text.trim()
+        if (text.isEmpty() || text == "null") return emptyList()
+        val arr = org.json.JSONArray(text)
+        val out = ArrayList<Candle>(arr.length())
+        for (i in 0 until arr.length()) {
+            val row = arr.optJSONArray(i) ?: continue
+            if (row.length() < 5) continue
+            val time = row.optLong(0, -1L)
+            val open = row.optDouble(1, Double.NaN)
+            val high = row.optDouble(2, Double.NaN)
+            val low = row.optDouble(3, Double.NaN)
+            val close = row.optDouble(4, Double.NaN)
+            val volume = row.optDouble(5, 0.0)
+            if (time <= 0L || !open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
+            if (open <= 0.0 || close <= 0.0 || low <= 0.0 || high <= 0.0 || high < low) continue
+            val bodyHigh = maxOf(open, close)
+            val bodyLow = minOf(open, close)
+            val bar = Candle(
+                time = time,
+                open = open,
+                high = maxOf(high, bodyHigh),
+                low = minOf(low, bodyLow),
+                close = close,
+                volume = if (volume.isFinite() && volume >= 0.0) volume else 0.0,
+            )
+            if (out.isNotEmpty() && bar.time <= out.last().time) continue
+            out.add(bar)
+        }
+        return out
+    }
+
+    /**
+     * Decodes one `.bi5` hourly tick file (`{HH}h_ticks.bi5`, 20-byte records) into M1 candles
+     * for [day] and [hour] (`0..23` UTC).
+     */
+    fun decodeHourTicks(payload: ByteArray, instrument: ReplayInstrument, day: LocalDate, hour: Int): List<Candle> {
+        val raw = decompress(payload)
+        if (raw.isEmpty() || raw.size % TICK_RECORD_BYTES != 0) return emptyList()
+        val records = raw.size / TICK_RECORD_BYTES
+        if (records == 0) return emptyList()
+        val firstBid = readInt(raw, 8)
+        val digits = resolveDigits(instrument, firstBid)
+        val scale = 10.0.pow(digits)
+        val hourStartMs = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() + hour.coerceIn(0, 23) * 3_600_000L
+        val out = ArrayList<Candle>(60)
+        var currentMinuteMs = -1L
+        var open = 0.0
+        var high = 0.0
+        var low = 0.0
+        var close = 0.0
+        var volume = 0.0
+        for (index in 0 until records) {
+            val at = index * TICK_RECORD_BYTES
+            val msOffset = readInt(raw, at)
+            if (msOffset < 0 || msOffset >= 3_600_000) continue
+            val bid = readInt(raw, at + 8) / scale
+            if (!bid.isFinite() || bid <= 0.0) continue
+            val bidVol = readFloat(raw, at + 16).toDouble().let { if (it.isFinite() && it >= 0.0) it else 0.0 }
+            val minuteMs = hourStartMs + (msOffset / 60_000) * 60_000L
+            if (minuteMs != currentMinuteMs) {
+                if (currentMinuteMs >= 0L) {
+                    out.add(Candle(currentMinuteMs, open, high, low, close, volume))
+                }
+                currentMinuteMs = minuteMs
+                open = bid
+                high = bid
+                low = bid
+                close = bid
+                volume = bidVol
+            } else {
+                if (bid > high) high = bid
+                if (bid < low) low = bid
+                close = bid
+                volume += bidVol
+            }
+        }
+        if (currentMinuteMs >= 0L) {
+            out.add(Candle(currentMinuteMs, open, high, low, close, volume))
         }
         return out
     }
@@ -398,9 +631,9 @@ internal object DukascopyProtocol {
     /** Wide, per-family price bands: they catch powers of ten, not market moves. */
     private fun plausible(instrument: ReplayInstrument): Pair<Double, Double> = when (instrument.kind) {
         Kind.FX -> 0.02 to 400.0
-        Kind.METAL -> 2.0 to 5_000.0
+        Kind.METAL -> 2.0 to 20_000.0
         Kind.ENERGY -> 0.2 to 400.0
-        Kind.INDEX -> 100.0 to 60_000.0
+        Kind.INDEX -> 100.0 to 100_000.0
         Kind.CRYPTO -> 0.00001 to 500_000.0
     }
 

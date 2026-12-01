@@ -22,14 +22,29 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
   const endValue = el('strong');
   const endButton = el('button', { type: 'button', class: 'b-replay-picker__field',
     'aria-expanded': 'false', 'aria-label': 'Choose replay end date', onClick: () => toggle('end') },
-    icon('calendar', 24, { bare: true }), el('span', {}, label('End date · UTC−5'), endValue), icon('chevronDown', 16, { bare: true }));
+    el('span', { class: 'b-replay-picker__badge' }, icon('calendar', 38)),
+    el('span', { class: 'b-replay-picker__copy' }, label('End date · UTC−5'), endValue),
+    el('span', { class: 'b-replay-picker__chev' }, icon('chevd', 28)));
   const dateButton = el('button', { type: 'button', class: 'b-replay-picker__field',
     'aria-expanded': 'false', 'aria-label': 'Choose replay start date', onClick: () => toggle('date') },
-    icon('calendar', 24, { bare: true }), el('span', {}, label('Start date · UTC−5'), dateValue), icon('chevronDown', 16, { bare: true }));
+    el('span', { class: 'b-replay-picker__badge' }, icon('calendar', 38)),
+    el('span', { class: 'b-replay-picker__copy' }, label('Start date · UTC−5'), dateValue),
+    el('span', { class: 'b-replay-picker__chev' }, icon('chevd', 28)));
   const timeButton = el('button', { type: 'button', class: 'b-replay-picker__field',
     'aria-expanded': 'false', 'aria-label': 'Choose replay start time', onClick: () => toggle('time') },
-    icon('clock', 24, { bare: true }), el('span', {}, label('Start time · UTC−5'), timeValue), icon('chevronDown', 16, { bare: true }));
-  const panel = el('div', { class: 'b-replay-picker__panel', hidden: true });
+    el('span', { class: 'b-replay-picker__badge' }, icon('clock', 38)),
+    el('span', { class: 'b-replay-picker__copy' }, label('Start time · UTC−5'), timeValue),
+    el('span', { class: 'b-replay-picker__chev' }, icon('chevd', 28)));
+  const panel = el('div', {
+    class: 'b-replay-picker__panel',
+    hidden: true,
+    onClick: (event) => {
+      if (event.target === panel) {
+        opened = '';
+        paint();
+      }
+    },
+  });
   const node = el('div', { class: 'b-replay-picker' },
     el('div', { class: 'b-replay-picker__fields' }, dateButton, timeButton, endButton), panel);
 
@@ -106,15 +121,29 @@ export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') 
       selectedTime = `${pad(hh)}:${pad(mm)}`; opened = ''; paint(); timeButton.focus();
     };
     [hour, minute].forEach((field) => field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }));
-    return [label('24-hour time · UTC−5'),
-      el('div', { class: 'b-replay-clock__inputs' }, hour, el('strong', { text: ':' }), minute),
+    return [el('div', { class: 'b-replay-clock__inputs' }, hour, el('strong', { text: ':' }), minute),
       el('div', { class: 'b-replay-clock__shortcuts' }, ...[0, 15, 30, 45].map((value) => el('button', {
         type: 'button', text: `:${pad(value)}`, onClick: () => { minute.value = pad(value); },
-      }))), notice, el('button', { type: 'button', class: 'b-btn b-btn--sm', text: 'Set time', onClick: apply })];
+      }))), notice, el('button', { type: 'button', class: 'b-btn b-btn--wide b-replay-clock__apply', text: 'Set time', onClick: apply })];
+  }
+  function modalDialog() {
+    if (!opened) return [];
+    const title = opened === 'end' ? 'End date' : opened === 'time' ? 'Start time' : 'Start date';
+    const body = opened === 'date' || opened === 'end' ? calendar() : clock();
+    return [el('div', { class: 'b-replay-picker__dialog', role: 'dialog', 'aria-label': title },
+      el('div', { class: 'b-replay-picker__modal-head' },
+        el('div', { class: 'b-replay-picker__modal-copy' },
+          mono('DUKASCOPY · UTC−5'),
+          el('strong', { class: 'b-replay-picker__modal-title', text: title })),
+        el('button', {
+          type: 'button', class: 'b-replay-picker__modal-close', 'aria-label': 'Close picker',
+          onClick: () => { opened = ''; paint(); },
+        }, icon('close', 20, { bare: true, plain: true }))),
+      ...body)];
   }
   function paint() {
     updateButtons(); panel.hidden = !opened;
-    render(panel, ...(opened === 'date' || opened === 'end' ? calendar() : opened === 'time' ? clock() : []));
+    render(panel, ...modalDialog());
   }
   const date = {
     get value() { return selectedDate; },

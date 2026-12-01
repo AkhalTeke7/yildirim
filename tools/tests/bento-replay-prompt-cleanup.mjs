@@ -22,7 +22,20 @@ for (const hosted of [false, true]) {
   assert(!panel.hasAttribute('aria-labelledby'));
   assert.equal(panel.querySelectorAll('h1').length, 1);
   assert.equal(panel.querySelector('h1').textContent, 'Historical replay · OANDA:XAUUSD');
-  assert(panel.querySelector('[aria-label="Choose replay end date"]'));
+  const helpBtn = panel.querySelector('.b-replay-title-row .b-replay-help__btn');
+  assert(helpBtn, 'a ? help tooltip button sits next to the symbol title');
+  helpBtn.click();
+  assert(panel.querySelector('.b-replay-help.is-open .b-replay-help__popover'), 'clicking ? toggles the replay guide tooltip');
+  assert(panel.querySelector('.b-replay-instrument__trigger'), 'styled Bento instrument trigger is rendered');
+  assert(panel.querySelector('.b-replay-actions .b-replay-btn--download .b-icon-badge'), 'Download range is a Bento button with an icon badge');
+  assert(panel.querySelector('.b-replay-actions .b-replay-btn--open .b-icon-badge'), 'Open replay is a Bento button with an icon badge');
+  const endDateBtn = panel.querySelector('[aria-label="Choose replay end date"]');
+  assert(endDateBtn);
+  endDateBtn.click();
+  assert(panel.querySelector('.b-replay-picker__panel:not([hidden]) .b-replay-picker__dialog[aria-label="End date"]'),
+    'clicking a date field opens the floating calendar dialog panel');
+  panel.querySelector('.b-replay-picker__modal-close').click();
+  assert(panel.querySelector('.b-replay-picker__panel').hidden, 'closing the modal hides the date panel');
   assert(panel.textContent.includes('Download range') && panel.textContent.includes('Open replay'),
     'the bento prompt offers the same download the phone and the classic panel do');
   assert(!panel.textContent.includes('One calendar month of earlier history is included automatically'));

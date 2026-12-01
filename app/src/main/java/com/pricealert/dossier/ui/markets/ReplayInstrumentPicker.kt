@@ -104,6 +104,9 @@ internal fun ReplayInstrumentList(
                         color = palette.muted.copy(alpha = 0.75f),
                     )
                 }
+                if (active) {
+                    com.pricealert.dossier.ui.bento.BentoTickMark(size = 24.dp)
+                }
             }
         }
     }

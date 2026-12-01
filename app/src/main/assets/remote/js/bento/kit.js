@@ -8,14 +8,14 @@
  * the same graphics instead of inventing a new shade of the same idea.
  */
 
-import { flower, icon } from './icons.js';
+import { flower, icon, tickSvg } from './icons.js';
 import { appendBadgeShape } from './icon-badge.js';
 import { appIcon } from './app-icon.js';
 import { LEAF_MOTIF_MARKUP } from './leaf-motifs.js';
 import { ORKHON_MOTIFS } from './orkhon-motifs.js';
 import { uiZoom } from '../viewport.js';
 
-export { flower, icon, appIcon };
+export { flower, icon, tickSvg, appIcon };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -749,7 +749,7 @@ export function swatch(color, opts = {}) {
     class: `b-swatch${opts.round ? ' b-swatch--round' : ''}${opts.selected ? ' is-selected' : ''}`,
     type: 'button', style: { background: color }, 'aria-label': opts.label || color,
     onClick: opts.onClick,
-  }, opts.selected && opts.check ? el('span', { class: 'b-swatch__check' }, icon('check', 17)) : null);
+  }, opts.selected && opts.check ? el('span', { class: 'b-swatch__check' }, tickSvg(24)) : null);
 }
 
 export function search(placeholder, onInput, opts = {}) {

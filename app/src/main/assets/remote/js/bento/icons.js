@@ -75,6 +75,40 @@ export function menuMark(size = 26) {
   return svg;
 }
 
+const TICK_CIRCLES = [
+  [26, 26, 18], [26, 9, 8], [38, 14, 8],
+  [43, 26, 8], [38, 38, 8], [26, 43, 8],
+  [14, 38, 8], [9, 26, 8], [14, 14, 8],
+];
+
+/** The 8-petal lime tick mark (`tick.svg`, 52-unit viewBox). */
+export function tickSvg(size = 36) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('xmlns', NS);
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 52 52');
+  svg.setAttribute('aria-hidden', 'true');
+  const group = document.createElementNS(NS, 'g');
+  group.setAttribute('fill', '#B9E92B');
+  for (const [cx, cy, r] of TICK_CIRCLES) {
+    const circle = document.createElementNS(NS, 'circle');
+    circle.setAttribute('cx', String(cx));
+    circle.setAttribute('cy', String(cy));
+    circle.setAttribute('r', String(r));
+    group.appendChild(circle);
+  }
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', 'M16 27l7 7 14-15');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', '#17151F');
+  path.setAttribute('stroke-width', '5');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(group, path);
+  return svg;
+}
+
 const PATHS = {
   menu: ['M4 7h16M4 12h16M4 17h16'],
   bolt: ['M13 3 6 13h5l-1 8 8-11h-5z'],

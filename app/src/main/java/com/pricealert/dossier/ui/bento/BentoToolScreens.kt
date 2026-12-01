@@ -1068,7 +1068,7 @@ fun BentoNewsScreen(
             listOf("all" to "All events", "medium" to "Medium+", "high" to "High impact only").forEach { (id, label) ->
                 BentoListRow(onClick = { importance = id; impSheet = false }) {
                     Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
-                    if (importance == id) BentoGlyph("check", size = 18.dp, tint = b.accent)
+                    if (importance == id) BentoTickMark(size = 36.dp)
                 }
             }
         }
@@ -1079,7 +1079,7 @@ fun BentoNewsScreen(
             listOf("all" to "All countries", "US" to "United States (US)", "EU" to "Euro Area (EU)", "GB" to "United Kingdom (GB)", "JP" to "Japan (JP)", "AU" to "Australia (AU)", "CA" to "Canada (CA)", "CN" to "China (CN)").forEach { (code, label) ->
                 BentoListRow(onClick = { country = code; countrySheet = false }) {
                     Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
-                    if (country == code) BentoGlyph("check", size = 18.dp, tint = b.accent)
+                    if (country == code) BentoTickMark(size = 36.dp)
                 }
             }
         }
@@ -2480,16 +2480,10 @@ fun BentoChartStyleScreen(
                                 )
                             }
                             if (selected) {
-                                Box(
-                                    Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(b.accent)
-                                        .align(Alignment.TopEnd),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    BentoGlyph("check", size = 15.dp, tint = b.onAccent)
-                                }
+                                BentoTickMark(
+                                    size = 28.dp,
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                )
                             }
                         }
                     }
@@ -2511,6 +2505,12 @@ fun BentoChartStyleScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 BentoMono("AUTO", color = if (selected) b.accent else b.inkSoft)
+                                if (selected) {
+                                    BentoTickMark(
+                                        size = 20.dp,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
+                                    )
+                                }
                             }
                         } else {
                             BentoSwatch(
@@ -2608,15 +2608,16 @@ fun BentoChartStyleScreen(
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(if (enabled) b.accent else b.surface2)
-                            .border(1.dp, if (enabled) Color.Transparent else b.hairline, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (enabled) BentoGlyph("check", size = 15.dp, tint = b.onAccent)
+                    if (enabled) {
+                        BentoTickMark(size = 32.dp)
+                    } else {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(b.surface2)
+                                .border(1.dp, b.hairline, CircleShape),
+                        )
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -2688,9 +2689,7 @@ fun BentoChartStyleScreen(
                                     maxLines = 2,
                                 )
                                 if (matched) {
-                                    Box(Modifier.size(22.dp).clip(CircleShape).background(b.accent), contentAlignment = Alignment.Center) {
-                                        BentoGlyph("check", size = 12.dp, tint = b.onAccent)
-                                    }
+                                    BentoTickMark(size = 24.dp)
                                 }
                             }
                         }

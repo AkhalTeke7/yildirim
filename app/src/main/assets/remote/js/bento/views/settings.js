@@ -16,7 +16,7 @@ import {
   saveBentoCustom, setBentoTheme,
 } from '../theme.js';
 import {
-  btn, chip, el, hint, icon, input, motif, openSheet, render, textarea, tile,
+  btn, chip, el, hint, icon, input, motif, openSheet, render, textarea, tickSvg, tile,
 } from '../kit.js';
 
 const THEME_CARDS = [
@@ -846,7 +846,7 @@ export function openKeyEditor(ctx, provider, key, onSaved, reload) {
       activeCheck.setAttribute('aria-checked', String(draft.makeActive));
     },
   },
-    el('span', { class: 'b-s-key-check__box' }, icon('check', 16, { bare: true })),
+    el('span', { class: 'b-s-key-check__box' }, tickSvg(28)),
     el('span', { text: 'Use this key in chat' }));
 
   const payload = () => ({

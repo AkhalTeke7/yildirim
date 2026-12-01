@@ -1,5 +1,5 @@
 /** Bento's instrument presentation; the shared chart still owns pane/feed writes. */
-import { el, flower, hint, icon, label, mono, openSheet, render } from './kit.js';
+import { el, flower, hint, icon, label, mono, openSheet, render, tickSvg } from './kit.js';
 import { classicIcon } from '../ui.js';
 
 /** Each instrument wears the first two letters of its own ticker, not the
@@ -66,7 +66,7 @@ export function createMarketInstrument({ onSelect }) {
           } }, marker,
           el('span', { class: 'b-instrument-option__copy' },
             el('strong', { text: pair.pair || pair.symbol }), mono(pair.symbol)), price,
-          el('span', { class: 'b-instrument-option__check', 'aria-hidden': 'true' }, icon('check', 18)));
+          el('span', { class: 'b-instrument-option__check', 'aria-hidden': 'true' }, tickSvg(36)));
         rows.set(pair.symbol, { button, marker, price, selected: null }); return button;
       }));
     }

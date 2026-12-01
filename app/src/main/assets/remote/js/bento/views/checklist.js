@@ -15,7 +15,7 @@ import { region, renderWorkspace } from '../desktop.js';
 import { getChecklist, saveChecklist, report } from '../actions.js';
 import {
   btn, chip, circleBtn, continuous, el, eyebrow, hint, icon, input, label, mono,
-  openSheet, render, select, svgEl, tile,
+  openSheet, render, select, svgEl, tickSvg, tile,
 } from '../kit.js';
 
 // Six voices, in the order the sheet grows. The drawing names the last three
@@ -106,11 +106,9 @@ function planActionBtn(text, variant, glyphNode, opts = {}) {
   el('span', { class: 'b-check-plan__btn-label', text }));
 }
 
-/** A simple check inside the row's own circle — no nested badge or tiny mark. */
+/** The 8-petal lime tick mark inside a completed checklist row. */
 function tickMark(on) {
-  return svgEl('svg', { viewBox: '0 0 24 24', width: 17, height: 17, 'aria-hidden': 'true' },
-    on ? svgEl('path', { d: 'M5 12.5l4.4 4.4L19 7', fill: 'none', stroke: 'currentColor',
-      'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }) : null);
+  return on ? tickSvg(28) : null;
 }
 
 /**

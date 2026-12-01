@@ -164,7 +164,15 @@ const impactRows = all(document.body, '.b-news-sheet-row');
 assert.deepEqual(impactRows.map((row) => text(row.querySelector('.b-news-sheet-row__label'))),
   ['All events', 'Medium+', 'High impact only'], 'the impact sheet uses the phone\'s three buckets');
 assert(impactRows[1].classList.contains('is-active'), 'the live bucket is ticked');
-assert(impactRows[1].querySelector('.b-news-sheet-row__check'), 'the tick is a real check glyph');
+assert.equal(impactRows[0].querySelector('.b-news-sheet-row__check'), null, 'unselected rows have no tick');
+assert.equal(impactRows[2].querySelector('.b-news-sheet-row__check'), null, 'unselected rows have no tick');
+const impactTick = impactRows[1].querySelector('.b-news-sheet-row__check svg');
+assert(impactTick, 'the tick is a real check glyph');
+assert.equal(impactTick.getAttribute('width'), '36', 'impact filter tick is 36px wide');
+assert.equal(impactTick.getAttribute('height'), '36', 'impact filter tick is 36px high');
+assert.equal(impactTick.getAttribute('viewBox'), '0 0 52 52', 'impact filter tick uses the 52x52 flower viewBox');
+assert.equal(impactTick.querySelectorAll('g[fill="#B9E92B"] > circle').length, 9, '8 outer petals + 1 center circle');
+assert.equal(impactTick.querySelector('path')?.getAttribute('d'), 'M16 27l7 7 14-15', 'tick checkmark path');
 impactRows[2].click();
 assert(text(page.querySelector('.b-news-week__status')).startsWith('1 events'),
   'High impact only filters the week count');

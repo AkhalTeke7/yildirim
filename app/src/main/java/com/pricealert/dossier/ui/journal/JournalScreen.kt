@@ -3193,8 +3193,10 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
                 .border(1.dp, if (bentoMode) bento.hairline else palette.line, if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (bentoMode) BentoGlyph(if (filled) "check" else "image", size = 16.dp, tint = if (filled) bento.accent else bento.inkSoft)
-            else BentoIcon(
+            if (bentoMode) {
+                if (filled) com.pricealert.dossier.ui.bento.BentoTickMark(size = 22.dp)
+                else BentoGlyph("image", size = 16.dp, tint = bento.inkSoft)
+            } else BentoIcon(
                 if (filled) Icons.Filled.Check else Icons.Filled.FileUpload,
                 contentDescription = if (filled) "Chart image attached" else "Choose chart image",
                 tint = if (filled) palette.up else palette.bone,

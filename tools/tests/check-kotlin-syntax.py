@@ -505,6 +505,67 @@ def composable_getter_problems(paths) -> list[str]:
     return problems
 
 
+SP_ARITHMETIC = re.compile(r"(?:\b\w+\s*[+-]\s*\d+(?:\.\d+)?\.sp\b|\b\d+(?:\.\d+)?\.sp\s*[+-]\s*\w+\b)")
+LAYOUT_SCOPE_OPEN = re.compile(r"\b(?:Row|Column|Box|FlowRow|FlowColumn)\s*(?:\([^)]*\))?\s*\{")
+BWC_IMPLICIT_PROP = re.compile(r"(?<![.\w])(maxWidth|maxHeight|minWidth|minHeight)\b(?!\s*=)")
+
+
+def layout_scope_and_text_unit_problems(paths) -> list[str]:
+    """Catch `@LayoutScopeMarker` implicit-receiver leaks and `TextUnit` `+`/`-` calls."""
+    problems: list[str] = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        for match in SP_ARITHMETIC.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path}:{line}: `{match.group(0)}` — Compose `TextUnit` (.sp) does not "
+                "define `+` or `-`; compute the `TextUnit` directly."
+            )
+        for bwc in re.finditer(r"\bBoxWithConstraints\b[^{]*\{", text):
+            # Walk braces to find the matching `}` of BoxWithConstraints
+            depth = 1
+            pos = bwc.end()
+            nested_layout_depth = 0
+            layout_stack: list[int] = []
+            while pos < len(text) and depth > 0:
+                ch = text[pos]
+                if ch == "{":
+                    prefix = text[max(0, pos - 120):pos + 1]
+                    if LAYOUT_SCOPE_OPEN.search(prefix):
+                        layout_stack.append(depth)
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if layout_stack and layout_stack[-1] == depth:
+                        layout_stack.pop()
+                pos += 1
+            body = text[bwc.end():pos - 1]
+            # Line-by-line check inside BoxWithConstraints for bare maxWidth/maxHeight inside nested Row/Column/Box
+            d = 0
+            lstack: list[int] = []
+            base_line = text.count("\n", 0, bwc.end()) + 1
+            for offset, raw_line in enumerate(body.splitlines()):
+                code = raw_line.split("//", 1)[0]
+                if lstack:
+                    for prop in BWC_IMPLICIT_PROP.finditer(code):
+                        problems.append(
+                            f"{path}:{base_line + offset}: `{prop.group(1)}` inside nested "
+                            "Row/Column/Box in `BoxWithConstraints` fails with `@LayoutScopeMarker` "
+                            "implicit receiver error — capture it in a local `val` at the top of `BoxWithConstraints`."
+                        )
+                for m in re.finditer(r"[{}]", code):
+                    if m.group(0) == "{":
+                        prefix = code[:m.end()]
+                        if LAYOUT_SCOPE_OPEN.search(prefix):
+                            lstack.append(d)
+                        d += 1
+                    else:
+                        d -= 1
+                        if lstack and lstack[-1] == d:
+                            lstack.pop()
+    return problems
+
+
 def structural_problems(paths) -> list[str]:
     """Rules that need to see a whole declaration, not just its brackets.
 
@@ -538,6 +599,7 @@ def structural_problems(paths) -> list[str]:
     problems.extend(duplicate_local_problems(paths))
     problems.extend(control_flow_problems(paths))
     problems.extend(composable_getter_problems(paths))
+    problems.extend(layout_scope_and_text_unit_problems(paths))
     for path in paths:
         text = path.read_text(encoding="utf-8")
         # Attribute each companion to the class declaration above it: a class is

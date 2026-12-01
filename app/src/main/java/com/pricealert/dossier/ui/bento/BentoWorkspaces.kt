@@ -800,7 +800,6 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
                         vm.requestEdit(trade.id)
                         notice = "Dossier opened in the editor"
                     })
-                    BentoChip("Duplicate", sm = true, onClick = { vm.duplicateTrade(trade) })
                     BentoChip("Delete", sm = true, onClick = { pendingTrade = trade })
                 }
             }

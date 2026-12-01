@@ -63,10 +63,12 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
@@ -641,7 +643,6 @@ private fun JournalChartDots(active: Int, count: Int = 3, accent: Color, dim: Co
 internal fun JournalBentoCard(
     trade: TradeEntity,
     rankLabel: String,
-    onDuplicate: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onViewImage: (String) -> Unit,
@@ -731,17 +732,6 @@ internal fun JournalBentoCard(
                     letterSpacing = 1.sp,
                     color = skin.ink.copy(alpha = 0.72f),
                 )
-                if (showActions) {
-                    Spacer(Modifier.width(8.dp))
-                    JournalCircle(
-                        Icons.Filled.ContentCopy,
-                        "Duplicate dossier",
-                        panel,
-                        skin.ink,
-                        onDuplicate,
-                        size = 36.dp,
-                    )
-                }
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -992,7 +982,7 @@ private fun JournalDossierBadge(
             val factor = this.size.minDimension / 100f
             scale(factor, factor, pivot = Offset.Zero) {
                 when (shape) {
-                    JournalBadgeShape.SCALLOP -> drawPath(scallop, color)
+                    JournalBadgeShape.SCALLOP -> translate(0.5f, 5.5f) { drawPath(scallop, color) }
                     JournalBadgeShape.SQUIRCLE -> rotate(14f, pivot = Offset(50f, 50f)) {
                         drawRoundRect(color, Offset(12f, 12f), Size(76f, 76f), CornerRadius(28f))
                     }
@@ -1003,7 +993,7 @@ private fun JournalDossierBadge(
                             Offset(17f, 50f), Offset(26.7f, 26.7f), Offset(50f, 17f), Offset(73.3f, 26.7f),
                         ).forEach { drawCircle(color, 16f, it) }
                     }
-                    JournalBadgeShape.CLOUD -> {
+                    JournalBadgeShape.CLOUD -> translate(0f, 2f) {
                         drawCircle(color, 22f, Offset(30f, 58f))
                         drawCircle(color, 26f, Offset(52f, 42f))
                         drawCircle(color, 20f, Offset(74f, 58f))
@@ -1087,6 +1077,196 @@ private fun JournalDetailValue(value: String, ink: Color, maxLines: Int = 2) {
 }
 
 @Composable
+private fun JournalDossierShareCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val b = Dossier.bento
+    val shape = Dossier.corner(26.dp)
+    Box(
+        modifier
+            .height(142.dp)
+            .clip(shape)
+            .background(b.accent)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val mark = b.onAccent.copy(alpha = 0.20f)
+            val center = Offset(size.width * 0.78f, size.height * 0.36f)
+            val outerR = size.minDimension * 0.56f
+            val innerR = size.minDimension * 0.42f
+            drawCircle(
+                mark,
+                radius = outerR,
+                center = center,
+                style = Stroke(width = 2.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 14f), 0f)),
+            )
+            drawCircle(mark, radius = innerR, center = center, style = Stroke(width = 2.5.dp.toPx()))
+            val span = innerR * 0.42f
+            val p0 = Offset(center.x - span, center.y + span)
+            val p1 = Offset(center.x + span, center.y - span)
+            drawLine(mark, p0, p1, strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
+            val head = Path().apply {
+                moveTo(p1.x - span * 1.05f, p1.y)
+                lineTo(p1.x, p1.y)
+                lineTo(p1.x, p1.y + span * 1.05f)
+            }
+            drawPath(head, mark, style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.matchParentSize()) {
+                    val f = this.size.minDimension / 100f
+                    scale(f, f, pivot = Offset.Zero) {
+                        drawCircle(b.onAccent, 31f, Offset(50f, 50f))
+                        listOf(
+                            Offset(83f, 50f), Offset(73.3f, 73.3f), Offset(50f, 83f), Offset(26.7f, 73.3f),
+                            Offset(17f, 50f), Offset(26.7f, 26.7f), Offset(50f, 17f), Offset(73.3f, 26.7f),
+                        ).forEach { drawCircle(b.onAccent, 16f, it) }
+                    }
+                    val cx = this.size.width / 2f
+                    val cy = this.size.height / 2f
+                    val arm = this.size.minDimension * 0.14f
+                    val top = cy - this.size.minDimension * 0.18f
+                    val bot = cy + this.size.minDimension * 0.18f
+                    drawLine(b.accent, Offset(cx, bot), Offset(cx, top), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    val tip = Path().apply {
+                        moveTo(cx - arm, top + arm)
+                        lineTo(cx, top)
+                        lineTo(cx + arm, top + arm)
+                    }
+                    drawPath(tip, b.accent, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+            Text(
+                "Share result",
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                letterSpacing = (-0.6).sp,
+                color = b.onAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun JournalDossierEditCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ground = Color(0xFF1D3A66)
+    val ink = Color(0xFFFFFFFF)
+    val badgeBg = Color(0xFFD5E6FF)
+    val shape = Dossier.corner(26.dp)
+    Box(
+        modifier
+            .height(142.dp)
+            .clip(shape)
+            .background(ground)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val mark = ink.copy(alpha = 0.18f)
+            val w = size.width
+            val h = size.height
+            val pen = Path().apply {
+                moveTo(w * 0.80f, h * 0.14f)
+                lineTo(w * 0.92f, h * 0.28f)
+                lineTo(w * 0.62f, h * 0.68f)
+                lineTo(w * 0.48f, h * 0.72f)
+                lineTo(w * 0.51f, h * 0.54f)
+                close()
+            }
+            drawPath(pen, mark, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawLine(
+                mark,
+                Offset(w * 0.36f, h * 0.86f),
+                Offset(w * 0.94f, h * 0.86f),
+                strokeWidth = 2.4.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f),
+            )
+        }
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                BentoIcon(Icons.Filled.Edit, "Edit dossier", tint = ground, modifier = Modifier.size(19.dp))
+            }
+            Text(
+                "Edit",
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                letterSpacing = (-0.6).sp,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun JournalDossierAuxCard(
+    text: String,
+    icon: ImageVector,
+    ground: Color,
+    ink: Color,
+    badgeBg: Color,
+    badgeInk: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = Dossier.corner(24.dp)
+    Row(
+        modifier
+            .height(74.dp)
+            .clip(shape)
+            .background(ground)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(badgeBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            BentoIcon(icon, null, tint = badgeInk, modifier = Modifier.size(18.dp))
+        }
+        Text(
+            text,
+            fontFamily = Dossier.fonts.spaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            letterSpacing = (-0.4).sp,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 internal fun JournalBentoDossier(
     trade: TradeEntity,
     rankLabel: String,
@@ -1094,7 +1274,6 @@ internal fun JournalBentoDossier(
     onDismiss: () -> Unit,
     onViewImage: (String) -> Unit,
     onShare: () -> Unit,
-    onDuplicate: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -1137,7 +1316,7 @@ internal fun JournalBentoDossier(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    JournalCircle(Icons.Filled.KeyboardArrowLeft, "Back", b.surface, b.ink, onDismiss, size = 44.dp)
+                    Spacer(Modifier.size(44.dp))
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             "DOSSIER · $rankLabel · ${folderName.uppercase(Locale.ROOT)}",
@@ -1368,27 +1547,44 @@ internal fun JournalBentoDossier(
                             textAlign = if (isPersianText(text)) TextAlign.Right else TextAlign.Left)
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    JournalAction("Share result", Icons.Filled.IosShare, b.accent, b.onAccent, onShare, Modifier.weight(1f))
-                    JournalAction("Duplicate", Icons.Filled.ContentCopy, b.violet, b.onViolet, onDuplicate, Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    JournalDossierShareCard(onShare, Modifier.weight(1f))
+                    JournalDossierEditCard(onEdit, Modifier.weight(1f))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    JournalAction("Edit", Icons.Filled.Edit, dark, b.ink, onEdit, Modifier.weight(1f))
-                    JournalAction("Delete", Icons.Filled.Delete, b.plum, b.rose, onDelete, Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    JournalDossierAuxCard(
+                        text = "Copy summary",
+                        icon = Icons.Filled.ContentCopy,
+                        ground = Color(0xFFFFFDF9),
+                        ink = Color(0xFF17151F),
+                        badgeBg = Color(0xFFFFE0A3),
+                        badgeInk = Color(0xFF4A3208),
+                        onClick = {
+                            val summary = buildString {
+                                appendLine("${trade.pair} · ${trade.direction} · $outcome")
+                                result?.let { appendLine("Result ${String.format(Locale.US, "%+.2f%%", it)}") }
+                                appendLine("${journalTradeDate(trade)} · ${trade.timeframe} · $folderName")
+                                appendLine("Entry ${trade.entry} / Stop ${trade.stop} / Target ${trade.target} / Exit ${trade.exit}")
+                                if (strategies.isNotEmpty()) appendLine(strategies.joinToString(" · "))
+                                if (trade.tags.isNotBlank()) appendLine(trade.tags)
+                                if (trade.note.isNotBlank()) append(trade.note)
+                            }
+                            clipboard.setText(AnnotatedString(summary.trim()))
+                            Toast.makeText(context, "Dossier copied", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    JournalDossierAuxCard(
+                        text = "Delete",
+                        icon = Icons.Filled.Delete,
+                        ground = Color(0xFFFFD6E2),
+                        ink = Color(0xFF6E2749),
+                        badgeBg = Color(0xFF6E2749),
+                        badgeInk = Color(0xFFFFD6E2),
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                JournalAction("Copy summary", Icons.Filled.ContentCopy, dark, b.ink, {
-                    val summary = buildString {
-                        appendLine("${trade.pair} · ${trade.direction} · $outcome")
-                        result?.let { appendLine("Result ${String.format(Locale.US, "%+.2f%%", it)}") }
-                        appendLine("${journalTradeDate(trade)} · ${trade.timeframe} · $folderName")
-                        appendLine("Entry ${trade.entry} / Stop ${trade.stop} / Target ${trade.target} / Exit ${trade.exit}")
-                        if (strategies.isNotEmpty()) appendLine(strategies.joinToString(" · "))
-                        if (trade.tags.isNotBlank()) appendLine(trade.tags)
-                        if (trade.note.isNotBlank()) append(trade.note)
-                    }
-                    clipboard.setText(AnnotatedString(summary.trim()))
-                    Toast.makeText(context, "Dossier copied", Toast.LENGTH_SHORT).show()
-                }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(18.dp))
             }
         }

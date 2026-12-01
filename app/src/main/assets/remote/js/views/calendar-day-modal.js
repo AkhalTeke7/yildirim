@@ -95,17 +95,6 @@ export function openCalendarDayModal({
     el('span', { class: 'kv__k', text: key }),
     el('span', { class: 'kv__v', text: value }));
 
-  async function duplicate(trade) {
-    try {
-      await api.post(`/api/journal/trades/${trade.id}/duplicate`);
-      toast('Trade duplicated', { tone: 'ok' });
-      await onChanged?.();
-      paintModal();
-    } catch (error) {
-      toast(error.message, { tone: 'error' });
-    }
-  }
-
   async function remove(trade) {
     const confirmed = await confirmAction({
       title: 'Delete this trade?',
@@ -345,7 +334,6 @@ export function openCalendarDayModal({
       ],
       actions: [
         button('Share', { variant: 'ghost', icon: 'share', onClick: () => openShareCard(trade) }),
-        button('Duplicate', { variant: 'ghost', icon: 'plus', onClick: () => duplicate(trade) }),
         button('Edit', { icon: 'copy', onClick: () => { detailDialog.close(); openDayEditor(trade); } }),
       ],
     });
@@ -375,8 +363,7 @@ export function openCalendarDayModal({
         el('span', { class: 'journal-trade__strategies', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }),
         mono(trade.journalDate || fmt.date(trade.createdAt)),
         el('span', { class: 'grow' }),
-        el('span', { class: `journal-trade__pnl ${toneOfValue(decidedPnl(trade))}`, text: decidedPnl(trade) == null ? '—' : `${fmt.signed(decidedPnl(trade))}%` }),
-        iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
+        el('span', { class: `journal-trade__pnl ${toneOfValue(decidedPnl(trade))}`, text: decidedPnl(trade) == null ? '—' : `${fmt.signed(decidedPnl(trade))}%` })),
       el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
         images.length
           ? images.map((image, index) => chartFigure(image, index))

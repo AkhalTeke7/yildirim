@@ -144,7 +144,7 @@ export function appendBadgeShape(svg, shape = 'flower', fill = null) {
   // no badge around it, so it takes the colour it is handed.
   if (resolved === 'wave') {
     if (fill) group.style.fill = fill;
-    group.appendChild(node('path', { d: WAVE_D }));
+    group.appendChild(node('path', { d: WAVE_D, transform: 'translate(0.5 5.5)' }));
   } else if (resolved === 'cloud') {
     // The sheet's cloud is one group, so the bar stays under the three lobes.
     const inner = cloudGroup();

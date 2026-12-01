@@ -7,7 +7,7 @@ import { openCalendarDaySheet, openTradeDetailSheet } from '../flows.js';
 import { equityModel, createEquityChart } from '../journal-equity.js';
 import { finiteNumber, tradeOutcome } from '../../journal-values.js';
 import {
-  bar, btn, chip, circleBtn, donut, el, histogram, hint, input, label,
+  bar, btn, chip, donut, el, histogram, hint, input, label,
   mono, scrollRow, select, svgEl, streak, tile, titleRow, icon,
 } from '../kit.js';
 
@@ -62,6 +62,7 @@ export default async function analysisView(ctx) {
   let tab = normalTab(ctx.parts?.[0]);
   let stats = {}, trades = [], folders = [], strategies = [], pairs = [];
   let month = new Date().getMonth(), year = new Date().getFullYear();
+  let pickedDay = null; // the calendar day wearing the pick ring; cleared on month change
   let searchTimer = 0, generation = 0, disposed = false, searchInput = null;
   let off = [], chartDispose = null;
 
@@ -209,17 +210,22 @@ export default async function analysisView(ctx) {
     const mondayOffset = (new Date(year, month, 1).getDay() + 6) % 7;
     const weekCount = Math.ceil((mondayOffset + totalDays) / 7);
     const monthName = new Date(year, month, 1).toLocaleString('en', { month: 'long' });
+    // The footer line: what a pick means until a day is opened ("Nov 27 · +4%").
+    const status = hint('Select a day to open its dossiers.', 'b-calendar__hint');
+    status.setAttribute('aria-live', 'polite');
     const monthButton = (step) => {
       const forward = step > 0;
-      const control = circleBtn(forward ? 'chevronRight' : 'chevronLeft', {
-        size: 'sm', label: forward ? 'Next month' : 'Previous month', onClick: () => {
+      const control = el('button', {
+        type: 'button', class: `b-calendar__nav b-calendar__nav--${forward ? 'next' : 'prev'}`,
+        'aria-label': forward ? 'Next month' : 'Previous month', dataset: { focusKey: forward ? 'month-next' : 'month-previous' },
+        onClick: () => {
+          pickedDay = null;
           month += step;
           if (month < 0) { month = 11; year -= 1; }
           if (month > 11) { month = 0; year += 1; }
           paint();
         },
-      });
-      control.dataset.focusKey = forward ? 'month-next' : 'month-previous';
+      }, icon(forward ? 'chevronRight' : 'chevronLeft', 22, { bare: true, plain: true }));
       return control;
     };
     const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
@@ -242,32 +248,47 @@ export default async function analysisView(ctx) {
         const compactPnl = pnl === null ? '' : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(Math.abs(pnl));
         const value = pnl === null ? '' : `${pnl > 0 ? '+' : pnl < 0 ? '−' : ''}${compactPnl}%`;
         const accessibleValue = pnl === null ? '' : `${pnl > 0 ? '+' : pnl < 0 ? '−' : ''}${Math.abs(pnl).toFixed(2)}%`;
-        cells.push(el('button', { type: 'button', class: `b-calendar__day${tone ? ` is-${tone}` : ''}${today ? ' is-today' : ''}`,
+        // The arrow is decoration; the result's sign is already in the value and the label.
+        // Today's corner belongs to its badge.
+        const trend = pnl === null || pnl === 0 || today ? null : el('span', { class: `b-calendar__trend is-${pnl > 0 ? 'up' : 'down'}`, 'aria-hidden': 'true' },
+          svgEl('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+            svgEl('path', { d: pnl > 0 ? 'M5 19L19 5M9 5h10v10' : 'M5 5l14 14M19 9v10H9' })));
+        const cell = el('button', { type: 'button', class: `b-calendar__day${tone ? ` is-${tone}` : ''}${today ? ' is-today' : ''}`,
           'aria-label': `${monthName} ${day}${pnl === null ? ', no result' : `, result ${accessibleValue}`}${result?.count ? `, ${result.count} trades` : ''}${today ? ', today' : ''}`,
           'aria-pressed': 'false', title: result?.count ? `${result.count} trades` : undefined,
-          onClick: () => openCalendarDaySheet(ctx, date, matchingTrades, reload) },
+          onClick: () => {
+            // Ring the pick and say what it holds, then open the day's dossiers.
+            pickedDay = day;
+            grid.querySelectorAll('.b-calendar__day.is-picked').forEach((node) => { node.classList.remove('is-picked'); node.setAttribute('aria-pressed', 'false'); });
+            cell.classList.add('is-picked');
+            cell.setAttribute('aria-pressed', 'true');
+            status.textContent = `${monthName.slice(0, 3)} ${day} · ${pnl === null ? 'no result' : accessibleValue}${result?.count ? ` · ${result.count} trades` : ''}`;
+            openCalendarDaySheet(ctx, date, matchingTrades, reload);
+          } },
           el('span', { class: 'b-calendar__date', text: String(day) }),
           today ? el('span', { class: 'b-calendar__today', text: 'TODAY' }) : null,
-          value ? el('strong', { class: 'b-calendar__pnl', text: value }) : null));
+          trend,
+          value ? el('strong', { class: 'b-calendar__pnl', text: value }) : null);
+        if (pickedDay === day) { cell.classList.add('is-picked'); cell.setAttribute('aria-pressed', 'true'); }
+        cells.push(cell);
       }
       const weekValue = hasResult ? `${weekTotal > 0 ? '+' : weekTotal < 0 ? '−' : ''}${Math.abs(weekTotal).toFixed(0)}%` : '—';
-      cells.push(el('div', { class: `b-calendar__week${hasResult && weekTotal > 0 ? ' is-positive' : hasResult && weekTotal < 0 ? ' is-negative' : ''}` },
+      cells.push(el('div', { class: `b-calendar__week${hasResult && weekTotal > 0 ? ' is-positive' : hasResult && weekTotal < 0 ? ' is-negative' : ''}${hasResult ? '' : ' is-empty'}` },
         el('span', { class: 'b-calendar__week-label', text: `W${week + 1}` }),
         el('strong', { class: 'b-calendar__pnl', text: weekValue })));
     }
     const legend = el('div', { class: 'b-calendar__legend' },
       ...[['BIG WIN', 'big-win'], ['WIN', 'win'], ['LOSS', 'loss'], ['FLAT', 'flat']].map(([name, tone]) =>
         el('span', { class: 'b-calendar__legend-item' }, el('i', { class: `is-${tone}` }), mono(name))));
+    const grid = el('div', { class: 'b-calendar__grid', role: 'grid', 'aria-label': `${monthName} ${year}` }, ...cells);
     return el('section', { class: 'b-calendar', 'aria-label': 'Trading performance calendar' },
       el('header', { class: 'b-calendar__header' },
         el('div', { class: 'b-calendar__title' },
           mono(isCurrentMonth ? `CALENDAR · TODAY ${now.getDate()}` : 'CALENDAR', 'b-calendar__eyebrow'),
-          el('h2', { text: `${monthName} ${year}` })),
+          el('h2', { class: 'b-calendar__month' }, monthName, ' ', el('span', { class: 'b-calendar__year', text: String(year) }))),
         el('div', { class: 'b-calendar__controls' }, monthButton(-1), monthButton(1))),
-      el('div', { class: 'b-calendar__board' },
-        el('div', { class: 'b-calendar__grid', role: 'grid', 'aria-label': `${monthName} ${year}` }, ...cells),
-        el('footer', { class: 'b-calendar__footer' },
-          hint('Select a day to open its dossiers.', 'b-calendar__hint'), legend)));
+      el('div', { class: 'b-calendar__board' }, grid,
+        el('footer', { class: 'b-calendar__footer' }, status, legend)));
   }
   function breakdown() {
     const byPnl = (items) => [...(Array.isArray(items) ? items : [])].sort((a, b) => (number(b.pnl) ?? 0) - (number(a.pnl) ?? 0));

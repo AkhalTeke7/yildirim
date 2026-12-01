@@ -166,10 +166,7 @@ internal fun BentoDossierDetail(
             BentoPillButton("Copy summary", { clipboard.setText(AnnotatedString(summary)); notice = "Summary copied" },
                 Modifier.weight(1f), BentoButtonVariant.GHOST, "copy")
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BentoPillButton("Duplicate", onDuplicate, Modifier.weight(1f), BentoButtonVariant.GHOST, "copy")
-            BentoPillButton("Delete dossier", { confirmDelete = true }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
-        }
+        BentoPillButton("Delete dossier", { confirmDelete = true }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "trash")
         if (confirmDelete) BentoTileCard(wide = true, tone = BentoTone.PLUM, pad = BentoPad.NORMAL) {
             BentoValue("Delete this dossier?", fontSize = 20.sp)
             BentoHint("This removes the saved trade. It cannot be undone.")

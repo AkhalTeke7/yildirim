@@ -437,8 +437,7 @@ function toneOfValue(value) {
         // A P&L is only money once the trade closed. An entry still OPEN can carry
         // a number — older builds filed the plan's R:R here as a percent — and
         // printing it beside OPEN is what made a stopped trade look like a profit.
-        el('span', { class: `journal-trade__pnl ${toneOfValue(decidedPnl(trade))}`, text: decidedPnl(trade) == null ? '—' : `${fmt.signed(decidedPnl(trade))}%` }),
-        iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
+        el('span', { class: `journal-trade__pnl ${toneOfValue(decidedPnl(trade))}`, text: decidedPnl(trade) == null ? '—' : `${fmt.signed(decidedPnl(trade))}%` })),
       el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
         images.length
           ? images.map((image, index) => chartFigure(image, index))
@@ -535,7 +534,6 @@ function toneOfValue(value) {
       ],
       actions: [
         button('Share', { variant: 'ghost', icon: 'share', onClick: () => openShareCard(trade) }),
-        button('Duplicate', { variant: 'ghost', icon: 'plus', onClick: () => duplicate(trade) }),
         button('Edit', { icon: 'copy', onClick: () => openEditor(trade) }),
       ],
     });
@@ -543,15 +541,6 @@ function toneOfValue(value) {
 
   function kvCell(key, value) {
     return el('div', { class: 'kv' }, el('span', { class: 'kv__k', text: key }), el('span', { class: 'kv__v', text: value }));
-  }
-
-  async function duplicate(trade) {
-    try {
-      await api.post(`/api/journal/trades/${trade.id}/duplicate`);
-      toast('Trade duplicated', { tone: 'ok' });
-    } catch (error) {
-      toast(error.message, { tone: 'error' });
-    }
   }
 
   async function remove(trade) {

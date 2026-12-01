@@ -17,4 +17,5 @@ enum class BentoButtonVariant { ACTION, VIOLET, GHOST, QUIET, ROSE }
     trailing: (@Composable () -> Unit)? = null) {}
 @Composable fun BentoPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, variant: BentoButtonVariant = BentoButtonVariant.ACTION,
     leadingIcon: String? = null, enabled: Boolean = true, leadingIconBare: Boolean = false) {}
+@Composable fun BentoTickMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {}
 @Composable fun BentoSheet(title: String, eyebrow: String?, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {}

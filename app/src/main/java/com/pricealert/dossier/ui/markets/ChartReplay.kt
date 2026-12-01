@@ -322,6 +322,8 @@ internal class ChartReplayState(
                     startDate = first.toString()
                     message = "Dukascopy's $symbol series starts ${replayDayLabel(first)}; the range starts there."
                 }
+                val todayUtc = java.time.LocalDate.now(ZoneOffset.UTC)
+                val lastComplete = DukascopyProtocol.lastCompleteDay(todayUtc)
                 val periods = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
                     job?.ensureActive()
@@ -346,7 +348,7 @@ internal class ChartReplayState(
                         val job = currentCoroutineContext()[Job]
                         fresh.month(symbol, period,
                             alreadyDownloaded = { label ->
-                                store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(period, today)
+                                store.downloaded(symbol, label) && java.time.LocalDate.parse(label).isBefore(lastComplete)
                             },
                             importDay = { label, bars ->
                                 store.importDay(symbol, label, bars, progress = { count ->
@@ -360,8 +362,11 @@ internal class ChartReplayState(
                     missing.addAll(result.missing)
                     if (result.imported > 0) available = true
                 }
-                message = if (missing.isEmpty()) "History ready · $imported days"
-                else "Partly downloaded · $imported days; unavailable: ${missing.joinToString(", ")}. Retry later."
+                message = when {
+                    missing.isNotEmpty() -> "Partly downloaded · $imported days; unavailable: ${missing.joinToString(", ")}. Retry later."
+                    imported == 0 -> "Nothing new: every month of this range is already saved."
+                    else -> "History ready · $imported days"
+                }
             } catch (e: CancellationException) {
                 message = "Download stopped; completed periods are kept."
                 throw e

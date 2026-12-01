@@ -336,8 +336,9 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     val job = currentCoroutineContext()
                                     val client = DukascopyDownload()
                                     val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
-                                    val lastComplete = DukascopyProtocol.lastCompleteDay()
-                                    val until = minOf(to, lastComplete)
+                                    val todayUtc = LocalDate.now(ZoneOffset.UTC)
+                                    val lastComplete = DukascopyProtocol.lastCompleteDay(todayUtc)
+                                    val until = if (!to.isBefore(lastComplete)) todayUtc else minOf(to, todayUtc)
                                     val checkCancelled: () -> Unit = {
                                         job.ensureActive()
                                         if (symbol in historyDownloadStops) throw HistoryDownloadCancelled()
@@ -346,7 +347,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         val imported = client.range(symbol, from, until,
                                             alreadyDownloaded = { label ->
                                                 store.downloaded(symbol, label) &&
-                                                    !DukascopyProtocol.isRefreshTarget(DukascopyProtocol.monthLabel(java.time.LocalDate.parse(label)), java.time.YearMonth.from(lastComplete))
+                                                    java.time.LocalDate.parse(label).isBefore(lastComplete)
                                             },
                                             importDay = { label, bars ->
                                                 store.importDay(symbol, label, bars,

@@ -5,6 +5,8 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -51,6 +53,7 @@ internal class DukascopyDownload(
     private val inFlight = LinkedHashSet<okhttp3.Call>()
     private val fanOut = parallelism.coerceIn(1, MAX_PARALLELISM)
     @Volatile private var cancelled = false
+    @Volatile private var jettaBlocked = false
 
     val isCancelled: Boolean get() = cancelled
 
@@ -74,9 +77,15 @@ internal class DukascopyDownload(
      * Stop could not interrupt the download it was pressed on: the body read
      * carried on for up to the 20 s read timeout and the day was committed anyway.
      */
-    private fun <T> get(url: String, consume: (Response) -> T): T {
+    private fun <T> get(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        consume: (Response) -> T,
+    ): T {
         checkpoint()
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        val requestBuilder = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+        for ((name, value) in headers) requestBuilder.header(name, value)
+        val request = requestBuilder.build()
         val call = client.newCall(request)
         synchronized(lock) {
             if (cancelled) { call.cancel(); throw CancellationSignal() }
@@ -85,6 +94,9 @@ internal class DukascopyDownload(
         try {
             call.execute().use { response ->
                 if (response.code == 404 || response.code == 410) throw DayUnavailable(url)
+                if (response.headers["x-amzn-waf-action"] != null || response.code == 202) {
+                    throw DukascopyHttpException(202)
+                }
                 if (!response.isSuccessful) throw DukascopyHttpException(response.code)
                 return consume(response)
             }
@@ -96,11 +108,133 @@ internal class DukascopyDownload(
     /** One instrument-day, decoded. Empty when the provider has no file for it. */
     fun day(code: String, day: LocalDate): List<Candle> {
         val instrument = DukascopyProtocol.instrument(code) ?: throw IllegalArgumentException("Unknown instrument $code")
+        val today = LocalDate.now(ZoneOffset.UTC)
+        if (day.isAfter(today)) return emptyList()
         // Only swap the origin, so a test or a mirror can be pointed at the same path.
         val target = DukascopyProtocol.dayUrl(instrument.code, day).replace(DukascopyProtocol.FEED, feed)
-        val payload = retry { get(target) { it.body?.bytes() ?: ByteArray(0) } }
+        if (feed != DukascopyProtocol.FEED) {
+            try {
+                val payload = retry { get(target) { it.body?.bytes() ?: ByteArray(0) } }
+                val decoded = if (payload.isEmpty()) emptyList() else DukascopyProtocol.decodeDay(payload, instrument, day)
+                if (decoded.isNotEmpty() || !feed.startsWith("https://")) return decoded
+            } catch (e: DayUnavailable) {
+                if (!day.isBefore(today)) {
+                    val intraday = fetchIntradayHourTicks(instrument, day)
+                    if (intraday.isNotEmpty() || !feed.startsWith("https://")) return intraday
+                } else if (!feed.startsWith("https://")) {
+                    throw e
+                }
+            } catch (e: IOException) {
+                if (cancelled || e is CancellationSignal || !feed.startsWith("https://")) throw e
+            }
+        }
+        var lastFailure: IOException? = null
+        if (!jettaBlocked) {
+            try {
+                return fetchJettaDay(instrument, day, today)
+            } catch (e: DayUnavailable) {
+                return emptyList()
+            } catch (e: CancellationSignal) {
+                throw e
+            } catch (e: IOException) {
+                if (cancelled) throw CancellationSignal()
+                if (e is DukascopyHttpException && (e.code == 403 || e.code == 202)) {
+                    jettaBlocked = true
+                }
+                lastFailure = e
+            } catch (e: Exception) {
+                lastFailure = IOException(e.message ?: "Invalid Dukascopy JSON", e)
+            }
+        }
+        try {
+            return fetchFreeservDay(instrument, day)
+        } catch (e: DayUnavailable) {
+            return emptyList()
+        } catch (e: CancellationSignal) {
+            throw e
+        } catch (e: IOException) {
+            if (cancelled) throw CancellationSignal()
+            lastFailure = e
+        } catch (e: Exception) {
+            lastFailure = IOException(e.message ?: "Invalid Dukascopy chart response", e)
+        }
+        return try {
+            val payload = retry { get(target, DATAFEED_HEADERS) { it.body?.bytes() ?: ByteArray(0) } }
+            if (payload.isEmpty()) emptyList() else DukascopyProtocol.decodeDay(payload, instrument, day)
+        } catch (e: DayUnavailable) {
+            if (!day.isBefore(today)) fetchIntradayHourTicks(instrument, day) else emptyList()
+        } catch (e: IOException) {
+            if (cancelled || e is CancellationSignal) throw e
+            throw lastFailure ?: e
+        }
+    }
+
+    private fun fetchJettaDay(
+        instrument: DukascopyProtocol.ReplayInstrument,
+        day: LocalDate,
+        today: LocalDate,
+    ): List<Candle> {
+        val url = DukascopyProtocol.jettaDayUrl(instrument.code, day, today)
+        val payload = retry { get(url, JETTA_HEADERS) { it.body?.bytes() ?: ByteArray(0) } }
         if (payload.isEmpty()) return emptyList()
-        return DukascopyProtocol.decodeDay(payload, instrument, day)
+        return DukascopyProtocol.decodeJettaDay(payload, instrument, day)
+    }
+
+    private fun fetchFreeservDay(
+        instrument: DukascopyProtocol.ReplayInstrument,
+        day: LocalDate,
+    ): List<Candle> {
+        val dayStart = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dayEnd = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val nowMs = System.currentTimeMillis()
+        val targetEnd = minOf(dayEnd, nowMs + 60_000L)
+        if (dayStart >= targetEnd) return emptyList()
+        val out = ArrayList<Candle>(1440)
+        var cursorMs = dayStart
+        var pages = 0
+        while (cursorMs < targetEnd && pages < 3) {
+            pages += 1
+            val url = DukascopyProtocol.freeservUrl(instrument.code, cursorMs)
+            val payload = retry { get(url, FREESERV_HEADERS) { it.body?.bytes() ?: ByteArray(0) } }
+            val batch = DukascopyProtocol.decodeFreeservCandles(payload)
+            if (batch.isEmpty()) break
+            for (bar in batch) {
+                if (bar.time in dayStart until dayEnd) {
+                    if (out.isEmpty() || bar.time > out.last().time) out.add(bar)
+                }
+            }
+            val newest = batch.last().time
+            if (newest >= dayEnd - 60_000L || newest < cursorMs || batch.size < 2) break
+            cursorMs = newest + 60_000L
+        }
+        return out
+    }
+
+    private fun fetchIntradayHourTicks(
+        instrument: DukascopyProtocol.ReplayInstrument,
+        day: LocalDate,
+    ): List<Candle> {
+        val nowUtc = ZonedDateTime.now(ZoneOffset.UTC)
+        val maxHour = if (day == nowUtc.toLocalDate()) nowUtc.hour else 23
+        val out = ArrayList<Candle>((maxHour + 1) * 60)
+        for (hour in 0..maxHour) {
+            checkpoint()
+            val url = DukascopyProtocol.hourTicksUrl(instrument.code, day, hour)
+                .replace(DukascopyProtocol.FEED, feed)
+            val payload = try {
+                get(url, DATAFEED_HEADERS) { it.body?.bytes() ?: ByteArray(0) }
+            } catch (e: DayUnavailable) {
+                continue
+            } catch (e: IOException) {
+                if (cancelled || e is CancellationSignal) throw e
+                continue
+            }
+            val candles = DukascopyProtocol.decodeHourTicks(payload, instrument, day, hour)
+            for (bar in candles) {
+                if (out.isEmpty() || bar.time > out.last().time) out.add(bar)
+            }
+        }
+        return out
     }
 
     /** What one day's fetch produced: candles, a day the feed does not have, or a loss. */
@@ -222,7 +356,15 @@ internal class DukascopyDownload(
         // `parseMonth` reads, and both are `YYYYMM`.
         val month = DukascopyProtocol.parseMonth(period)
             ?: throw IllegalArgumentException("$period is not a month Dukascopy can serve")
-        val days = DukascopyProtocol.daysIn(month.atDay(1)).filter { !it.isBefore(instrument.since) }
+        val today = LocalDate.now(ZoneOffset.UTC)
+        val lastComplete = DukascopyProtocol.lastCompleteDay(today)
+        val baseDays = DukascopyProtocol.daysIn(month.atDay(1))
+            .filter { !it.isBefore(instrument.since) && !it.isAfter(today) }
+        val days = if (month == YearMonth.from(lastComplete) && today !in baseDays && today.dayOfWeek.value <= 5) {
+            baseDays + today
+        } else {
+            baseDays
+        }
         return download(
             code = instrument.code,
             days = days,
@@ -247,9 +389,11 @@ internal class DukascopyDownload(
         pause: () -> Unit = {},
     ): DukascopyImportResult {
         val instrument = DukascopyProtocol.instrument(code) ?: return DukascopyImportResult(0, emptyList())
+        val today = LocalDate.now(ZoneOffset.UTC)
+        val effectiveTo = minOf(to, today)
         val days = generateSequence(maxOf(from, instrument.since)) { it.plusDays(1) }
-            .takeWhile { !it.isAfter(to) }
-            .filter { it.dayOfWeek.value <= 5 }
+            .takeWhile { !it.isAfter(effectiveTo) }
+            .filter { it.dayOfWeek.value <= 5 || instrument.kind == DukascopyProtocol.Kind.CRYPTO }
             .toList()
         return download(
             code = instrument.code,
@@ -287,6 +431,20 @@ internal class DukascopyDownload(
 
     companion object {
         private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        private val JETTA_HEADERS = mapOf(
+            "Accept" to "application/json",
+            "Origin" to DukascopyProtocol.CHART_ORIGIN,
+            "Referer" to "${DukascopyProtocol.CHART_ORIGIN}/",
+            "Priority" to "u=2, i",
+        )
+        private val FREESERV_HEADERS = mapOf(
+            "Origin" to DukascopyProtocol.FREESERV_ORIGIN,
+            "Referer" to DukascopyProtocol.FREESERV_REFERER,
+        )
+        private val DATAFEED_HEADERS = mapOf(
+            "Origin" to "https://www.dukascopy.com",
+            "Referer" to "https://www.dukascopy.com/swiss/english/marketwatch/historical/",
+        )
 
         /**
          * Days fetched at once.

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -62,6 +63,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // enableEdgeToEdge() draws the app behind the status/navigation bars, but it
+        // does NOT opt the window into the display cutout. Without this, the activity
+        // letterboxes around the notch — worst in landscape, where the cutout sits on a
+        // side edge — so a strip of the page (the brand header) stays visible around the
+        // full-screen chart and rotation never reaches the glass edge. ALWAYS (Android
+        // 11+) / SHORT_EDGES (9–10) makes the activity itself full-bleed in both
+        // orientations; the chart dialog sets the same mode on its own window.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+            }
+        }
         // A cold start caused by tapping an announcement notification routes to the inbox.
         AdminNav.handle(intent)
         askForNotificationsIfNeeded()

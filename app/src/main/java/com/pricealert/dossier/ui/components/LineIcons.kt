@@ -133,6 +133,13 @@ object LineIconPaths {
             "M8 5l11 7-11 7z",
         ),
         "pencil" to listOf("M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"),
+        // A paintbrush: the web rail's "more drawings" family mark. Handle at the
+        // top-right, a flared bristle tip at the bottom-left.
+        "brush" to listOf(
+            "M18.5 3.5l2 2-8.5 8.5-2-2z",
+            "M10 12l-4.5 4.5",
+            "M5.5 16.5c-2 1-3 3-3.5 5.5 2.5-.5 4.5-1.5 5.5-3.5l1-2.5z",
+        ),
         "plus" to listOf("M12 5v14", "M5 12h14"),
         "refresh" to listOf("M20 12a8 8 0 1 1-2.6-5.9", "M20 4v5h-5"),
         "send" to listOf("M4 12l16-8-6 16-2.5-7.5z"),

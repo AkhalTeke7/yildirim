@@ -1801,12 +1801,11 @@ private fun MarketCard(
                         onUndo = { onUndoDrawing(drawingKey) },
                         onRedo = { onRedoDrawing(drawingKey) },
                         onClear = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
-                        onAlert = toggleAlertLine,
-                        alertArmed = drawOpen,
                         onClose = { toolsOpen = false },
-                        pinnedTools = pinnedTools,
-                        onTogglePin = onTogglePin,
-                        allTools = ChartDrawingTools,
+                        currentColor = selectedDrawing?.color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() },
+                        onColor = { selectedDrawing?.let { drawingColorId = it.id } },
+                        currentWidth = selectedDrawing?.width,
+                        onWidth = { if (selectedDrawing != null) drawingMenuOpen = true },
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(start = 6.dp, top = 6.dp),
@@ -3219,6 +3218,18 @@ private fun FullscreenChartDialog(
             }
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    // Before Android 11 there is no fitInsets API: the window reaches
+                    // under the bars/cutout through these legacy decor flags. OR them in
+                    // (never assign wholesale) so the immersive hide() flags the insets
+                    // controller adds afterwards survive. WindowCompat already sets these
+                    // on most OEMs; re-asserting guards the ones whose decor resets them.
+                    @Suppress("DEPRECATION")
+                    window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                }
                 window.setBackgroundDrawable(ColorDrawable(bgArgb))
                 // NO_LIMITS can make the window's frame extend past the physical
                 // display on some devices, leaving its centred content short at an
@@ -3247,19 +3258,46 @@ private fun FullscreenChartDialog(
                 window.decorView.setPadding(0, 0, 0, 0)
                 window.decorView.setBackgroundColor(bgArgb)
                 window.decorView.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, 0)
-                window.attributes = window.attributes.apply {
-                    width = WindowManager.LayoutParams.MATCH_PARENT
-                    height = WindowManager.LayoutParams.MATCH_PARENT
-                    gravity = Gravity.CENTER
-                    windowAnimations = 0
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                        setFitInsetsSides(0)
-                        setFitInsetsTypes(0)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                // Apply frame attributes only when something actually differs.
+                // `window.attributes = ...` asks WindowManager for a fresh layout pass
+                // every time it is assigned; doing that on each focus/insets callback is
+                // what produced the open/rotate flicker. Comparing first keeps the window
+                // stable once it is correct and turns every later re-assertion into a
+                // cheap no-op, while still fixing any OEM that resets the frame.
+                val attrs = window.attributes
+                var frameChanged = false
+                if (attrs.width != WindowManager.LayoutParams.MATCH_PARENT) {
+                    attrs.width = WindowManager.LayoutParams.MATCH_PARENT; frameChanged = true
+                }
+                if (attrs.height != WindowManager.LayoutParams.MATCH_PARENT) {
+                    attrs.height = WindowManager.LayoutParams.MATCH_PARENT; frameChanged = true
+                }
+                if (attrs.gravity != Gravity.CENTER) {
+                    attrs.gravity = Gravity.CENTER; frameChanged = true
+                }
+                if (attrs.windowAnimations != 0) {
+                    attrs.windowAnimations = 0; frameChanged = true
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (attrs.layoutInDisplayCutoutMode !=
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    ) {
+                        attrs.layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        frameChanged = true
+                    }
+                    if (attrs.fitInsetsSides != 0) { attrs.setFitInsetsSides(0); frameChanged = true }
+                    if (attrs.fitInsetsTypes != 0) { attrs.setFitInsetsTypes(0); frameChanged = true }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    if (attrs.layoutInDisplayCutoutMode !=
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    ) {
+                        attrs.layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        frameChanged = true
                     }
                 }
+                if (frameChanged) window.attributes = attrs
             }
         }
         remember(dialogView, configuration) {
@@ -3308,26 +3346,37 @@ private fun FullscreenChartDialog(
         }
         val bentoMode = Dossier.bentoMode
         val b = if (bentoMode) Dossier.bento else null
+        // Landscape has far less height: shrink the timeframe row and the close tile so
+        // the plot keeps the room instead of the chrome eating a third of the screen.
+        val landscape = configuration.screenWidthDp > configuration.screenHeightDp
         Box(frameModifier.background(palette.bg)) {
             Column(Modifier.fillMaxSize()) {
                 // Row 1: the timeframe row and the close button.
                 Row(
-                    Modifier.fillMaxWidth().then(sideInsets).padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().then(sideInsets)
+                        .padding(horizontal = 10.dp, vertical = if (landscape) 2.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ChartTimeframeRow(
                         interval = interval,
                         onInterval = onInterval,
                         modifier = Modifier.weight(1f),
+                        compact = landscape,
                         trailing = {
                             if (b != null) {
-                                com.pricealert.dossier.ui.bento.BentoCornerClose(onClose, label = "Close the full screen chart")
+                                com.pricealert.dossier.ui.bento.BentoCornerClose(
+                                    onClose,
+                                    label = "Close the full screen chart",
+                                    size = if (landscape) 34.dp else 46.dp,
+                                    cornerRadius = if (landscape) 11.dp else 15.dp,
+                                )
                             } else {
                                 ChartIconButton(
                                     icon = "close",
                                     contentDescription = "Close the full screen chart",
                                     onClick = onClose,
                                     tint = palette.bone,
+                                    size = if (landscape) 34.dp else ChartModeSpec.iconSize,
                                 )
                             }
                         },
@@ -3429,18 +3478,19 @@ private fun FullscreenChartDialog(
                                 onUndo = onUndoDrawing,
                                 onRedo = onRedoDrawing,
                                 onClear = onClearDrawings,
-                                onAlert = {
-                                    alertArmed = !alertArmed
-                                    if (alertArmed) {
+                                onClose = null,
+                                currentColor = drawings.firstOrNull { it.id == selectedDrawingId }?.color
+                                    ?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() },
+                                onColor = { drawings.firstOrNull { it.id == selectedDrawingId }?.let { onEditColor(it) } },
+                                currentWidth = drawings.firstOrNull { it.id == selectedDrawingId }?.width,
+                                onWidth = {
+                                    val id = selectedDrawingId
+                                    if (id != null) {
                                         localTool = DrawingTool.NONE
-                                        onTool(DrawingTool.NONE)
+                                        alertArmed = false
+                                        onDrawingMenuRequested(id)
                                     }
                                 },
-                                alertArmed = alertArmed,
-                                onClose = null,
-                                pinnedTools = pinnedTools,
-                                onTogglePin = onTogglePin,
-                                allTools = ChartDrawingTools,
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(start = 10.dp, top = 8.dp),

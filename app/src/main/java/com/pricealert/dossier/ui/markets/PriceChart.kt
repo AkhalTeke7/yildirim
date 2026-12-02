@@ -463,8 +463,10 @@ internal fun PriceChart(
 
     /**
      * The full Target/Stop edge of a position under a finger — a drag target in any
-     * state, not just the midpoint handle of a selected drawing. Returns the nearest
-     * edge (target on top, stop below) within a fingertip-sized band.
+     * state, from ANY point along the edge's width, not just the midpoint handle.
+     * Only the two outer edges (target on top, stop below) resize here; the entry
+     * line is deliberately NOT a resize target so dragging it (or anywhere in the
+     * body) moves the whole position instead of nudging a single level.
      */
     fun positionLineAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
         val (start, end) = currentWindow()
@@ -486,7 +488,7 @@ internal fun PriceChart(
             val left = minOf(xOf(drawing.t1), xOf(drawing.t2)) - 2f
             val right = maxOf(xOf(drawing.t1), xOf(drawing.t2)) + 2f
             if (position.x < left || position.x > right) return@forEach
-            for ((part, price) in listOf("position-target" to drawing.p2, "position-entry" to drawing.p1, "position-stop" to stop)) {
+            for ((part, price) in listOf("position-target" to drawing.p2, "position-stop" to stop)) {
                 val distance = abs(position.y - yOf(price))
                 if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
             }
@@ -685,9 +687,11 @@ internal fun PriceChart(
     }
 
     /**
-     * With resize dots removed, a selected Long/Short zone still edits from any
-     * point inside its colored area: the closest of its three price levels or two
-     * time edges becomes the drag target. Empty chart space remains a pan gesture.
+     * A selected Long/Short zone drags as a COMPLETE position from any point inside
+     * its colored area that is not on a resize edge. The outer target/stop edges
+     * (positionLineAt) and the two time edges (positionXEdgeAt) are matched first, so
+     * whatever reaches here is the body: return "move" and the entry, target, stop and
+     * both time endpoints all travel together. Empty chart space remains a pan.
      */
     fun positionAreaAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
         val (start, end) = currentWindow()
@@ -704,19 +708,12 @@ internal fun PriceChart(
             val stop = drawing.stopPrice ?: continue
             val x1 = xOf(drawing.t1); val x2 = xOf(drawing.t2)
             val left = minOf(x1, x2); val right = maxOf(x1, x2)
-            val levels = listOf(
-                "position-target" to yOf(drawing.p2),
-                "position-entry" to yOf(drawing.p1),
-                "position-stop" to yOf(stop),
-            )
-            val top = levels.minOf { it.second }; val bottom = levels.maxOf { it.second }
+            val yTarget = yOf(drawing.p2); val yEntry = yOf(drawing.p1); val yStop = yOf(stop)
+            val top = minOf(yTarget, yEntry, yStop); val bottom = maxOf(yTarget, yEntry, yStop)
             if (position.x !in left..right || position.y !in top..bottom) continue
-            val candidates = levels.map { (part, y) -> Triple(part, abs(position.y - y), drawing) } + listOf(
-                Triple("position-start", abs(position.x - x1), drawing),
-                Triple("position-end", abs(position.x - x2), drawing),
-            )
-            val closest = candidates.minByOrNull { it.second } ?: continue
-            return closest.third to closest.first
+            // The edges were already claimed by positionLineAt / positionXEdgeAt, so a
+            // touch that lands here is on the body: move the complete position.
+            return drawing to "move"
         }
         return null
     }
@@ -735,7 +732,9 @@ internal fun PriceChart(
         val x1 = x(d.t1); val x2 = x(d.t2); val y1 = y(d.p1); val y2 = y(d.p2)
         return when (d.tool) {
             DrawingTool.LONG, DrawingTool.SHORT -> listOf(
-                "position-entry" to Offset((x1 + x2) / 2f, y1),
+                // No entry handle: the entry line is part of the draggable body. The
+                // target/stop edges resize from any point via positionLineAt, and the
+                // time edges via positionXEdgeAt; these midpoints are just extra slop.
                 "position-target" to Offset((x1 + x2) / 2f, y2),
                 "position-stop" to Offset((x1 + x2) / 2f, y(d.stopPrice ?: d.p1)),
                 "position-start" to Offset(x1, y1), "position-end" to Offset(x2, y1),
@@ -1832,12 +1831,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val left = minOf(xOf(drawing.t1), xOf(drawing.t2)); val right = maxOf(xOf(drawing.t1), xOf(drawing.t2))
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
+            // Semantic win/loss tones are kept ONLY for the outcome badge below.
             val rewardColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
                 ?: rewardDefault
             val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
                 ?: riskDefault
-            drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
-            drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
+            // One color: the tone the trader picked for this drawing (`color`). Both the
+            // reward and risk zones share that exact hue — selecting the position only
+            // deepens the fill a little (same color, a touch more opaque) so the change is
+            // just enough to notice selection, never a swap to green/red.
+            val rewardAlpha = if (selected) 0.32f else 0.20f
+            val riskAlpha = if (selected) 0.24f else 0.13f
+            drawRect(color.copy(alpha = rewardAlpha), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
+            drawRect(color.copy(alpha = riskAlpha), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {
                 val price = if (trace.closed) trace.price else visualPrice?.takeIf { it.isFinite() } ?: trace.price
                 val progress = yOf(price.coerceIn(minOf(drawing.p2, stop), maxOf(drawing.p2, stop)))
@@ -1887,8 +1893,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                     canvas.drawText(badgeText, badgeX + 5.dp.toPx(), badgeY + 3.5.dp.toPx(), badgePaint)
                 }
             }
-            // Only the entry line; the position has no perimeter border.
-            drawLine(color, Offset(left, entry), Offset(right, entry), strokeWidth = stroke)
+            // Only the entry line; the position has no perimeter border. A selected
+            // position draws it a hair thicker — the same hue, just a touch more present.
+            drawLine(color, Offset(left, entry), Offset(right, entry), strokeWidth = if (selected) stroke + 0.7.dp.toPx() else stroke)
             if (selected && !suppressPositionPriceLabels) {
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     this.color = Color.White.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)

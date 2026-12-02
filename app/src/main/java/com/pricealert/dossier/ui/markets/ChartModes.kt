@@ -19,8 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,6 +208,8 @@ internal fun ChartTimeframeRow(
     onInterval: (String) -> Unit,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    /** Landscape full screen: a shorter row so the plot keeps the scarce height. */
+    compact: Boolean = false,
 ) {
     if (Dossier.bentoMode) {
         val b = Dossier.bento
@@ -209,7 +220,7 @@ internal fun ChartTimeframeRow(
                 .clip(pill)
                 .background(b.surface)
                 .border(1.dp, b.hairline, pill)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 6.dp, vertical = if (compact) 2.dp else 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -233,13 +244,13 @@ internal fun ChartTimeframeRow(
                                 selected = active
                                 contentDescription = "Timeframe ${frame.label}"
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             frame.label,
                             fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 11.sp,
+                            fontSize = if (compact) 10.sp else 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                             color = if (active) b.ink else b.inkSoft,
                             maxLines = 1,
@@ -690,9 +701,20 @@ internal fun ChartIconButton(
 }
 
 /**
- * The vertical drawing rail the pencil opens over the plot's left edge:
- * `↑`, `↓`, `↖`, `╱`, `□`, `✎` (expandable extra tools + ☆/★ pins), `🔔`, `↶`, `↷`, `🗑`.
+ * The vertical drawing rail, rebuilt to match the web's TradingView-style toolbar:
+ * a cursor, then one button per tool FAMILY (lines, shapes, position, more). Tapping
+ * a family opens a side flyout with that family's tools — exactly like the web — and
+ * picking one arms it. Below sit undo / redo / clear, then the current color swatch and
+ * stroke width. There is no starring/pinning: the flyouts already keep every tool one
+ * tap away without spending the phone's scarce vertical space on a pinned column.
  */
+private data class RailGroup(
+    val id: String,
+    val icon: String,
+    val label: String,
+    val tools: List<Pair<DrawingTool, String>>,
+)
+
 @Composable
 internal fun ChartToolRail(
     tool: DrawingTool,
@@ -700,131 +722,135 @@ internal fun ChartToolRail(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onClear: () -> Unit,
-    onAlert: () -> Unit,
-    alertArmed: Boolean,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
-    /** Tool ids the trader starred, in pin order. */
-    pinnedTools: List<String> = emptyList(),
-    onTogglePin: (DrawingTool) -> Unit = {},
-    /** Every tool this chart can draw, in the order the "more" column lists them. */
-    allTools: List<Pair<DrawingTool, String>> = emptyList(),
+    /** Color shown in the swatch (the selected drawing's, or the theme default). */
+    currentColor: Color? = null,
+    onColor: (() -> Unit)? = null,
+    /** Stroke width shown under the swatch, in px. */
+    currentWidth: Float? = null,
+    onWidth: (() -> Unit)? = null,
 ) {
     val palette = Dossier.colors
-    val bentoMode = Dossier.bentoMode
-    val b = if (bentoMode) Dossier.bento else null
-    var moreOpen by remember { mutableStateOf(false) }
-    val pinned = allTools.filter { it.first.id in pinnedTools }
+    val b = if (Dossier.bentoMode) Dossier.bento else null
+    val groups = remember {
+        listOf(
+            RailGroup("lines", "trend", "Lines", listOf(
+                DrawingTool.TREND to "trend", DrawingTool.RAY to "ray", DrawingTool.LINE to "extended",
+                DrawingTool.HLINE to "hline", DrawingTool.VLINE to "vline",
+            )),
+            RailGroup("shapes", "rect", "Shapes", listOf(
+                DrawingTool.RECT to "rect", DrawingTool.ELLIPSE to "ellipse",
+            )),
+            RailGroup("position", "longPosition", "Position", listOf(
+                DrawingTool.LONG to "longPosition", DrawingTool.SHORT to "shortPosition",
+            )),
+            RailGroup("brush", "brush", "More tools", listOf(
+                DrawingTool.FIB to "fib", DrawingTool.CHANNEL to "channel",
+                DrawingTool.MEASURE to "measure", DrawingTool.ERASER to "eraser",
+            )),
+        )
+    }
+    var openGroup by remember { mutableStateOf<String?>(null) }
+    // A one-click placement returns the tool to cursor; drop any open flyout with it.
+    LaunchedEffect(tool) { if (tool == DrawingTool.NONE) openGroup = null }
     val railBg = b?.surface ?: palette.panel
     val railBorder = b?.hairlineStrong ?: palette.lineStrong
-    Column(
-        modifier
-            .width(48.dp)
-            .clip(Dossier.corner(24.dp))
-            .background(railBg)
-            .border(1.dp, railBorder, Dossier.corner(24.dp))
-            .padding(vertical = 8.dp)
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        pinned.forEach { (kind, icon) ->
-            ToolRow(kind, icon, kind.label, tool, onTool)
-        }
-        if (pinned.isNotEmpty()) RailDivider()
-        ToolRow(DrawingTool.HLINE, "arrowUpBar", "Level above the price", tool, onTool)
-        ToolRow(DrawingTool.HLINE, "arrowDownBar", "Level below the price", tool, onTool)
-        RailDivider()
-        ToolRow(DrawingTool.NONE, "cursor", "Select", tool, onTool)
-        ToolRow(DrawingTool.TREND, "trend", "Trend line", tool, onTool)
-        ToolRow(DrawingTool.RECT, "rect", "Rectangle", tool, onTool)
-        if (b != null) {
-            Box(
-                Modifier
-                    .size(ChartModeSpec.activeTile)
-                    .clip(CircleShape)
-                    .clickable { moreOpen = !moreOpen }
-                    .semantics {
-                        contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools"
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                LineIcon(
-                    "pencil",
-                    size = ChartModeSpec.activeTile * 0.55f,
-                    tint = if (moreOpen) chartActiveInk(b) else b.inkSoft,
-                )
+    // Anchor each family button so its flyout opens at the same height, even after the
+    // rail scrolls. Window coordinates minus the rail's own origin survive scrolling.
+    var boxOrigin by remember { mutableStateOf(Offset.Zero) }
+    val groupY = remember { mutableStateMapOf<String, Float>() }
+    Box(modifier.onGloballyPositioned { boxOrigin = it.positionInWindow() }) {
+        Column(
+            Modifier
+                .width(48.dp)
+                .clip(Dossier.corner(24.dp))
+                .background(railBg)
+                .border(1.dp, railBorder, Dossier.corner(24.dp))
+                .padding(vertical = 8.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            RailToolButton("cursor", "Select", tool == DrawingTool.NONE) {
+                onTool(DrawingTool.NONE); openGroup = null
             }
-        } else {
-            ChartIconButton(
-                icon = "pencil",
-                contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools",
-                onClick = { moreOpen = !moreOpen },
-                active = moreOpen || tool in allTools.map { it.first },
-                size = ChartModeSpec.activeTile,
-            )
-        }
-        if (moreOpen) {
-            val listed = allTools.filterNot { it.first.id in pinnedTools }
-            listed.forEach { (kind, icon) ->
-                ToolRow(kind, icon, kind.label, tool, onTool, onLongClick = { onTogglePin(kind) })
-            }
-            if (listed.isNotEmpty()) RailDivider()
-        }
-        ChartIconButton(
-            icon = "bell",
-            contentDescription = if (alertArmed) "Cancel the alert line" else "Alert line",
-            onClick = onAlert,
-            active = alertArmed,
-            size = ChartModeSpec.activeTile,
-        )
-        RailDivider()
-        ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile)
-        ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile)
-        RailDivider()
-        ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red)
-        if (onClose != null) {
             RailDivider()
-            ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile)
+            groups.forEach { g ->
+                val activeTool = g.tools.firstOrNull { it.first == tool }
+                Box(Modifier.onGloballyPositioned { groupY[g.id] = it.positionInWindow().y }) {
+                    RailToolButton(activeTool?.second ?: g.icon, g.label, activeTool != null || openGroup == g.id) {
+                        openGroup = if (openGroup == g.id) null else g.id
+                    }
+                }
+            }
+            RailDivider()
+            ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile)
+            ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile)
+            ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red)
+            if (onColor != null || onWidth != null) {
+                RailDivider()
+                if (onColor != null) {
+                    Box(
+                        Modifier.size(ChartModeSpec.activeTile).clip(CircleShape)
+                            .clickable(onClick = onColor)
+                            .semantics { contentDescription = "Drawing color" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(22.dp).clip(Dossier.corner(6.dp))
+                                .background(currentColor ?: (b?.ink ?: palette.bone))
+                                .border(1.dp, railBorder, Dossier.corner(6.dp)),
+                        )
+                    }
+                }
+                if (onWidth != null) {
+                    Box(
+                        Modifier.clip(Dossier.corner(8.dp)).clickable(onClick = onWidth)
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .semantics { contentDescription = "Drawing width" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            String.format(java.util.Locale.US, "%.1fpx", currentWidth ?: 1.6f),
+                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                            color = b?.inkSoft ?: palette.muted,
+                        )
+                    }
+                }
+            }
+            if (onClose != null) {
+                RailDivider()
+                ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile)
+            }
+        }
+        val open = groups.firstOrNull { it.id == openGroup }
+        if (open != null) {
+            // Subtract the rail's origin at read time so the anchor is correct no matter
+            // which onGloballyPositioned callback (the box's or the button's) ran first.
+            val y = (groupY[open.id] ?: boxOrigin.y) - boxOrigin.y
+            RailFlyout(
+                group = open,
+                tool = tool,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset { IntOffset(56.dp.roundToPx(), y.roundToInt()) },
+            ) { picked -> onTool(picked); openGroup = null }
         }
     }
 }
 
-/** One tool row. A long press stars it, the phone's version of the web's pin. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** One round rail button; the active family/tool wears a quiet highlight, not a loud badge. */
 @Composable
-private fun ToolRow(
-    kind: DrawingTool,
-    icon: String,
-    label: String,
-    tool: DrawingTool,
-    onTool: (DrawingTool) -> Unit,
-    onLongClick: (() -> Unit)? = null,
-) {
+private fun RailToolButton(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
     val palette = Dossier.colors
-    val bentoMode = Dossier.bentoMode
-    val b = if (bentoMode) Dossier.bento else null
-    val active = tool == kind
-    val badgeContainer = b != null && BentoGlyphPaths.has(icon)
-    val shape = if (bentoMode) CircleShape else Dossier.corner(10.dp)
+    val b = if (Dossier.bentoMode) Dossier.bento else null
     Box(
         Modifier
             .size(ChartModeSpec.activeTile)
-            .clip(shape)
-            .background(
-                when {
-                    !active || badgeContainer -> Color.Transparent
-                    b != null -> b.accent
-                    else -> palette.filled
-                }
-            )
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(onClick = { onTool(kind) }, onLongClick = onLongClick)
-                } else {
-                    Modifier.clickable { onTool(kind) }
-                }
-            )
+            .clip(CircleShape)
+            .background(if (active) (b?.surface2 ?: palette.filled) else Color.Transparent)
+            .clickable(onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -832,8 +858,7 @@ private fun ToolRow(
             icon,
             size = ChartModeSpec.activeTile * 0.52f,
             tint = when {
-                active && badgeContainer -> chartActiveInk(b!!)
-                active && b != null -> b.onAccent
+                active && b != null -> b.ink
                 active -> palette.onFilled
                 b != null -> b.inkSoft
                 else -> palette.bone
@@ -842,6 +867,62 @@ private fun ToolRow(
     }
 }
 
+/** The side panel a family button opens: its tools in a row, icon + name, like the web. */
+@Composable
+private fun RailFlyout(
+    group: RailGroup,
+    tool: DrawingTool,
+    modifier: Modifier = Modifier,
+    onPick: (DrawingTool) -> Unit,
+) {
+    val palette = Dossier.colors
+    val b = if (Dossier.bentoMode) Dossier.bento else null
+    Row(
+        modifier
+            .widthIn(max = 252.dp)
+            .clip(Dossier.corner(16.dp))
+            .background(b?.surface ?: palette.panel)
+            .border(1.dp, b?.hairlineStrong ?: palette.lineStrong, Dossier.corner(16.dp))
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        group.tools.forEach { (kind, icon) ->
+            val active = tool == kind
+            Column(
+                Modifier
+                    .clip(Dossier.corner(10.dp))
+                    .clickable { onPick(kind) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .widthIn(min = 46.dp)
+                    .semantics { contentDescription = kind.label },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape)
+                        .background(if (active) (b?.surface2 ?: palette.filled) else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LineIcon(
+                        icon, size = 18.dp,
+                        tint = when {
+                            active && b != null -> b.ink
+                            active -> palette.onFilled
+                            b != null -> b.inkSoft
+                            else -> palette.bone
+                        },
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    kind.label, fontFamily = Dossier.fonts.inter, fontSize = 8.5.sp,
+                    color = b?.inkSoft ?: palette.muted, maxLines = 1,
+                )
+            }
+        }
+    }
+}
 @Composable
 private fun RailDivider() {
     Box(

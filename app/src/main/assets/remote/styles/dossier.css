@@ -2853,8 +2853,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   background: var(--panel-2); color: var(--bone); border: 1px solid var(--line);
 }
 .chart-card .chart-toolbar__tools .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }
-.chart-card .chart-toolbar__tools > .button.chart-expand-button { width: 32px; height: 32px; padding: 7px; border-radius: 8px; }
-.chart-card .chart-toolbar__tools > .button.chart-expand-button svg { width: 16px; height: 16px; }
+/* The expander is a member of this row, not a footnote to it: same 34px plate and
+   same 18px drawing as its neighbours, so the bar reads as one set of tools. */
+.chart-card .chart-toolbar__tools > .button.chart-expand-button { width: 34px; height: 34px; padding: 7px; border-radius: 9px; }
+.chart-card .chart-toolbar__tools > .button.chart-expand-button svg { width: 18px; height: 18px; }
 .chart-card .chart-toolbar__tools > .button:not(.button--icon) { height: 34px; padding: 0 9px; border-radius: 9px; font-size: 10px; letter-spacing: .06em; }
 .chart-card:not(.chart-card--full) .chart-instrument__label { display: none; }
 .chart-card:not(.chart-card--full) .chart-instrument select { height: 36px; border-radius: 10px; }

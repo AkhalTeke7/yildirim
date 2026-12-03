@@ -653,7 +653,7 @@ export default async function aiView(ctx) {
       class: `b-ai-message b-ai-message--${message.role === 'user' ? 'user' : 'assistant'}${index === visibleMessages.length - 1 ? ' is-latest' : ''}`,
     },
       el('div', { class: 'b-ai-message-meta b-row b-row--between' },
-        el('div', { class: 'b-row' }, message.role === 'user' ? flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 24 }) : appIcon(28),
+        el('div', { class: 'b-row' }, message.role === 'user' ? null : appIcon(28),
           mono(message.role === 'user' ? 'You' : 'Yildirim AI')),
         mono(messageTime(message.time))),
       bubbleOf(message)));

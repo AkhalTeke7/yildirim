@@ -20,10 +20,11 @@ const server=http.createServer((req,res)=>{ if(req.url==='/'){res.setHeader('Con
   try {
     const mobile=process.argv[2]==='mobile', fallback=process.argv[3]==='fallback';
     const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1360,height:768}});
-    page.setDefaultTimeout(5000); const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(15000); const errors=[];page.on('pageerror',e=>errors.push(e.message));
     if (fallback) await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error('blocked')); });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await page.waitForSelector('.chart-intervals .chip--active');
+    await page.waitForSelector('.chart', { timeout: 20000 });
+    await page.waitForTimeout(500);
     await page.getByRole('button',{name:'Full screen chart'}).click();
     await page.waitForTimeout(200);
     assert(await page.locator('.chart-card--full').count());

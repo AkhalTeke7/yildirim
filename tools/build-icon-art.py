@@ -61,6 +61,21 @@ CHANNEL_SVG = (
     '<path d="M15 41 37 15M27 49 49 23"/>'
     '</svg>'
 )
+#: The one supplied drawing that is the wrong picture for its key. The mono
+#: `brush.svg` is a *paintbrush* — a handle above a flared bristle tip — and the
+#: freehand tool it stands for is a pen on this chart, not a wet brush: at 18px
+#: the bristle tip read as a smudge, and the rail's own mark next to it is a pen.
+#: So the key keeps its name (every test and both documents ask for `brush`) and
+#: the artwork is authored here on the set's own grid: the 48-unit box, the 3.4
+#: stroke, round caps and joins. A nib, not a pencil: no ferrule band, no eraser.
+NIB_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 48 48" width="24" height="24" '
+    'fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" '
+    'stroke-linejoin="round">'
+    '<path d="M18 42l3.6-10.4L33 20a5 5 0 0 1 7 7L28.4 38.4Z"/>'
+    '<path d="M21.6 31.6l6.8 6.8"/>'
+    '</svg>'
+)
 ATTR_RE = re.compile(r"([\w:-]+)\s*=\s*\"([^\"]*)\"")
 DROP_ATTRS = {"width", "height", "role", "aria-label", "aria-hidden", "focusable", "class", "style",
               "xmlns", "viewBox"}
@@ -128,6 +143,9 @@ def collect() -> dict[str, dict[str, dict]]:
             if not names:
                 raise SystemExit(f"{archive}: nothing matched {pattern}")
             sets[const] = {key_for(name): read_svg(zf, name) for name in names}
+    # The supplied `brush.svg` is replaced, not re-traced: its key stays `brush`
+    # and this is the pen the freehand tool actually is. See NIB_SVG.
+    sets["TOOL_ART"]["brush"] = parse_svg(NIB_SVG, "brush")
     sets["TOOL_ART_EXTRA"] = {"channel": parse_svg(CHANNEL_SVG, "channel")}
     return sets
 

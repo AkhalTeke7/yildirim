@@ -1637,6 +1637,18 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
    that traps it underneath the bottom nav / desktop rail. Drop those constraints
    only while the chart is full-screen so its z-index belongs to the viewport. */
 body.is-chart-full .b-app { overflow: visible !important; }
+/* …and the document's own chrome steps out of the way. The expanded card is
+   fixed to the viewport at z-index 950, but the desktop header, the drawer beside
+   it and the phone's bottom pill all paint at their own layers: on a landscape
+   window the header was still visible over the plot's top-left corner and the
+   pill overlapped its bottom edge. Only the chart is the screen while it is
+   full. The card is a child of these nodes, never one of them, so hiding them
+   cannot hide the chart. */
+body.is-chart-full .b-desktop-header,
+body.is-chart-full .b-brand,
+body.is-chart-full .b-desktop-sidebar,
+body.is-chart-full .b-bottom-nav,
+body.is-chart-full .b-scrim { visibility: hidden; }
 body.is-chart-full .b-screen,
 body.is-chart-full .b-screen > .b-route-view {
   animation: none !important;
@@ -4970,8 +4982,10 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-session-card { cursor: pointer; transition: filter .22s ease; }
 /* A tapped card brightens; it does not sprout a white inset rectangle. The ring
    was the "selected" marker on hover/click and read as a stray box drawn on the
-   tile. The arc and the trading-hours row carry the pairing, and the keyboard
-   keeps the page's global `:focus-visible` outline. */
+   tile. The arc and the trading-hours row carry the pairing, so suppress the
+   page's blue `:focus-visible` outline here — including mouse focus, which the
+   card's `tabindex` promotes to `:focus-visible` in Chromium. */
+.b-session-card:focus-visible { outline: none; }
 .b-session-card.is-active { filter: brightness(1.12) saturate(1.03); }
 .b-session-hours__row { transition: filter .22s ease; cursor: pointer; }
 .b-session-hours__row.is-active { filter: brightness(1.25); font-weight: 700; }
@@ -5004,8 +5018,11 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .md-chart__line { stroke: #ffe37b; stroke-width: 3; } .md-chart__point, .md-chart__bar { fill: #ffe37b; }
 .md-chart__legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
 /* Keep the complete plan illustration anchored across the top-right of the purple card. */
-.b-check-plan > .b-check-plan__art { inset: 8px 14px auto auto; width: min(64%, 560px); height: min(68%, 190px); pointer-events: none; z-index: 0; }
-.b-check-plan__art .b-check-art { width: 100%; height: 100%; object-fit: contain; }
+/* The plan card wears the kit's own dealt artwork — the same pool as every other
+   card, which may hand it a multi-shape pattern (`.b-tile__art`) or one motif
+   (`.b-motif`) — so it needs no private illustration frame: only the quiet corner
+   every wide card gives its mark. */
+.b-check-plan > :is(.b-tile__art, .b-motif) { inset: 8px 14px auto auto; width: min(64%, 560px); height: min(68%, 190px); pointer-events: none; z-index: 0; }
 .b-check-group__head, .b-check-row { direction: ltr; }
 .b-check-group__label, .b-check-row__label { text-align: left; }
 .b-check-group__label.b-check-text--fa, .b-check-row__label.b-check-text--fa { text-align: left; }
@@ -5013,5 +5030,5 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-plan-editor > section { min-width: 0; padding: 18px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; }
 .b-plan-editor__save { min-height: 58px; }
 @media (max-width: 620px) {
-  .b-check-plan > .b-check-plan__art { width: 58%; height: 124px; opacity: .78; }
+  .b-check-plan > :is(.b-tile__art, .b-motif) { width: 58%; height: 124px; opacity: .78; }
 }

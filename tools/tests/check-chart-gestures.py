@@ -103,3 +103,25 @@ assert ".chart-instrument__control::after" in css, "visible dropdown chevron"
 assert ".chart-head__kicker select" not in css, "retired transparent overlay"
 
 print("OK — web chart mirrors the phone viewport: free X/Y pan after zoom, anchored axes, filled candles, advanced drawing tools")
+
+# ---------------------------------------------------------------- full screen
+bento_css = (root / "app/src/main/assets/remote/styles/bento.css").read_text(encoding="utf-8")
+# The expanded chart is the screen: every piece of the document's own chrome steps
+# out of the way, because a fixed card at z-index 950 still loses to nothing but
+# its own ancestors — the desktop header, the drawer beside it and the phone's
+# bottom pill kept painting over the plot's corners in landscape.
+full_leaving = bento_css.split('body.is-chart-full .b-desktop-header,', 1)
+assert len(full_leaving) == 2, 'full screen must hide the desktop header in the Bento document'
+hiding = full_leaving[1].split('}', 1)[0]
+for selector in ('b-brand', 'b-desktop-sidebar', 'b-bottom-nav'):
+    assert selector in hiding, f'full screen must hide the {selector} too'
+assert 'visibility: hidden' in hiding, 'the chrome is hidden, not merely moved or dimmed'
+assert bento_css.count('body.is-chart-full .b-app { overflow: visible !important; }') == 1, \
+    'the app still lets the fixed card escape its clip box'
+
+# The expander closes the tool strip, so it wears the strip's plate: a smaller box
+# and a smaller drawing made it read as a detached ornament rather than a tool.
+assert ".chart-card .chart-toolbar__tools > .button.chart-expand-button { width: 34px; height: 34px;" in css, \
+    'the expander must share the 34px tool plate'
+assert ".chart-card .chart-toolbar__tools > .button.chart-expand-button svg { width: 18px; height: 18px; }" in css, \
+    'the expander drawing is the same 18px as the mono glyphs beside it'

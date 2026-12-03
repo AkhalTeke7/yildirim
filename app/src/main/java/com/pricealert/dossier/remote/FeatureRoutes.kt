@@ -814,6 +814,10 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     showBorder = body.optBoolean("showBorder", base.showBorder),
                     showWick = body.optBoolean("showWick", base.showWick),
                     previousClose = body.optBoolean("previousClose", base.previousClose),
+                    // Every write through this endpoint is a trader's choice — a
+                    // preset id, a pair of colours or one swatch — so it stops being
+                    // "automatic" even when the colours happen to equal the defaults.
+                    custom = true,
                 )
             }
             val saved = deps.app.settings.settings.first().candleAppearance

@@ -40,48 +40,6 @@ function scoreArt() {
         ...[[64, 48], [336, 52], [52, 236], [348, 232]].map(([cx, cy]) => svgEl('circle', { cx, cy, r: 4 })))));
 }
 
-/** Candlestick + entry/TP/SL zones + bullseye badge artwork for Plan the trade. */
-function planArt() {
-  const dots = [];
-  for (let x = 36; x <= 530; x += 26) {
-    for (let y = 18; y <= 202; y += 23) {
-      dots.push(svgEl('circle', { cx: x, cy: y, r: 1.9 }));
-    }
-  }
-  const candles = [
-    [56, false, 76, 132, 86, 120],
-    [86, true, 92, 154, 104, 136],
-    [116, false, 60, 118, 72, 106],
-    [146, true, 84, 148, 98, 134],
-    [176, false, 66, 126, 78, 112],
-    [206, true, 96, 154, 108, 140],
-    [278, true, 78, 132, 90, 118],
-    [326, true, 62, 114, 74, 102],
-    [374, false, 72, 124, 82, 108],
-    [422, true, 48, 104, 60, 92],
-    [470, true, 34, 86, 44, 74],
-  ].map(([cx, bull, w0, w1, b0, b1]) => {
-    const color = bull ? '#b9e92b' : '#ff9bb9';
-    return svgEl('g', {},
-      svgEl('line', { x1: cx, y1: w0, x2: cx, y2: w1, stroke: color, 'stroke-width': 2.6, 'stroke-linecap': 'round' }),
-      svgEl('rect', { x: cx - 6.5, y: b0, width: 13, height: b1 - b0, rx: 3.5, fill: color }));
-  });
-  return el('div', { class: 'b-tile__art b-check-plan__art' },
-    svgEl('svg', { viewBox: '0 0 560 220', preserveAspectRatio: 'xMaxYMid slice', class: 'b-check-art', 'aria-hidden': 'true' },
-      svgEl('g', { fill: '#ffffff', 'fill-opacity': '.14' }, ...dots),
-      svgEl('rect', { x: 238, y: 34, width: 302, height: 80, rx: 8, fill: '#b9e92b', 'fill-opacity': '.14' }),
-      svgEl('rect', { x: 238, y: 114, width: 302, height: 68, rx: 8, fill: '#ff9bb9', 'fill-opacity': '.13' }),
-      svgEl('line', { x1: 238, y1: 34, x2: 492, y2: 34, stroke: '#b9e92b', 'stroke-width': 2.2, 'stroke-dasharray': '7 7', 'stroke-linecap': 'round' }),
-      svgEl('line', { x1: 238, y1: 182, x2: 540, y2: 182, stroke: '#ff9bb9', 'stroke-width': 2.2, 'stroke-dasharray': '7 7', 'stroke-linecap': 'round' }),
-      svgEl('line', { x1: 24, y1: 114, x2: 540, y2: 114, stroke: '#ffffff', 'stroke-opacity': '.52', 'stroke-width': 2, 'stroke-dasharray': '6 7', 'stroke-linecap': 'round' }),
-      ...candles,
-      svgEl('circle', { cx: 238, cy: 114, r: 15, fill: '#ffffff', 'fill-opacity': '.16' }),
-      svgEl('circle', { cx: 238, cy: 114, r: 8, fill: '#4b2fa8', stroke: '#ffffff', 'stroke-width': 3.2 }),
-      svgEl('circle', { cx: 516, cy: 36, r: 21, fill: '#b9e92b' }),
-      svgEl('circle', { cx: 516, cy: 36, r: 11, fill: 'none', stroke: '#17151f', 'stroke-width': 2.2 }),
-      svgEl('circle', { cx: 516, cy: 36, r: 4.2, fill: '#17151f' })));
-}
-
 function defaultsGlyph() {
   return svgEl('svg', {
     viewBox: '0 0 24 24',
@@ -310,8 +268,7 @@ export default async function checklistView(ctx) {
 
   function planCard() {
     const titleText = (sheet.setup || '').trim() || 'Plan the trade';
-    return tile({ tone: 'violet', wide: true, class: 'b-check-plan', pad: 'lg' },
-      planArt(),
+    return tile({ tone: 'violet', wide: true, class: 'b-check-plan', pad: 'lg', art: 'ab' },
       el('div', { class: 'b-check-plan__head' },
         el('h2', { class: 'b-check-plan__title', text: titleText }),
         el('button', {

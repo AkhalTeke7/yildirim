@@ -29,6 +29,8 @@ internal fun JournalTradeForm(
     onStoreImage: suspend (Uri) -> String?,
     onSave: (TradeEntity) -> Unit,
     includeBentoFields: Boolean = false,
+    scrollable: Boolean = true,
+    showHeader: Boolean = true,
 ) {
     lastEditorCall = EditorCall(initial, strategies, journals, defaultJournal, onAddStrategy, onStoreImage, onSave, includeBentoFields)
 }

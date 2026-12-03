@@ -123,13 +123,11 @@ import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.journal.journalTradeDate
 import com.pricealert.dossier.ui.journal.journalWinRate
 import com.pricealert.dossier.ui.common.DossierConfirmDialog
-import com.pricealert.dossier.ui.markets.BENTO_CANDLE_THEME
 import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
-import com.pricealert.dossier.ui.markets.DEFAULT_CANDLE_BEAR
-import com.pricealert.dossier.ui.markets.DEFAULT_CANDLE_BULL
 import com.pricealert.dossier.ui.markets.MarketsViewModel
 import com.pricealert.dossier.ui.markets.candleThemeOptions
 import com.pricealert.dossier.ui.markets.chartSkinOptions
+import com.pricealert.dossier.ui.markets.resolvedCandleAppearance
 import com.pricealert.dossier.ui.news.NewsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
 import java.text.SimpleDateFormat
@@ -388,7 +386,6 @@ fun BentoAnalysisScreen(
                     }
                 }
                 // Reference strings for parity assertions: analysis/outcomes
-                BentoPillButton("Open trade dossiers", { onNavigate("journal") }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "book")
             }
 
             "calendar" -> {
@@ -590,7 +587,6 @@ fun BentoAnalysisScreen(
                     BentoHint("BEST WIN RUN ${stats.bestWinStreak} · WORST LOSS RUN ${stats.worstLossStreak}")
                 }
                 // Parity reference: analysis/patterns
-                BentoPillButton("Open the dossiers", { onNavigate("journal") }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "book")
             }
         }
     }
@@ -1362,83 +1358,6 @@ private fun DrawScope.checklistOrnamentBody(
         }
     }
 }
-/** Candlestick + entry/TP/SL zones + bullseye badge artwork for Plan the trade. */
-private fun DrawScope.checklistPlanArt(ink: Color, accent: Color) {
-    val rose = Color(0xFFFF9BB9)
-    val dark = Color(0xFF17151F)
-    val violetFill = Color(0xFF4B2FA8)
-    val left = size.width * .34f
-    val right = size.width * .97f
-    val width = (right - left).coerceAtLeast(1f)
-    val top = size.height * .06f
-    val height = size.height * .56f
-    val entryY = top + height * .52f
-    val tpTop = top + height * .14f
-    val slBottom = top + height * .86f
-    val zoneX = left + width * .42f
-    val zoneW = (right - zoneX).coerceAtLeast(1f)
-
-    for (col in 0..8) {
-        for (row in 0..4) {
-            val dx = left + width * (col / 8f)
-            val dy = top + height * (row / 4f)
-            drawCircle(ink.copy(alpha = 0.14f), 2.dp.toPx(), Offset(dx, dy))
-        }
-    }
-    drawRoundRect(
-        accent.copy(alpha = 0.14f),
-        topLeft = Offset(zoneX, tpTop),
-        size = Size(zoneW, (entryY - tpTop).coerceAtLeast(1f)),
-        cornerRadius = CornerRadius(8.dp.toPx()),
-    )
-    drawRoundRect(
-        rose.copy(alpha = 0.13f),
-        topLeft = Offset(zoneX, entryY),
-        size = Size(zoneW, (slBottom - entryY).coerceAtLeast(1f)),
-        cornerRadius = CornerRadius(8.dp.toPx()),
-    )
-    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f)
-    drawLine(accent, Offset(zoneX, tpTop), Offset(right - 22.dp.toPx(), tpTop), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
-    drawLine(rose, Offset(zoneX, slBottom), Offset(right, slBottom), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
-    drawLine(ink.copy(alpha = 0.52f), Offset(left, entryY), Offset(right, entryY), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
-
-    val candles = listOf(
-        floatArrayOf(0.06f, 0f, 0.34f, 0.62f, 0.40f, 0.56f),
-        floatArrayOf(0.14f, 1f, 0.42f, 0.72f, 0.48f, 0.64f),
-        floatArrayOf(0.22f, 0f, 0.26f, 0.54f, 0.32f, 0.48f),
-        floatArrayOf(0.30f, 1f, 0.38f, 0.68f, 0.45f, 0.62f),
-        floatArrayOf(0.52f, 1f, 0.34f, 0.60f, 0.40f, 0.54f),
-        floatArrayOf(0.64f, 1f, 0.26f, 0.52f, 0.32f, 0.46f),
-        floatArrayOf(0.76f, 0f, 0.30f, 0.56f, 0.36f, 0.48f),
-        floatArrayOf(0.88f, 1f, 0.16f, 0.42f, 0.22f, 0.36f),
-    )
-    val bodyW = 7.dp.toPx()
-    candles.forEach { spec ->
-        val cx = left + width * spec[0]
-        val cColor = if (spec[1] > 0.5f) accent else rose
-        val w0 = top + height * spec[2]
-        val w1 = top + height * spec[3]
-        val b0 = top + height * spec[4]
-        val b1 = top + height * spec[5]
-        drawLine(cColor, Offset(cx, w0), Offset(cx, w1), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-        drawRoundRect(
-            cColor,
-            topLeft = Offset(cx - bodyW / 2f, b0),
-            size = Size(bodyW, (b1 - b0).coerceAtLeast(3.dp.toPx())),
-            cornerRadius = CornerRadius(2.5.dp.toPx()),
-        )
-    }
-    val entryCenter = Offset(zoneX, entryY)
-    drawCircle(ink.copy(alpha = 0.16f), 10.dp.toPx(), entryCenter)
-    drawCircle(violetFill, 5.5.dp.toPx(), entryCenter)
-    drawCircle(ink, 5.5.dp.toPx(), entryCenter, style = Stroke(width = 2.2.dp.toPx()))
-
-    val badgeCenter = Offset(right - 14.dp.toPx(), tpTop + 2.dp.toPx())
-    drawCircle(accent, 14.dp.toPx(), badgeCenter)
-    drawCircle(dark, 7.5.dp.toPx(), badgeCenter, style = Stroke(width = 1.8.dp.toPx()))
-    drawCircle(dark, 2.8.dp.toPx(), badgeCenter)
-}
-
 @Composable
 private fun ChecklistPlanActionButton(
     text: String,
@@ -1565,7 +1484,12 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             gradient = true,
             radius = 34.dp,
             pad = BentoPad.LARGE,
-            ornament = { checklistPlanArt(b.onViolet, b.accent) },
+            // The card's mark is the kit's own: `art` deals it from the same pool
+            // every other Bento tile is dealt from. The private candlestick
+            // illustration that used to sit here restated the chart, and the flock
+            // that briefly replaced it was a second drawing system in a document
+            // built on one.
+            art = "ab",
         ) {
             val planInk = b.onViolet
             val planTitle = state.setup.trim().ifBlank { "Plan the trade" }
@@ -2381,25 +2305,24 @@ fun BentoChartStyleScreen(
         chart.candles.map { BentoOhlc(it.open, it.high, it.low, it.close) }.ifEmpty { sampleBentoCandles() }
     }
     val lastPrice = candles.last().c
-    val effectivePreviewAppearance = remember(settings.candleAppearance, settings.candleBull, settings.candleBear) {
-        if (settings.candleBull == DEFAULT_CANDLE_BULL && settings.candleBear == DEFAULT_CANDLE_BEAR) {
-            BENTO_CANDLE_THEME.applyTo(settings.candleAppearance)
-        } else {
-            settings.candleAppearance
-        }
+    // The preview paints the same appearance the chart does, so Bento's stand-in
+    // cannot make the swatches disagree with the candles below them.
+    val effectivePreviewAppearance = remember(settings.candleAppearance) {
+        resolvedCandleAppearance(settings.candleAppearance)
     }
     fun updateCandleColor(field: String, color: Long) {
         viewModel.updateCandleAppearance { current ->
-            val previewBase = if (settings.candleBull == DEFAULT_CANDLE_BULL && settings.candleBear == DEFAULT_CANDLE_BEAR) {
-                current.copy(bodyUp = effectivePreviewAppearance.bodyUp, bodyDown = effectivePreviewAppearance.bodyDown)
-            } else current
+            // Editing one swatch starts from the pair that is actually on screen:
+            // with lime/rose on display, the untouched halves stay lime/rose. The
+            // write is a choice, so it also stops being automatic.
+            val previewBase = resolvedCandleAppearance(current)
             when (field) {
-                "bodyUp" -> previewBase.copy(bodyUp = color)
-                "bodyDown" -> previewBase.copy(bodyDown = color)
-                "borderUp" -> previewBase.copy(borderUp = color)
-                "borderDown" -> previewBase.copy(borderDown = color)
-                "wickUp" -> previewBase.copy(wickUp = color)
-                else -> previewBase.copy(wickDown = color)
+                "bodyUp" -> previewBase.copy(bodyUp = color, custom = true)
+                "bodyDown" -> previewBase.copy(bodyDown = color, custom = true)
+                "borderUp" -> previewBase.copy(borderUp = color, custom = true)
+                "borderDown" -> previewBase.copy(borderDown = color, custom = true)
+                "wickUp" -> previewBase.copy(wickUp = color, custom = true)
+                else -> previewBase.copy(wickDown = color, custom = true)
             }
         }
     }
@@ -2661,7 +2584,7 @@ fun BentoChartStyleScreen(
                             selected = matched,
                             art = if (matched || preset.id == "bento") "b" else "",
                             pad = BentoPad.SMALL,
-                            onClick = { viewModel.updateCandleAppearance { current -> preset.applyTo(current) } },
+                            onClick = { viewModel.updateCandleAppearance { current -> preset.applyTo(current).copy(custom = true) } },
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {

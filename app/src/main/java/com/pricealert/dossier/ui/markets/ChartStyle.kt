@@ -82,6 +82,32 @@ val BENTO_CANDLE_THEME = CandleTheme(
 fun candleThemeOptions(): List<CandleTheme> =
     if (Dossier.bentoMode) listOf(BENTO_CANDLE_THEME) + CANDLE_THEMES else CANDLE_THEMES
 
+/**
+ * Whether Bento's automatic lime/rose pair should stand in for the saved candles.
+ *
+ * Bento paints its kit's pair for a trader who has never chosen a candle colour,
+ * but that stand-in must never overrule a choice: picking Ink, Green / Charcoal
+ * or any partial customisation has to survive the next redraw. Comparing the six
+ * saved colours with the Classic defaults used to answer "chosen?" and could not:
+ * Ink *is* the default pair, so choosing it was read as "nothing chosen" and the
+ * candles snapped back to lime/rose.
+ *
+ * So the answer is the explicit [CandleAppearance.custom] marker first — set by
+ * every picker and preset write — and the legacy colour comparison only for a
+ * payload written before the marker existed. Teal's saved pair is not the default
+ * pair, so a trader on it keeps it either way; Ink, chosen now, records itself and
+ * keeps itself too.
+ */
+fun automaticBentoCandles(appearance: CandleAppearance): Boolean =
+    !appearance.custom &&
+        appearance.bodyUp == DEFAULT_CANDLE_BULL && appearance.bodyDown == DEFAULT_CANDLE_BEAR
+
+/** The appearance a chart should paint, with Bento's stand-in applied when it may be. */
+fun resolvedCandleAppearance(appearance: CandleAppearance?): CandleAppearance {
+    val saved = appearance ?: CandleAppearance()
+    return if (automaticBentoCandles(saved)) BENTO_CANDLE_THEME.applyTo(saved) else saved
+}
+
 /** Tools offered by the drawing strip. */
 enum class DrawingTool(val id: String, val label: String) {
     NONE("none", "Cursor"),

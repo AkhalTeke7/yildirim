@@ -614,6 +614,23 @@ function slotTimeframe(slot, index) {
   return CHART_SLOTS[number] || '';
 }
 
+/**
+ * The URL one journal image can be read from.
+ *
+ * A chart stored on the phone is served by `/api/journal/images/<name>`, and that
+ * route answers 401 without the pairing token (`ServerRoutes.kt`), so a local path
+ * always goes through `api.url`. Everything else — a `data:`/`blob:` capture, a
+ * link — is already readable and passes through untouched.
+ *
+ * Both surfaces call this one function: the card fails whole ("Preview
+ * unavailable.") when the chart cannot be read, so a sheet that dropped the token
+ * looked like a broken preview rather than a missing chart.
+ */
+export function shareChartSrc(image) {
+  const url = image?.url || image?.src || '';
+  return url.startsWith('/') ? api.url(url) : url;
+}
+
 export async function openShareCard(trade) {
   const preview = el('div', { class: 'share-card-preview' }, mono('Preparing preview…'));
   const controls = el('div', { class: 'stack' });
@@ -634,7 +651,7 @@ export async function openShareCard(trade) {
       label: image.caption || `${slotTimeframe(image.slot, index).toUpperCase()} chart`,
       timeframe: slotTimeframe(image.slot, index),
       caption: clean(image.caption),
-      src: image.url?.startsWith('/') ? api.url(image.url) : image.url || image.src || '',
+      src: shareChartSrc(image),
     })).filter((entry) => entry.src);
     let artwork = artworkEntries[0]?.src || '';
     let chartEntry = chartEntries[0] || null;

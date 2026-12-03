@@ -20,7 +20,7 @@ import {
 } from './actions.js';
 import { ADMIN_WORKER_ORIGIN, parseArticle, trackArticleAction, workerImageSrc } from '../views/inbox-article.js';
 import {
-  CARD_THEMES, DEFAULT_THEME, drawShareCard, readShareImage, shareSlotTimeframe,
+  CARD_THEMES, DEFAULT_THEME, drawShareCard, readShareImage, shareChartSrc, shareSlotTimeframe,
 } from '../share-card.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { captureTimeframeImages } from '../timeframe-capture.js';
@@ -528,7 +528,9 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
     chartEntries = (trade.images || []).map((image, index) => ({
       label: image.caption || slotLabels[image.slot ?? index] || `0${index + 1} – chart`,
       timeframe: shareSlotTimeframe(image.slot, index), caption: image.caption || '',
-      src: image.url || image.src || '',
+      // A chart stored on the phone is behind the pairing token: the bare path
+      // answers 401 and the whole preview failed with "Preview unavailable.".
+      src: shareChartSrc(image),
     })).filter((entry) => entry.src);
     artwork = artworkEntries[0]?.src || '';
     chartEntry = chartEntries[0] || null;
@@ -1039,13 +1041,18 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       || instruments.find((item) => item.liveSymbol === symbol || symbol.endsWith(`:${item.code}`))
       || null;
   };
+  /**
+   * The letter an instrument's mark wears: the first letter of its own name
+   * ("EUR / USD" → E, "Gold / USD" → G), falling back to the code's.
+   *
+   * This used to return an icon *name* and hand it to `flower({ glyph })`, which
+   * prints text — so every mark was a blank silhouette (or the word "markets" in
+   * 24 px type). The name's first letter is what the row is read by.
+   */
   const instrumentGlyph = (item) => {
-    const code = String(item?.code || symbol || '').toUpperCase();
-    const kind = String(item?.kind || '').toLowerCase();
-    if (code.includes('XAU') || code.includes('XAG') || kind === 'metal') return 'sparkle';
-    if (code.includes('BTC') || code.includes('ETH') || kind === 'crypto') return 'bolt';
-    if (kind === 'index' || /IDX|US30|US500|NAS|GER|DEU|UK100|JPN/.test(code)) return 'activity';
-    return 'markets';
+    const name = String(item?.label || item?.code || symbol || '').split(':').pop().trim();
+    const letter = name.match(/[\p{L}\p{N}]/u);
+    return letter ? letter[0].toUpperCase() : '?';
   };
   const instrumentTriggerTitle = el('strong', { class: 'b-replay-instrument__title' });
   const instrumentTriggerMeta = el('span', { class: 'b-replay-instrument__meta' });
@@ -1147,7 +1154,10 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
           void switchSymbol(item.code);
         },
       },
-        flower(40, {
+        // `flower` takes one options object: the old `flower(40, {…})` call ignored
+        // every option and left a blank 48 px silhouette in the page's ink.
+        flower({
+          size: 40,
           color: selected ? 'var(--accent)' : 'var(--violet-soft)',
           glyph: instrumentGlyph(item),
           glyphColor: selected ? 'var(--on-accent)' : 'var(--ink)',
@@ -1183,7 +1193,8 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       if (match) instrumentSelect.value = match.code;
     }
     const item = currentInstrument();
-    render(instrumentTriggerBadge, flower(46, {
+    render(instrumentTriggerBadge, flower({
+      size: 46,
       color: 'var(--violet)',
       glyph: instrumentGlyph(item),
       glyphColor: 'var(--on-violet)',

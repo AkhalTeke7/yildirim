@@ -75,6 +75,7 @@ import java.util.Locale
 PY
 bash "$compiler" \
   app/src/main/java/com/pricealert/dossier/ui/journal/JournalModels.kt \
+  app/src/main/java/com/pricealert/dossier/data/journal/JournalPositionBoxes.kt \
   app/src/main/java/com/pricealert/dossier/data/sessions/MarketSessions.kt \
   tools/tests/bento-journal/TradeStub.kt tools/tests/bento-journal/NumberStub.kt \
   tools/tests/bento-journal/JsonStub.kt tools/tests/bento-journal/JournalTest.kt \

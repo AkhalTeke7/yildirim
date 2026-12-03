@@ -63,13 +63,27 @@ const shortTarget = trace([...shortTouched, { t: 4000, o: 98, h: 101, l: 89, c: 
 assert.equal(shortTarget.outcome, 'target');
 assert.equal(shortTarget.rMultiple, 1);
 
-// ── The closing candle is read at its close only ────────────────────────────
-// The candle straddling the right edge dips through the stop after the box had
-// already closed above it: the mark is the close, not the wick.
+// ── The candle holding the right edge: its stop counts, its target does not ──
+// The box's right edge sits mid-candle, so that candle is only partly inside
+// the window. A stop is a resting order: a wick through it stopped the
+// position even though the edge sits before the candle's end.
 const straddle = trace([...sample.slice(0, 2), { t: 3000, o: 99, h: 103, l: 80, c: 101 }], 1500, 100, 110, 90, 3500);
-assert.notEqual(straddle.outcome, 'stop', 'a wick after the right edge is not a stop');
-assert.equal(straddle.price, 99, 'the box is marked at the last price it could know: the straddling open');
+assert.equal(straddle.outcome, 'stop', 'a wick through the stop in the edge candle is a stop');
+assert.equal(straddle.price, 90);
+assert.equal(straddle.rMultiple, -1);
 assert.equal(straddle.closed, true);
+
+// A target inside the same candle is still refused: taking profit is a decision
+// that could have been made after the box ended, so the box expires at its open.
+const edgeTarget = trace([...sample.slice(0, 2), { t: 3000, o: 99, h: 115, l: 97, c: 112 }], 1500, 100, 110, 90, 3500);
+assert.equal(edgeTarget.outcome, 'expired', 'a target in the edge candle is not a fill');
+assert.equal(edgeTarget.price, 99, 'the box is marked at the last price it could know: the straddling open');
+assert.equal(edgeTarget.closed, true);
+
+// A short mirrors the edge rule: the edge candle's high reaching the stop is a stop.
+const shortEdge = trace([...shortTouched.slice(0, 2), { t: 3000, o: 101, h: 112, l: 99, c: 100 }], 2000, 100, 90, 110, 3500);
+assert.equal(shortEdge.outcome, 'stop', 'the short stop in the edge candle counts too');
+assert.equal(shortEdge.rMultiple, -1);
 
 // A close *after* the box ended cannot claim the target either.
 const closeAfterEnd = trace([...sample.slice(0, 2), { t: 3000, o: 100, h: 111, l: 99, c: 110.5 }], 1500, 100, 110, 90, 3500);

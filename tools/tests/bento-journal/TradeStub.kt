@@ -22,6 +22,7 @@ data class TradeEntity(
     val tags: String = "",
     val imagesJson: String = "[]",
     val journal: String = "live",
+    val positionBoxesJson: String = "[]",
 )
 
 data class JournalFolderEntity(val id: String, val name: String)

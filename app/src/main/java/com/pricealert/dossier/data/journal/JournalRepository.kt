@@ -339,6 +339,10 @@ class JournalRepository(
                     // a backup/restore cycle would silently drop the only number
                     // an open entry is aiming at.
                     .put("target", trade.target)
+                    // Every position box of a multi-position entry. Without them
+                    // a restore turns a partly closed group back into a blank
+                    // open row and the stops it had already booked are gone.
+                    .put("boxes", journalPositionBoxesArray(journalPositionBoxes(trade.positionBoxesJson)))
                     .put("pnl", trade.pnl)
                     .put("tags", trade.tags)
                     .put("notes", trade.note)
@@ -504,6 +508,12 @@ class JournalRepository(
                     externalId = externalId, journalDate = date,
                     strategiesJson = encodeJournalStrategies(names.distinct()),
                     tags = obj.optString("tags"), imagesJson = imageJson,
+                    // The boxes only matter while the entry is still open: a
+                    // decided row is the trader's record and is never settled.
+                    positionBoxesJson = if (outcome == "OPEN") {
+                        obj.optJSONArray("boxes")
+                            ?.let { encodeJournalPositionBoxes(journalPositionBoxes(it)) } ?: "[]"
+                    } else "[]",
                 )
             )
             added++

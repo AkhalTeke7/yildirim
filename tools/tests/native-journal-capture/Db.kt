@@ -24,4 +24,7 @@ data class TradeEntity(
     val tags: String = "",
     val imagesJson: String = "[]",
     val stop: String = "",
+    val target: String = "",
+    val journal: String = "live",
+    val positionBoxesJson: String = "[]",
 )

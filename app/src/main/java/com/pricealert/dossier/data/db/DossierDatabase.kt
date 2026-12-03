@@ -65,6 +65,18 @@ data class TradeEntity(
      * Room keeps the SQL default even after this lands so an upgrade never loses rows.
      */
     @ColumnInfo(defaultValue = "'live'") val journal: String = "live",
+    /**
+     * Every position box the chart carried when the entry was filed, as JSON.
+     *
+     * [entry] / [stop] / [target] can only describe one plan, and a chart with
+     * several position tools has several. Filing the first box alone made the
+     * journal settle the whole entry against that one box — and lose what the
+     * candles had already decided for the others, so a box that had clearly been
+     * stopped was filed as nothing at all while a sibling was still running.
+     * Each box keeps its own levels and its own result here, and the entry is
+     * settled from all of them. `[]` for a row that was typed by hand.
+     */
+    @ColumnInfo(defaultValue = "'[]'") val positionBoxesJson: String = "[]",
 )
 
 /** A journal folder: built-ins (`live`, `backtest`) plus any the trader creates. */
@@ -380,7 +392,7 @@ interface AiMessageDao {
     ChartIndicatorEntity::class,
     JournalFolderEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -566,6 +578,19 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Keeps every position box of a multi-position entry, not just the first.
+         *
+         * Existing rows are left exactly as saved: a hand-typed trade has one plan
+         * in `entry` / `stop` / `target` and no boxes, and that is still how it
+         * settles. Only captures filed from this build on carry the list.
+         */
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN positionBoxesJson TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -586,6 +611,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

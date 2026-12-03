@@ -1,5 +1,5 @@
 import { journalImageUrl } from '../dossier.js';
-import { finiteNumber, formatRealisedPnl, isDecidedTrade, realisedPnl, tradeOutcome } from '../../journal-values.js';
+import { finiteNumber, formatPartialPnl, formatRealisedPnl, isDecidedTrade, partialPnl, realisedPnl, tradeOutcome } from '../../journal-values.js';
 import { region, renderWorkspace } from '../desktop.js';
 import { journalFilterBar, journalFilterSelect } from '../journal-filter-bar.js';
 import { journalResultDirection } from '../journal-result-direction.js';
@@ -233,7 +233,12 @@ export default async function journalView(ctx) {
         el('strong', { class: `b-journal-card__pnl${amount < 0 ? ' is-negative' : ''}`, text: pnlText })),
       el('div', { class: 'b-journal-card__chips' },
         ...strategies.map((name) => chip(name, { sm: true })),
-        ...tags.map((name) => chip(name, { sm: true, class: 'b-journal-card__tag' }))),
+        ...tags.map((name) => chip(name, { sm: true, class: 'b-journal-card__tag' })),
+        // A partly closed group of boxes already has a realised figure: what the
+        // closed boxes earned. The P&L above stays a dash until the group is decided.
+        ...(formatPartialPnl(trade) === null ? [] : [chip(formatPartialPnl(trade), {
+          sm: true, class: `b-journal-card__tag${partialPnl(trade).rMultiple < 0 ? ' is-negative' : ''}`,
+        })])),
       el('div', { class: 'b-journal-card__details' },
         levels.length ? el('div', { class: 'b-journal-card__levels' }, ...levels.map(([name, raw]) =>
           el('span', { class: 'b-journal-card__level' }, label(name), el('strong', { text: String(raw) })))) : null,

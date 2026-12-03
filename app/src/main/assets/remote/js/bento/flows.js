@@ -583,6 +583,10 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   const decidedResult = !decided ? null : verdict.outcome === 'stop' ? 'LOSS'
     : verdict.outcome === 'target' ? 'WIN'
       : Number(verdict.rMultiple) < 0 ? 'LOSS' : Number(verdict.rMultiple) > 0 ? 'WIN' : 'BE';
+  // Several boxes that have only partly closed: the closed ones keep their R and
+  // the entry stays OPEN until the rest close.
+  const partial = verdict?.outcome === 'partial' ? verdict : null;
+  const signedR = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}R`;
   const hasPlan = !!(plan && (entry != null || target != null || stop != null));
   // The replay settled this trade itself (`advanceHistoryTrade`), so the sheet
   // quotes that verdict instead of tracing a drawing: a stop that was touched
@@ -737,6 +741,9 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
         pnl: decided && Number.isFinite(verdict.rMultiple)
           ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}%` : '',
         risk: ratio ? `1:${ratio.toFixed(2)}` : '', stop: stop != null ? number(stop) : '',
+        // Every position box of a multi-position entry, with what each one already
+        // decided — the phone settles the entry from all of them.
+        boxes: verdict?.combined && Array.isArray(verdict.boxes) ? verdict.boxes : undefined,
         timeframe: snapshot.intervalLabel || snapshot.interval || '',
         note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
         tags: hasPlan ? `chart,${isShort ? 'Short' : 'Long'}` : 'chart,analysis', strategies,
@@ -781,11 +788,13 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
     el('span', { text: name }), el('strong', { class: tone, text: value }));
   const resultText = simulated ? simulated.value
     : decided && Number.isFinite(verdict.rMultiple)
-      ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`
-      : decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS';
+      ? signedR(verdict.rMultiple)
+      : partial ? `${signedR(partial.rMultiple)} so far`
+        : decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS';
   const resultDetail = simulated ? simulated.detail
     : decided ? `${decidedResult}${Number.isFinite(verdict.price) ? ` @ ${number(verdict.price)}` : ''}`
-      : hasPlan ? 'Files as OPEN until the box reaches its stop, target or right edge.' : 'No trade plan detected.';
+      : partial ? `${partial.closedCount} of ${partial.boxes.length} boxes closed — files as OPEN until the rest reach their stop, target or right edge.`
+        : hasPlan ? 'Files as OPEN until the box reaches its stop, target or right edge.' : 'No trade plan detected.';
   const grid = el('div', { class: 'b-send-grid' },
     captured ? sendCard('01', 'blue', 'image', null, true,
       el('img', { class: 'b-send-snapshot', src: captured, alt: 'Chart snapshot' })) : null,

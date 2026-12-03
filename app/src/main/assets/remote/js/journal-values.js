@@ -40,6 +40,34 @@ export function formatRealisedPnl(trade) {
   return amount === null ? '—' : `${amount >= 0 ? '+' : ''}${amount.toFixed(2)}%`;
 }
 
+/**
+ * What a partly closed group of position boxes has already earned, or null.
+ *
+ * A chart with several position tools is one journal entry and it stays OPEN
+ * until every box is closed — but the boxes that already closed keep their R, so
+ * a stop is not lost behind a sibling that is still running. This is that sum: a
+ * realised figure from closed boxes, never the unrealised move of an open one.
+ */
+export function partialPnl(trade) {
+  if (tradeOutcome(trade) !== 'OPEN') return null;
+  const boxes = Array.isArray(trade?.boxes) ? trade.boxes : [];
+  if (boxes.length < 2) return null;
+  // `Number(null)` is 0, so a box that closed without a readable R must be
+  // rejected by type — counting it would invent a breakeven box.
+  const closed = boxes.filter((box) => box && box.closed === true
+    && typeof box.rMultiple === 'number' && Number.isFinite(box.rMultiple));
+  if (!closed.length || closed.length === boxes.length) return null;
+  const total = closed.reduce((sum, box) => sum + Number(box.rMultiple), 0);
+  return { closed: closed.length, total: boxes.length, rMultiple: Math.abs(total) < 1e-9 ? 0 : total };
+}
+
+/** The one-line figure a card prints beside an open entry, at the journal's 1R = 1%. */
+export function formatPartialPnl(trade) {
+  const partial = partialPnl(trade);
+  if (partial === null) return null;
+  return `${partial.rMultiple >= 0 ? '+' : ''}${partial.rMultiple.toFixed(2)}% · ${partial.closed}/${partial.total} boxes`;
+}
+
 export function isDecidedTrade(trade) {
   return DECIDED.has(tradeOutcome(trade));
 }

@@ -81,11 +81,24 @@ fun main() {
     check(shortTarget?.outcome == PositionOutcome.TARGET) { "short target: $shortTarget" }
     check(shortTarget?.rMultiple == 1.0)
 
-    // ── The edge candle is read for its open only ──────────────────────────
-    // Its wick dips through the stop, after the box had already closed above it.
+    // ── The edge candle: its stop counts, its target does not ──────────────
+    // The right edge sits mid-candle, so that candle is only partly inside the
+    // window. A stop is a resting order, so a wick through it stopped the
+    // position even though the edge comes before the candle's end.
     val straddle = trace(bars.dropLast(1) + Candle(3000, open = 99.0, high = 103.0, low = 80.0, close = 101.0), 1500, end = 3500)
-    check(straddle?.outcome != PositionOutcome.STOP) { "a wick after the right edge is not a stop: $straddle" }
-    check(straddle?.price == 99.0) { "the box is marked at the last price it could know" }
+    check(straddle?.outcome == PositionOutcome.STOP) { "a wick through the stop in the edge candle is a stop: $straddle" }
+    check(straddle?.price == 90.0 && straddle.rMultiple == -1.0) { "the stop is booked at −1R: $straddle" }
+    check(straddle?.closed == true)
+
+    // A target inside the same candle is still refused: taking profit could have
+    // been decided after the box ended, so the box expires at its open.
+    val edgeTarget = trace(bars.dropLast(1) + Candle(3000, open = 99.0, high = 115.0, low = 97.0, close = 112.0), 1500, end = 3500)
+    check(edgeTarget?.outcome == PositionOutcome.EXPIRED) { "a target in the edge candle is not a fill: $edgeTarget" }
+    check(edgeTarget?.price == 99.0) { "the box is marked at the last price it could know" }
+
+    // A short mirrors the edge rule.
+    val shortEdge = trace(shortBars.dropLast(1) + Candle(3000, open = 101.0, high = 112.0, low = 99.0, close = 100.0), 2000, 90.0, 110.0, 3500)
+    check(shortEdge?.outcome == PositionOutcome.STOP && shortEdge.rMultiple == -1.0) { "short edge stop: $shortEdge" }
 
     // Its close cannot claim the target either — that close happens after the end.
     val closeAfterEnd = trace(bars.dropLast(1) + Candle(3000, open = 100.0, high = 111.0, low = 99.0, close = 110.5), 1500, end = 3500)
@@ -110,5 +123,44 @@ fun main() {
     val noOpen = trace(listOf(bars[0], bars[1], Candle(3000, high = 99.0, low = 94.0, close = 97.0)), 1500, end = 3500)
     check(noOpen != null) { "a synthetic bar still lets the clock decide" }
 
-    println("OK — the phone's position clock: stop/target/expired, R multiples and no hindsight past the right edge")
+    // ── The bar length the clock reads ─────────────────────────────────────
+    // The capture records whole minutes, and a seconds chart has none: the
+    // `5S` chip resolves to `1`, so a 5S box was measured with a one-minute bar
+    // and every candle in its last 55 seconds counted as the one straddling the
+    // right edge — read for its open only. The chart showed the stop; the
+    // journal filed the same trade as still open.
+    val seconds = (0 until 20).map { i ->
+        Candle(i * 5_000L, open = 100.0, high = 101.0, low = 99.0, close = 100.0)
+    }
+    check(positionBarIntervalMs("5S", 1, seconds) == 5_000L) { "the label wins over the whole-minute record" }
+    check(positionBarIntervalMs("1S", 1, seconds) == 1_000L)
+    check(positionBarIntervalMs("10S", 1, seconds) == 10_000L)
+    check(positionBarIntervalMs("15M", 15, seconds) == 900_000L)
+    check(positionBarIntervalMs("M5 REPLAY", 5, seconds) == 300_000L)
+    check(positionBarIntervalMs("1H", 60, seconds) == 3_600_000L)
+    check(positionBarIntervalMs("1D", 1440, seconds) == 86_400_000L)
+    check(positionBarIntervalMs(null, 0, seconds) == 5_000L) { "no label and no minutes: the gap between the newest candles" }
+    check(positionBarIntervalMs("", 0, emptyList()) == 0L) { "nothing knowable is no clock, not a guessed one" }
+    check(positionBarIntervalMs("—", 3, emptyList()) == 180_000L)
+
+    // The reported case: a 5S box stopped on its tenth candle.
+    val stoppedSeconds = seconds.toMutableList().apply {
+        this[10] = Candle(50_000L, open = 100.0, high = 101.0, low = 89.0, close = 91.0)
+    }
+    val boxStart = 2_500L
+    val boxEnd = boxStart + 14 * 5_000L
+    val withLabel = positionTrace(stoppedSeconds, boxStart, 100.0, 110.0, 90.0, positionBarIntervalMs("5S", 1, stoppedSeconds), boxEnd)
+    check(withLabel?.outcome == PositionOutcome.STOP && withLabel.rMultiple == -1.0) { "a 5S stop is a stop: $withLabel" }
+
+    // The bar length still decides a target: the edge candle may not claim one,
+    // so the one-minute clock files the same box as expired instead of a win.
+    val targetSeconds = seconds.toMutableList().apply {
+        this[10] = Candle(50_000L, open = 100.0, high = 111.0, low = 99.0, close = 110.0)
+    }
+    val targetWithLabel = positionTrace(targetSeconds, boxStart, 100.0, 110.0, 90.0, 5_000L, boxEnd)
+    check(targetWithLabel?.outcome == PositionOutcome.TARGET && targetWithLabel.rMultiple == 1.0) { "a 5S target is a target: $targetWithLabel" }
+    val targetWithMinutes = positionTrace(targetSeconds, boxStart, 100.0, 110.0, 90.0, 1 * 60_000L, boxEnd)
+    check(targetWithMinutes?.outcome == PositionOutcome.EXPIRED) { "the one-minute bar still hides the target: $targetWithMinutes" }
+
+    println("OK — the phone's position clock: stop/target/expired, R multiples, the edge candle's stop, and the real bar length")
 }

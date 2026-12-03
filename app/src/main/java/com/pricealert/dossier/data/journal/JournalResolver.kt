@@ -34,6 +34,14 @@ import kotlin.math.abs
  * P&L is a percentage of the entry, signed by direction: a long that runs from
  * 100 to 110 is `+10`, a short from 100 to 90 is also `+10`. That matches what the
  * journal already stores — a bare number is a percent of equity.
+ *
+ * A row filed from a chart with several position tools is different: it has one
+ * plan per box, so `entry` / `stop` / `target` (the first box's levels) cannot
+ * settle it. Such a row carries every box in `positionBoxesJson`, and each step
+ * is offered to all of them. The entry is decided by the sum of the boxes' R only
+ * once every box is closed; until then it stays `OPEN` and keeps what the closed
+ * boxes already earned, so a stop is never lost because a sibling is still
+ * running.
  */
 object JournalResolver {
 
@@ -47,6 +55,24 @@ object JournalResolver {
 
         /** The target was reached. */
         data class Target(val price: Double, val percent: Double) : Verdict
+
+        /**
+         * Some boxes of a multi-position entry closed on this step and at least
+         * one is still running: the entry stays `OPEN` and keeps what the closed
+         * boxes earned.
+         */
+        data class Partial(
+            val boxesJson: String,
+            val realisedR: Double,
+            val closedCount: Int,
+            val total: Int,
+        ) : Verdict
+
+        /**
+         * Every box is closed: the entry is decided by the sum of their R, at the
+         * journal's `1R = 1%` convention the capture files a decided box with.
+         */
+        data class Settled(val result: String, val percent: Double, val boxesJson: String) : Verdict
 
         /** The row cannot be settled, and why — logged rather than silently skipped. */
         data class Unsettleable(val reason: String) : Verdict
@@ -80,6 +106,11 @@ object JournalResolver {
     fun evaluate(trade: TradeEntity, price: Double): Verdict {
         if (!price.isFinite() || price <= 0.0) return Verdict.Unsettleable("no usable price")
         if (journalOutcome(trade) != "OPEN") return Verdict.Waiting
+        // A multi-position entry is settled from every box, not from the first
+        // box's levels in the columns.
+        journalPositionBoxes(trade.positionBoxesJson).takeIf { it.isNotEmpty() }?.let { boxes ->
+            return evaluateBoxes(boxes, price, price)
+        }
 
         val entry = priceOf(trade.entry) ?: return Verdict.Unsettleable("entry is not a number")
         val stop = priceOf(trade.stop)
@@ -138,6 +169,15 @@ object JournalResolver {
             exit = format(verdict.price),
             pnl = formatPercent(verdict.percent),
         )
+        // The boxes that closed keep their result; the entry itself is still open.
+        is Verdict.Partial -> trade.copy(positionBoxesJson = verdict.boxesJson)
+        // Every box closed: the row becomes the result the group earned. `exit`
+        // stays as filed, because several boxes closed at different prices.
+        is Verdict.Settled -> trade.copy(
+            result = verdict.result,
+            pnl = formatPercent(verdict.percent),
+            positionBoxesJson = verdict.boxesJson,
+        )
         else -> null
     }
 
@@ -154,6 +194,9 @@ object JournalResolver {
             return Verdict.Unsettleable("no usable bar")
         }
         if (journalOutcome(trade) != "OPEN") return Verdict.Waiting
+        journalPositionBoxes(trade.positionBoxesJson).takeIf { it.isNotEmpty() }?.let { boxes ->
+            return evaluateBoxes(boxes, low, high)
+        }
 
         val entry = priceOf(trade.entry) ?: return Verdict.Unsettleable("entry is not a number")
         val stop = priceOf(trade.stop)
@@ -183,6 +226,55 @@ object JournalResolver {
     }
 
     /**
+     * What one step — a quote, or a revealed bar's `[low, high]` — does to every
+     * box of a multi-position entry.
+     *
+     * Each box is a trade of its own, so each one is settled by its own levels:
+     * a step that reaches both of them books the stop, exactly as a single-level
+     * row does. A box that already closed keeps its result and is never read
+     * again. The entry is decided only when every box is closed.
+     */
+    private fun evaluateBoxes(boxes: List<JournalPositionBox>, low: Double, high: Double): Verdict {
+        if (boxes.any { !it.filled || !it.hasLevels }) {
+            return Verdict.Unsettleable("a box was never filled, or carries no stop to measure")
+        }
+        var changed = false
+        val next = boxes.map { box ->
+            if (box.closed) box else {
+                val stopHit = if (box.isLong) low <= box.stop else high >= box.stop
+                val targetHit = box.targetUsable &&
+                    (if (box.isLong) high >= box.target else low <= box.target)
+                if (!stopHit && !targetHit) box else {
+                    changed = true
+                    val level = if (stopHit) box.stop else box.target
+                    box.copy(
+                        closed = true,
+                        outcome = if (stopHit) JournalPositionBox.STOP else JournalPositionBox.TARGET,
+                        rMultiple = box.rOf(level),
+                        price = level,
+                    )
+                }
+            }
+        }
+        if (!changed) return Verdict.Waiting
+        val json = encodeJournalPositionBoxes(next)
+        val realised = next.realisedR() ?: 0.0
+        return if (next.all { it.closed }) {
+            Verdict.Settled(
+                result = when {
+                    realised > 0.0 -> "WIN"
+                    realised < 0.0 -> "LOSS"
+                    else -> "BE"
+                },
+                percent = realised,
+                boxesJson = json,
+            )
+        } else {
+            Verdict.Partial(json, realised, next.count { it.closed }, next.size)
+        }
+    }
+
+    /**
      * Settles any `OPEN` entries in the `backtest` journal for [providerSymbol]
      * against newly revealed replay [bars] in chronological order.
      */
@@ -202,12 +294,19 @@ object JournalResolver {
 
         val settled = mutableListOf<TradeEntity>()
         for (trade in candidates) {
+            // A multi-position entry can close one box on one bar and the next on
+            // a later one, so the row is carried through the bars and written once
+            // with everything they decided.
+            var row = trade
             for (bar in bars) {
-                val verdict = evaluateReplayBar(trade, bar.low, bar.high)
-                val next = settle(trade, verdict) ?: continue
-                runCatching { save(next) }.onSuccess { settled += it }
-                break
+                val verdict = evaluateReplayBar(row, bar.low, bar.high)
+                val next = settle(row, verdict) ?: continue
+                row = next
+                if (journalOutcome(row) != "OPEN") break
             }
+            if (row === trade) continue
+            val stored = runCatching { save(row) }.getOrNull() ?: continue
+            if (journalOutcome(stored) != "OPEN") settled += stored
         }
         return settled
     }

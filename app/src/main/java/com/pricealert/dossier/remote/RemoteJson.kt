@@ -27,6 +27,8 @@ import com.pricealert.dossier.pine.PineInputSpec
 import com.pricealert.dossier.pine.PineLabel
 import com.pricealert.dossier.pine.PineLine
 import com.pricealert.dossier.pine.PineRunResult
+import com.pricealert.dossier.data.journal.journalPositionBoxes
+import com.pricealert.dossier.data.journal.journalPositionBoxesArray
 import com.pricealert.dossier.ui.journal.JournalBucket
 import com.pricealert.dossier.ui.journal.JournalStats
 import com.pricealert.dossier.ui.journal.JournalStreak
@@ -181,6 +183,10 @@ object RemoteJson {
         .put("timeframe", trade.timeframe)
         .put("stop", trade.stop)
         .put("target", trade.target)
+        // Every position box of a multi-position entry, with what each one
+        // already decided — the web needs them to show a partly closed group and
+        // to hand them back untouched when the trader edits the row.
+        .put("boxes", journalPositionBoxesArray(journalPositionBoxes(trade.positionBoxesJson)))
         .put("risk", trade.risk)
         .put("entryReason", trade.entryReason)
         .put("exitReason", trade.exitReason)

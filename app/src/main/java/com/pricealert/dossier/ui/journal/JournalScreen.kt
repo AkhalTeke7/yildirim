@@ -1630,7 +1630,11 @@ private fun CalendarAnalysis(
                         val rowOutcome = journalOutcome(trade)
                         val pnl = journalPnl(trade.pnl).takeIf { rowOutcome in DECIDED_OUTCOMES }
                         Text(pnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = if ((pnl ?: 0.0) < 0) palette.red else palette.up)
-                        Text(journalOutcome(trade), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
+                        Text(
+                            journalOutcome(trade) +
+                                (journalPartial(trade)?.let { " · ${journalPartialText(it)}" } ?: ""),
+                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted,
+                        )
                     }
                 }
                 if (expanded) {
@@ -1896,6 +1900,17 @@ private fun TradeDossierDialog(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutcomeTag(outcome)
                         DirectionTag(trade.direction)
+                        // A partly closed group of boxes: what the closed ones earned.
+                        journalPartial(trade)?.let { partial ->
+                            Text(
+                                journalPartialText(partial),
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                                fontSize = 10.sp,
+                                color = if (partial.rMultiple < 0) palette.red else palette.up,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(Modifier.weight(1f))
                         Text(
                             pnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—",
@@ -2634,6 +2649,13 @@ private fun JournalTradeForm(
                             strategiesJson = encodeJournalStrategies(selected),
                             tags = tags.trim(),
                             imagesJson = encodeJournalImages(savedImages),
+                            // A result the trader typed is their record and is never
+                            // overwritten, and a level they changed makes the stored
+                            // boxes describe a plan that no longer exists. Either way
+                            // the app stops settling this row from its boxes.
+                            positionBoxesJson = if (outcome == "OPEN" && entry.trim() == initial?.entry &&
+                                stop.trim() == initial?.stop && target.trim() == initial?.target
+                            ) initial?.positionBoxesJson ?: "[]" else "[]",
                         )
                     )
                 }
@@ -2842,6 +2864,13 @@ private fun JournalTradeCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutcomeTag(outcome)
             DirectionTag(trade.direction)
+            // An entry made of several boxes that has partly closed already has a
+            // realised figure; the P&L stays a dash until the whole group is decided.
+            journalPartial(trade)?.let { partial ->
+                Text(journalPartialText(partial), fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.5.sp, color = if (partial.rMultiple < 0) palette.red else palette.up,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
             Spacer(Modifier.weight(1f))
             Text(journalRankLabel(rank), fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 9.5.sp, letterSpacing = 1.sp, color = palette.dim,

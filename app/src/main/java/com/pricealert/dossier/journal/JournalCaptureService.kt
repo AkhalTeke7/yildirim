@@ -6,6 +6,7 @@ import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
 import com.pricealert.dossier.data.journal.JournalRepository
+import com.pricealert.dossier.data.journal.encodeJournalPositionBoxes
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.ui.journal.JournalImageRef
@@ -13,6 +14,7 @@ import com.pricealert.dossier.ui.journal.encodeJournalImages
 import com.pricealert.dossier.ui.journal.encodeJournalStrategies
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.PositionOutcome
+import com.pricealert.dossier.ui.markets.positionBarIntervalMs
 import com.pricealert.dossier.ui.markets.positionTrace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,8 +131,14 @@ object JournalCaptureService {
             capture.timeframeLabel.contains("REPLAY", ignoreCase = true)
         val barInterval = intervalMsOf(capture)
         val boxes = capture.drawings.filter { it.isPositionTool() }
+        // Several position tools are one journal entry made of several trades:
+        // the group keeps what each box already decided, so a stopped box is not
+        // filed as nothing while a sibling is still running.
+        val group = if (boxes.isNotEmpty()) {
+            journalPositionGroup(capture.drawings, capture.candles, barInterval, isReplayCapture)
+        } else null
         val verdict = when {
-            boxes.isNotEmpty() -> journalPositionVerdict(capture.drawings, capture.candles, barInterval, isReplayCapture)
+            group != null -> group.trace
             isReplayCapture && position != null && position.entry > 0.0 &&
                 position.target > 0.0 && position.stop != null -> {
                 val planStart = capture.drawings
@@ -274,6 +282,11 @@ object JournalCaptureService {
             tags = tagsFor(position?.direction, session, capture.timeframeMinutes),
             imagesJson = encodeJournalImages(savedImages),
             journal = capture.journal,
+            // Only a chart with several boxes needs the list: a single box's levels
+            // are already the row's own entry / stop / target. With it the entry is
+            // settled from every box, and the boxes that already closed keep their
+            // result while the rest are still running.
+            positionBoxesJson = group?.takeIf { it.combined }?.let { encodeJournalPositionBoxes(it.boxes) } ?: "[]",
         )
 
         return try {
@@ -291,20 +304,14 @@ object JournalCaptureService {
      * Length of one bar in the capture's timeframe, in ms.
      *
      * `timeframeMinutes` is the bar length the capture already records (it powers
-     * the `tf:` tag), so the position clock reads the same bars the chart drew.
+     * the `tf:` tag), but it cannot describe a sub-minute chart — the seconds
+     * chips resolve to `1` — so the label the chart itself parses is read first.
+     * See `positionBarIntervalMs`: with a one-minute bar a 5S box read its last
+     * 55 seconds as the candle straddling the right edge, so a target reached
+     * there was filed as an expiry at the wrong price.
      */
-    private fun intervalMsOf(capture: JournalCapture): Long {
-        val minutes = capture.timeframeMinutes
-        if (minutes > 0) return minutes * 60_000L
-        // No timeframe recorded: fall back to the gap between the newest bars, the
-        // same guess the chart makes when its interval string is unreadable.
-        val bars = capture.candles
-        if (bars.size >= 2) {
-            val gap = bars.last().time - bars[bars.size - 2].time
-            if (gap > 0) return gap
-        }
-        return 0L
-    }
+    private fun intervalMsOf(capture: JournalCapture): Long =
+        positionBarIntervalMs(capture.timeframeLabel, capture.timeframeMinutes, capture.candles)
 
     /**
      * The note the journal shows: the user's own words, then the session line.

@@ -20,4 +20,10 @@ class JSONObject {
     fun put(key: String, value: Any?): JSONObject { values[key] = value; return this }
     fun optString(key: String, fallback: String = ""): String = values[key] as? String ?: fallback
     fun optInt(key: String, fallback: Int): Int = values[key] as? Int ?: fallback
+    // What JournalPositionBoxes.kt reads a stored box with. A missing number is
+    // NaN / 0, which is how the codec drops what it cannot trust.
+    fun optDouble(key: String, fallback: Double = Double.NaN): Double = (values[key] as? Number)?.toDouble() ?: fallback
+    fun optLong(key: String, fallback: Long = 0L): Long = (values[key] as? Number)?.toLong() ?: fallback
+    fun optBoolean(key: String, fallback: Boolean): Boolean = values[key] as? Boolean ?: fallback
+    companion object { val NULL: Any = Any() }
 }

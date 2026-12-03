@@ -240,15 +240,20 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   // What the chart already decided, stated before the trader commits: a stopped
   // box files as a LOSS at its stop, a finished one as a WIN at its target, and a
   // box whose clock ran out as a WIN/LOSS at the closing mark it printed.
+  // Several boxes that have only partly closed keep what the closed ones earned.
+  const partial = verdict?.outcome === 'partial' ? verdict : null;
+  const signedR = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}R`;
   const verdictRow = verdict ? el('div', { class: 'send-journal__levels' },
     el('span', { class: 'send-journal__chip' },
       decided ? `${verdict.outcome === 'stop' ? 'STOPPED' : verdict.outcome === 'target' ? 'TARGET HIT' : 'CLOSED'}${Number.isFinite(verdict.price) ? ` @ ${number(verdict.price)}` : ''}`
-        : 'Still open — the box has not ended'),
-    Number.isFinite(verdict.rMultiple)
-      ? el('span', { class: 'send-journal__chip' }, `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`) : null,
+        : partial ? `${partial.closedCount} of ${partial.boxes.length} boxes closed`
+          : 'Still open — the box has not ended'),
+    Number.isFinite(verdict.rMultiple) && !partial
+      ? el('span', { class: 'send-journal__chip' }, signedR(verdict.rMultiple)) : null,
     el('span', { class: 'send-journal__hint' }, decided
       ? 'The chart decided this trade inside the box; it files as a result.'
-      : 'Files as OPEN until the box reaches its stop, its target or its right edge.')) : null;
+      : partial ? `${signedR(partial.rMultiple)} so far — files as OPEN until the rest reach their stop, target or right edge.`
+        : 'Files as OPEN until the box reaches its stop, its target or its right edge.')) : null;
 
   const body = el('div', { class: 'send-journal' }, preview, summary, verdictRow,
     ...tfSection,
@@ -279,8 +284,12 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
     actions: [
       button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
       button('Pin to journal', { icon: 'check', onClick: async (event) => {
-        const target = event.currentTarget;
-        target.disabled = true;
+        // Not `target`: that name is the plan's target price, and shadowing it
+        // here filed the button element through the price formatter — every entry
+        // captured from this sheet carried `—` as its target, so the journal had
+        // no target to settle against and only a stop could ever close it.
+        const saveButton = event.currentTarget;
+        saveButton.disabled = true;
         status.textContent = 'Filing…';
         try {
           // The phone owns the clock: asking it for the live stamp means the entry
@@ -338,6 +347,10 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
               ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}%` : '',
             risk: ratio ? `1:${ratio.toFixed(2)}` : '',
             stop: stop != null ? number(stop) : '',
+            // Every position box of a multi-position entry, with what each one
+            // already decided. The phone settles the entry from all of them, and
+            // keeps a stopped box's result while a sibling is still running.
+            boxes: verdict?.combined && Array.isArray(verdict.boxes) ? verdict.boxes : undefined,
             timeframe: snapshot.intervalLabel || snapshot.interval || '',
             note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
             tags: tagsFor(stamp, hasPlan ? (isShort ? 'Short' : 'Long') : null),
@@ -360,7 +373,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
           onSaved?.(saved);
         } catch (error) {
           status.textContent = error.message || 'Could not file the entry';
-          target.disabled = false;
+          saveButton.disabled = false;
         }
       } }),
     ],

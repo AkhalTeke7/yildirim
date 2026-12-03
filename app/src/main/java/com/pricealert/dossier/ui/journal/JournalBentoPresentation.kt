@@ -801,6 +801,20 @@ internal fun JournalBentoCard(
                     maxLines = 1,
                 )
             }
+            // A partly closed group of boxes already has a realised figure: what
+            // the closed boxes earned. The RESULT above stays a dash until the
+            // whole group is decided.
+            journalPartial(trade)?.let { partial ->
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    journalPartialText(partial),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 10.sp,
+                    color = if (partial.rMultiple < 0) lossAccent else cardAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val tags = trade.tags.split(',').map(String::trim).filter(String::isNotBlank)
             if (tags.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -1353,6 +1367,18 @@ internal fun JournalBentoDossier(
                         )
                     }
                     Spacer(Modifier.weight(1f))
+                    // A partly closed group of boxes: what the closed ones earned.
+                    journalPartial(trade)?.let { partial ->
+                        Text(
+                            journalPartialText(partial),
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 10.sp,
+                            color = if (partial.rMultiple < 0) b.rose else b.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
                     JournalSmallLabel("RESULT", b.inkDim)
                     Spacer(Modifier.width(8.dp))
                     Text(

@@ -16,21 +16,19 @@ fi
 # Extract the real extension and the type it returns instead of re-implementing.
 python3 tools/tests/native-journal-capture/extract_position.py "$tmp/Position.kt"
 
-# org.json is Android-only; give kotlinc the minimal JSONArray it needs.
-cat > "$tmp/Json.kt" <<'EOF'
-package org.json
-class JSONArray(private val items: List<Any?> = emptyList()) {
-    constructor(collection: Collection<Any?>) : this(collection.toList())
-    override fun toString(): String = items.joinToString(",", "[", "]") { "\"" + it.toString() + "\"" }
-}
-EOF
+# org.json is Android-only: the capture stores the chart's position boxes through
+# the production codec, so its JSONObject comes from the position-box harness stub
+# (tools/tests/journal-position-native/Json.kt).
 
 bash "$compiler" \
   app/src/main/java/com/pricealert/dossier/journal/JournalCaptureService.kt \
+  app/src/main/java/com/pricealert/dossier/journal/JournalPositionVerdict.kt \
+  app/src/main/java/com/pricealert/dossier/data/journal/JournalPositionBoxes.kt \
+  app/src/main/java/com/pricealert/dossier/ui/markets/PositionTrace.kt \
   app/src/main/java/com/pricealert/dossier/data/sessions/MarketSessions.kt \
   tools/tests/native-journal-capture/*.kt \
+  tools/tests/journal-position-native/Json.kt \
   "$tmp/Position.kt" \
-  "$tmp/Json.kt" \
   -include-runtime -d "$tmp/test.jar" 2>&1 | grep -v '^warning:' || true
 
 [ -f "$tmp/test.jar" ] || { echo "FAILED to compile JournalCaptureService"; exit 1; }

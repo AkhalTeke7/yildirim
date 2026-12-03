@@ -15,7 +15,9 @@ import kotlinx.coroutines.sync.withLock
  * only ever moves a row from `OPEN` to `WIN` or `LOSS`, and only when a price
  * actually reaches the stop or the target that was filed with it. A row the
  * trader has already decided is never touched, and a row with no stop is never
- * guessed at (see [JournalResolver.evaluate]).
+ * guessed at (see [JournalResolver.evaluate]). A multi-position entry is the one
+ * row it may write while it is still `OPEN`: every box that closes is recorded,
+ * so a stop is not lost while a sibling is still running.
  *
  * It is a pure decision function plus a sink, so the whole rule set is testable
  * without an Android device.
@@ -71,9 +73,14 @@ class JournalTracker(
             val next = JournalResolver.settle(trade, verdict) ?: continue
             runCatching { save(next) }
                 .onSuccess { stored ->
-                    settled += stored
-                    runCatching { onSettled(stored) }
-                        .onFailure { Log.w("Yildirim", "journal ${stored.id} settled but could not be announced", it) }
+                    // A multi-position entry is written as each box closes, so a
+                    // stop is not lost while a sibling is still running; only a
+                    // row the whole group decided is announced as settled.
+                    if (journalOutcome(stored) != "OPEN") {
+                        settled += stored
+                        runCatching { onSettled(stored) }
+                            .onFailure { Log.w("Yildirim", "journal ${stored.id} settled but could not be announced", it) }
+                    }
                 }
                 .onFailure { Log.w("Yildirim", "journal ${trade.id} could not be settled", it) }
         }

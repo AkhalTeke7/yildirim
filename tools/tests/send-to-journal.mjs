@@ -135,11 +135,21 @@ assert(entry, 'an entry was posted');
 // The fixture chart carries a position tool, so the direction and its levels come
 // off that tool — never from a form field.
 assert(['Long', 'Short', 'Analysis'].includes(entry.direction), `a direction is derived (${entry.direction})`);
-assert(['OPEN', 'ANALYSIS'].includes(entry.result), `the result is stated (${entry.result})`);
-assert(entry.result !== 'WIN' && entry.result !== 'LOSS', 'an open idea is never filed as a win or a loss');
+// The fixture's box has already reached its target inside the box, so the sheet
+// files the verdict the chart shows. A box still running files as OPEN with an
+// empty exit and an empty P&L; neither is ever a win or a loss.
+assert(['OPEN', 'ANALYSIS', 'WIN', 'LOSS', 'BE'].includes(entry.result), `the result is stated (${entry.result})`);
+if (entry.result === 'OPEN' || entry.result === 'ANALYSIS') {
+  assert.equal(entry.exit, '', 'an open idea files no exit');
+  assert.equal(entry.pnl, '', 'an open idea files no P&L');
+} else {
+  assert(entry.exit, 'a decided trade files the price it closed at');
+  assert(/^[+-]?\d/.test(entry.pnl), `a decided trade files a P&L (${entry.pnl})`);
+}
 if (entry.direction !== 'Analysis') {
   assert(entry.entry, 'the entry price comes off the position tool');
-  assert(entry.exit, 'the target comes off the position tool');
+  assert(entry.target, 'the target comes off the position tool');
+  assert(/^\d+(\.\d+)?$/.test(entry.target), `the target is a number, not a placeholder (${entry.target})`);
 }
 assert(/^Waiting for the retest\n/.test(entry.note), 'the typed note is kept, first line');
 // The session and the clock are appended by the dashboard, not typed by anyone.

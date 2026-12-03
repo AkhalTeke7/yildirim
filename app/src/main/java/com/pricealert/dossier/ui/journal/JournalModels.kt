@@ -2,6 +2,8 @@ package com.pricealert.dossier.ui.journal
 
 import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.journal.journalPositionBoxes
+import com.pricealert.dossier.data.journal.realisedR
 import com.pricealert.dossier.data.sessions.MarketSessions
 import org.json.JSONArray
 import org.json.JSONObject
@@ -205,6 +207,31 @@ fun journalOutcome(trade: TradeEntity): String = when (trade.result.trim().upper
         }
     }
 }
+
+
+/**
+ * What a partly closed group of position boxes has already earned.
+ *
+ * A chart with several position tools is one journal entry, and it stays `OPEN`
+ * until every box is closed — but the boxes that already closed keep their R, so
+ * a stop is not lost behind a sibling that is still running. This is that sum: a
+ * realised figure from closed boxes, never the unrealised move of an open one.
+ */
+data class JournalPartial(val closed: Int, val total: Int, val rMultiple: Double)
+
+/** Null unless the entry is open and some — but not all — of its boxes are closed. */
+fun journalPartial(trade: TradeEntity): JournalPartial? {
+    if (journalOutcome(trade) != "OPEN") return null
+    val boxes = journalPositionBoxes(trade.positionBoxesJson)
+    if (boxes.size < 2) return null
+    val closed = boxes.count { it.closed && it.rMultiple != null && it.rMultiple.isFinite() }
+    if (closed == 0 || closed == boxes.size) return null
+    return JournalPartial(closed, boxes.size, boxes.realisedR() ?: 0.0)
+}
+
+/** The one-line figure a card prints beside an open entry, at the journal's 1R = 1%. */
+fun journalPartialText(partial: JournalPartial): String =
+    String.format(Locale.US, "%+.2f%% · %d/%d boxes", partial.rMultiple, partial.closed, partial.total)
 
 
 /**

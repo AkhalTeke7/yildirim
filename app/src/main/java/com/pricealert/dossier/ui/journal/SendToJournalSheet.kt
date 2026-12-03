@@ -62,10 +62,12 @@ import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.journal.JournalChartStyle
 import com.pricealert.dossier.journal.hasLevels
 import com.pricealert.dossier.journal.isPositionTool
-import com.pricealert.dossier.journal.journalPositionVerdict
+import com.pricealert.dossier.journal.JournalPositionGroup
+import com.pricealert.dossier.journal.journalPositionGroup
 import com.pricealert.dossier.journal.tradePlan
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.PositionOutcome
+import com.pricealert.dossier.ui.markets.positionBarIntervalMs
 import com.pricealert.dossier.ui.markets.positionTrace
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.MonoLabel
@@ -186,12 +188,15 @@ internal fun SendToJournalSheet(
     // The same clock the chart draws and the capture service files: entry at `t1`,
     // exit inside the box, mark at `t2` on static charts, or open-ended across all
     // revealed replay bars during a backtest so SL/TP is detected past 14 bars.
-    val verdict = remember(drawings, candles, timeframeMinutes, isReplay) {
-        val intervalMs = if (timeframeMinutes > 0) timeframeMinutes * 60_000L
-            else candles.zipWithNext().lastOrNull()?.let { (a, b) -> b.time - a.time }?.coerceAtLeast(0L) ?: 0L
+    val group = remember(drawings, candles, timeframeLabel, timeframeMinutes, isReplay) {
+        // The bar length the chart itself reads, not the capture's whole-minute
+        // record: on a seconds chart (`5S`) that record is `1`, and a one-minute
+        // bar made the box's last 55 seconds the candle straddling the right
+        // edge, so a target reached there read as an expiry at the wrong price.
+        val intervalMs = positionBarIntervalMs(timeframeLabel, timeframeMinutes, candles)
         val boxes = drawings.filter { it.isPositionTool() }
         when {
-            boxes.isNotEmpty() -> journalPositionVerdict(drawings, candles, intervalMs, isReplay)
+            boxes.isNotEmpty() -> journalPositionGroup(drawings, candles, intervalMs, isReplay)
             isReplay && position != null && position.entry > 0.0 &&
                 position.target > 0.0 && position.stop != null -> {
                 val planStart = drawings
@@ -206,11 +211,12 @@ internal fun SendToJournalSheet(
                     target = position.target,
                     stop = position.stop,
                     intervalMs = intervalMs,
-                )
+                )?.let { JournalPositionGroup(it, emptyList()) }
             }
             else -> null
         }
     }
+    val verdict = group?.trace
 
     // Show exactly the image that will be filed. If window capture was unavailable,
     // render a styled fallback once; live ticks do not restart that work.
@@ -385,8 +391,21 @@ internal fun SendToJournalSheet(
                                 PositionOutcome.TARGET -> "TARGET HIT @ ${formatPrice(decided.price, precision)}"
                                 PositionOutcome.EXPIRED -> if (decided.price.isFinite()) "CLOSED @ ${formatPrice(decided.price, precision)}" else "COMBINED RESULT"
                                 PositionOutcome.OPEN -> "STILL OPEN — the box has not ended"
-                            } + (decided.rMultiple?.let { value -> String.format(Locale.US, " · %+.2fR", value) } ?: ""),
+                            } + (decided.rMultiple?.takeIf { group?.partial != true }
+                                ?.let { value -> String.format(Locale.US, " · %+.2fR", value) } ?: ""),
                             color = tone, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                        )
+                    }
+                    // Several boxes, some already decided: say what they earned
+                    // instead of letting a stopped box vanish behind an open one.
+                    group?.takeIf { it.partial }?.let { partial ->
+                        val realised = partial.realisedR ?: 0.0
+                        Text(
+                            "${partial.closedCount} of ${partial.boxes.size} boxes closed · " +
+                                String.format(Locale.US, "%+.2fR", realised) +
+                                " so far — files as OPEN until the rest close.",
+                            color = if (realised < 0.0) palette.red else palette.up,
+                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
                         )
                     }
 
@@ -846,12 +865,13 @@ internal fun BentoSendToJournalSheet(
         defaultJournal.equals("backtest", ignoreCase = true) ||
         timeframeLabel.contains("REPLAY", ignoreCase = true)
     // The chart's own verdict, read exactly as the Classic sheet reads it.
-    val verdict = remember(drawings, candles, timeframeMinutes, isReplay) {
-        val intervalMs = if (timeframeMinutes > 0) timeframeMinutes * 60_000L
-            else candles.zipWithNext().lastOrNull()?.let { (a, b) -> b.time - a.time }?.coerceAtLeast(0L) ?: 0L
+    val group = remember(drawings, candles, timeframeLabel, timeframeMinutes, isReplay) {
+        // Same bar length as the Classic sheet and the capture: the label first,
+        // because the whole-minute record cannot describe a seconds chart.
+        val intervalMs = positionBarIntervalMs(timeframeLabel, timeframeMinutes, candles)
         val boxes = drawings.filter { it.isPositionTool() }
         when {
-            boxes.isNotEmpty() -> journalPositionVerdict(drawings, candles, intervalMs, isReplay)
+            boxes.isNotEmpty() -> journalPositionGroup(drawings, candles, intervalMs, isReplay)
             isReplay && position != null && position.entry > 0.0 &&
                 position.target > 0.0 && position.stop != null -> {
                 val planStart = drawings
@@ -866,11 +886,12 @@ internal fun BentoSendToJournalSheet(
                     target = position.target,
                     stop = position.stop,
                     intervalMs = intervalMs,
-                )
+                )?.let { JournalPositionGroup(it, emptyList()) }
             }
             else -> null
         }
     }
+    val verdict = group?.trace
 
     val capturedPreview = remember(chartSnapshot) { chartSnapshot?.asImageBitmap() }
     val preview = if (capturedPreview != null) {
@@ -932,8 +953,13 @@ internal fun BentoSendToJournalSheet(
     val hasPlan = position != null && position.hasLevels()
     val number = { value: Double -> formatPrice(value, precision) }
     val rMultiple = verdict?.takeIf { it.closed }?.rMultiple
+    // Several boxes, some already decided: the closed ones keep their R and the
+    // entry stays open until the rest close.
+    val partial = group?.takeIf { it.partial }
+    val partialR = partial?.realisedR ?: 0.0
     val resultText = when {
         rMultiple != null -> String.format(Locale.US, "%+.2fR", rMultiple)
+        partial != null -> String.format(Locale.US, "%+.2fR so far", partialR)
         hasPlan && verdict != null -> "—"
         hasPlan -> "OPEN"
         else -> "ANALYSIS"
@@ -941,13 +967,15 @@ internal fun BentoSendToJournalSheet(
     val resultDetail = when {
         verdict == null && !hasPlan -> "No trade plan detected — the snapshot is filed as analysis."
         verdict == null -> "Session and time are filled in when you save."
+        partial != null ->
+            "${partial.closedCount} of ${partial.boxes.size} boxes closed — files as OPEN until the rest reach their stop, target or right edge."
         verdict.outcome == PositionOutcome.OPEN ->
             "Files as OPEN until the box reaches its stop, its target or its right edge."
         else -> "The chart decided this trade inside the box; it files as a result."
     }
     val resultTone = when {
-        rMultiple == null -> Color.White
-        rMultiple >= 0.0 -> Color(0xFF8BE9A8)
+        rMultiple == null && partial == null -> Color.White
+        (rMultiple ?: partialR) >= 0.0 -> Color(0xFF8BE9A8)
         else -> Color(0xFFFF8B78)
     }
 

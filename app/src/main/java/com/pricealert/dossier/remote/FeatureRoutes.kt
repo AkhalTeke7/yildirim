@@ -46,6 +46,8 @@ import com.pricealert.dossier.pine.PineBar
 import com.pricealert.dossier.pine.PineCompatibility
 import com.pricealert.dossier.pine.PineEngine
 import com.pricealert.dossier.data.journal.JournalResolver
+import com.pricealert.dossier.data.journal.encodeJournalPositionBoxes
+import com.pricealert.dossier.data.journal.journalPositionBoxes
 import com.pricealert.dossier.ui.journal.analyzeJournal
 import com.pricealert.dossier.ui.journal.decodeJournalImage
 import com.pricealert.dossier.ui.journal.journalOutcome
@@ -1841,6 +1843,9 @@ private val SAFE_FILE_NAME = Regex("^[A-Za-z0-9._-]+$")
 /** A relayed card image is re-encoded at this long edge: sharp on a 1200px card, never huge. */
 private const val RELAYED_IMAGE_PIXELS = 2400
 
+/** Position boxes one journal entry may carry; past this the chart is not a plan, it is noise. */
+private const val MAX_POSITION_BOXES = 24
+
 /**
  * Request body -> [TradeEntity], mirroring the phone's trade sheet field by field:
  * `Long`/`Short`/`Analysis`, outcomes, up to six image slots, `journalDate` as
@@ -1930,6 +1935,28 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
     }
     val localImage = images.filterNotNull().firstOrNull { it.src.startsWith("/") }?.src
     val imagePath = if (body.has("images") || uploaded.isNotBlank()) localImage else initial?.imagePath
+    val entry = field("entry", initial?.entry ?: "", 40)
+    val exit = field("exit", initial?.exit ?: "", 40)
+    val stop = field("stop", initial?.stop ?: "", 40)
+    // The plan's target, kept apart from `exit` (the fill). The web editor
+    // sends it under the same name the entity uses.
+    val target = field("target", initial?.target ?: "", 40)
+    // Every position box of a multi-position entry. The stored list is only the
+    // machine's to keep while the entry is still open and its levels untouched:
+    // a result the trader typed is their record and is never overwritten, and a
+    // level they changed makes the stored boxes describe a plan that no longer
+    // exists. A body that sends no `boxes` keeps what the row already had, so a
+    // partial PUT never blanks them.
+    val levelsChanged = initial != null &&
+        (entry != initial.entry || stop != initial.stop || target != initial.target)
+    val positionBoxesJson = when {
+        result != "OPEN" || levelsChanged -> "[]"
+        body.has("boxes") && !body.isNull("boxes") ->
+            body.optJSONArray("boxes")?.let { array ->
+                encodeJournalPositionBoxes(journalPositionBoxes(array).take(MAX_POSITION_BOXES))
+            } ?: "[]"
+        else -> initial?.positionBoxesJson ?: "[]"
+    }
 
     return (initial ?: tradeShell(pair)).copy(
         id = initial?.id ?: 0L,
@@ -1937,8 +1964,8 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         pair = pair,
         direction = direction,
         strategy = strategies.joinToString(", "),
-        entry = field("entry", initial?.entry ?: "", 40),
-        exit = field("exit", initial?.exit ?: "", 40),
+        entry = entry,
+        exit = exit,
         pnl = field("pnl", initial?.pnl ?: "", 40),
         result = result,
         note = field("note", initial?.note ?: "", Limits.TEXT),
@@ -1951,10 +1978,9 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         tags = field("tags", initial?.tags ?: "", Limits.NOTE),
         imagesJson = encodeJournalImages(images),
         timeframe = field("timeframe", initial?.timeframe ?: "", Limits.NAME),
-        stop = field("stop", initial?.stop ?: "", 40),
-        // The plan's target, kept apart from `exit` (the fill). The web editor
-        // sends it under the same name the entity uses.
-        target = field("target", initial?.target ?: "", 40),
+        stop = stop,
+        target = target,
+        positionBoxesJson = positionBoxesJson,
         risk = field("risk", initial?.risk ?: "", Limits.NAME),
         entryReason = field("entryReason", initial?.entryReason ?: "", Limits.TEXT),
         exitReason = field("exitReason", initial?.exitReason ?: "", Limits.TEXT),

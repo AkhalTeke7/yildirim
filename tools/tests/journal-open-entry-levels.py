@@ -77,9 +77,11 @@ check(
 # The clock itself is exercised in `tools/tests/native-position-trace/` and
 # `tools/tests/chart-position-trace.mjs`; this file only guards the capture wiring.
 capture_src = CAPTURE.read_text()
+group_src = (ROOT / "app/src/main/java/com/pricealert/dossier/journal/JournalPositionVerdict.kt").read_text()
 check(
     "the capture reads the box's own clock",
-    "positionTrace(" in capture_src and "endTime = it.t2" in capture_src,
+    "journalPositionGroup(capture.drawings, capture.candles, barInterval, isReplayCapture)" in capture_src
+    and "endTime = if (replay) null else box.t2" in group_src,
     "without the right edge the box has no clock and every trade stays open",
 )
 check(
@@ -179,7 +181,7 @@ CAPTURE_JS = ROOT / "app/src/main/assets/remote/js/views/send-to-journal.js"
 capture_js = CAPTURE_JS.read_text()
 check(
     "the web capture files a decided exit, and blank while it is running",
-    "exit: decided ? number(verdict.price) : ''" in capture_js,
+    "exit: decided && Number.isFinite(verdict.price) ? number(verdict.price) : ''" in capture_js,
     "the chart's own verdict is the fill; a running box files no exit",
 )
 check(

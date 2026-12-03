@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.journal.journalImages
+import com.pricealert.dossier.ui.journal.journalPartial
+import com.pricealert.dossier.ui.journal.journalPartialText
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,6 +90,10 @@ internal fun BentoDossierDetail(
             "${trade.strategy}\n${trade.note}"
     }
     val positive = trade.result.equals("WIN", true) || (!trade.result.equals("LOSS", true) && !trade.pnl.startsWith("-"))
+    // An open entry made of several boxes can already carry a realised figure:
+    // what the boxes that closed earned. The row's own P&L stays blank until the
+    // whole group is decided.
+    val partialText = journalPartial(trade)?.let { journalPartialText(it) }
     BentoSheet(trade.pair, "Trade dossier · ${trade.journal}", onDismiss) {
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -95,7 +101,8 @@ internal fun BentoDossierDetail(
                 BentoTag(trade.result.ifBlank { "OPEN" }, tone = if (positive) BentoTone.LIME else BentoTone.PLUM)
             }
             BentoValue(trade.pair, fontSize = 26.sp)
-            Text(trade.pnl.ifBlank { "Not recorded" }, fontSize = 42.sp,
+            Text(trade.pnl.ifBlank { partialText ?: "Not recorded" },
+                fontSize = if (trade.pnl.isBlank() && partialText != null) 24.sp else 42.sp,
                 fontWeight = FontWeight.Bold, fontFamily = Dossier.fonts.spaceGrotesk,
                 color = if (positive) b.accent else b.rose)
             BentoScrollRow {

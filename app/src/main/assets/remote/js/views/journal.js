@@ -10,6 +10,7 @@ import { t } from '../i18n.js';
 
 import { openShareCard } from '../share-card.js';
 import { api, query } from '../api.js';
+import { formatPartialPnl, partialPnl } from '../journal-values.js';
 import {
   button, card, chip, confirmAction, download, el, field, fmt, icon, iconButton, meter, modal, mono,
   pill, render, sectionLabel, state, toast,
@@ -437,6 +438,13 @@ function toneOfValue(value) {
         // A P&L is only money once the trade closed. An entry still OPEN can carry
         // a number — older builds filed the plan's R:R here as a percent — and
         // printing it beside OPEN is what made a stopped trade look like a profit.
+        // An entry made of several boxes that has partly closed already has a
+        // realised figure — what the closed boxes earned — so it is printed beside
+        // OPEN instead of a bare dash. The row's own P&L stays out of it.
+        formatPartialPnl(trade) === null ? null : el('span', {
+          class: `journal-trade__pnl journal-trade__pnl--partial ${toneOfValue(partialPnl(trade).rMultiple)}`,
+          text: formatPartialPnl(trade),
+        }),
         el('span', { class: `journal-trade__pnl ${toneOfValue(decidedPnl(trade))}`, text: decidedPnl(trade) == null ? '—' : `${fmt.signed(decidedPnl(trade))}%` })),
       el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
         images.length

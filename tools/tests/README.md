@@ -395,8 +395,15 @@ renderers, so Persian notes look the same in the APK and in the browser.
 ```sh
 node --experimental-default-type=module tools/tests/share-card.mjs
 node --experimental-default-type=module tools/tests/share-card-raster.mjs   # needs @napi-rs/canvas
+node tools/tests/share-card-sheet.mjs
 python3 tools/tests/check-share-presets.py
 ```
+
+`share-card-sheet.mjs` drives both Share result surfaces against a phone that
+guards `GET /api/journal/images/{name}` with the pairing token. A chart stored on
+the phone is only readable through `api.url`, and the Bento sheet used to hand
+`readImage` the bare path — the fetch answered 401 and the whole preview failed
+with "Preview unavailable.". Both surfaces now go through `shareChartSrc()`.
 
 Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
 result), canvas commands for every block, hidden empty blocks, 1200×934 export,
@@ -938,7 +945,7 @@ These are source guards, not a browser pixel test.
 
 ### Web historical replay
 
-`history-web-simulation.mjs` exercises browser simulation. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the floating replay panel and fullscreen entry with mock APIs, including months of preloaded context, the main-chart timeframe selector, one-candle steps, speed control and polling live download/import status. `replay-web-behavior.mjs` checks every shared chart interval, fixed UTC−5 buckets and one-candle aggregation; `check-replay-timeframes.py` guards the same rules across phone Kotlin, browser JS and the extracted routes. `replay-download-range.mjs` pins the download range itself — one month label for a range inside a month, ordered coverage of month and year ends, an empty answer for a reversed or unparsable range, `lastCompleteDay()` as the previous UTC day and the phone's `YearMonth` walk matching the shared `rangeMonths` — and `check-replay-download-parity.py` runs it plus the four-surface comparison (labels, the shared download sentence, no HistData or VPN leftovers, no `2000-01-01` default, no browser surface fetching the catalogue's `periods`, the `cancel` action and the store's `RAISE(IGNORE)`). `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, lookback context, one-candle `next` chunks, gap confirmation and download resume. Dukascopy retries are bounded inside `DukascopyDownload.retry`. These do not constitute an Android build, a real device/Ktor integration or a live Dukascopy network test. See `docs/backtest-history.md`.
+`history-web-simulation.mjs` exercises browser simulation. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the floating replay panel and fullscreen entry with mock APIs, including months of preloaded context, the main-chart timeframe selector, one-candle steps, speed control and polling live download/import status. `replay-web-behavior.mjs` checks every shared chart interval, fixed UTC−5 buckets and one-candle aggregation; `check-replay-timeframes.py` guards the same rules across phone Kotlin, browser JS and the extracted routes. `replay-download-range.mjs` pins the download range itself — one month label for a range inside a month, ordered coverage of month and year ends, an empty answer for a reversed or unparsable range, `lastCompleteDay()` as the previous UTC day and the phone's `YearMonth` walk matching the shared `rangeMonths` — and `check-replay-download-parity.py` runs it plus the four-surface comparison (labels, the shared download sentence, no HistData or VPN leftovers, no `2000-01-01` default, no browser surface fetching the catalogue's `periods`, the `cancel` action and the store's `RAISE(IGNORE)`). `replay-instrument-letter.mjs` opens the Bento prompt for real and pins its instrument picker: every mark wears the first letter of the instrument's own name (the old `flower(40, {…})` call dropped every option and left a blank silhouette), the four filters, the search and the tick on the chosen row. `check-bento-replay-sheet-parity.py` holds the phone's Bento prompt to the same pieces — the picker, the month/year calendar with the 36 px rounded-square close button, two full-width action tiles, and an Open that fetches the archive the chosen range still needs (`openWithArchive`). `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, lookback context, one-candle `next` chunks, gap confirmation and download resume. Dukascopy retries are bounded inside `DukascopyDownload.retry`. These do not constitute an Android build, a real device/Ktor integration or a live Dukascopy network test. See `docs/backtest-history.md`.
 
 ### User-derived Pine v5 Order Blocks
 

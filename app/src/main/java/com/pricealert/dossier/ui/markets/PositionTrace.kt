@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.markets
 
 import com.pricealert.dossier.data.local.Candle
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -43,9 +44,11 @@ internal data class PositionTrace(
  *  - the entry fills on the first candle whose range contains it, at `max(start, bar.time)`;
  *  - inside the window a stop / target touch closes the trade; when one candle
  *    reaches both, the stop is assumed first (OHLC has no intrabar order);
- *  - the candle straddling the right edge is read for its **open** only — the one
- *    price inside it the box could know before it closed; its own wick and close
- *    happen later and cannot decide the trade;
+ *  - the candle straddling the right edge is read for its **open** and for its
+ *    **stop** — the open is the one price inside it the box could know before it
+ *    closed, and a stop is a resting order that fills the moment price touches
+ *    it, so a wick through the stop inside that candle still stopped the
+ *    position; its target and its close happen later and cannot decide the trade;
  *  - an unclosed window past the loaded history stays [PositionOutcome.OPEN].
  *
  * @return null when the entry is never touched inside the window: a box that was
@@ -82,21 +85,25 @@ internal fun positionTrace(
         if (windowEnd != null && bar.time >= windowEnd) break
         if (!bar.high.isFinite() || !bar.low.isFinite() || bar.high < bar.low || !bar.close.isFinite()) continue
         sawBar = true
-        // The candle holding the right edge is *not* fully inside the window: only
-        // its open is a price the box could have known before it closed. Using its
-        // close would let a move that happened after the box ended decide the
-        // trade — the hindsight this whole function exists to refuse.
+        // The candle holding the right edge is *not* fully inside the window: its
+        // close is a price the box could not have known before it closed, and a
+        // target reached inside it would let a move after the box ended decide the
+        // trade — the hindsight this whole function exists to refuse. The stop is
+        // the one exception: it is a resting order, not a later decision, so a
+        // wick through it inside this candle still stopped the position.
         val straddlesEnd = windowEnd != null && bar.time + intervalMs > windowEnd
         // Without an open (synthetic bars), the last close the box could see stands in.
         markPrice = if (straddlesEnd) bar.open.takeIf { it.isFinite() } ?: markPrice else bar.close
         if (touchTime == null) {
-            if (bar.low > entry || bar.high < entry) continue
+            if (bar.low > entry || bar.high < entry) {
+                if (straddlesEnd) break
+                continue
+            }
             touchTime = maxOf(startTime, bar.time)
         }
-        if (straddlesEnd) break
         // If both levels occur in one OHLC bar, the conservative stop wins.
         val stopHit = if (long) bar.low <= stop else bar.high >= stop
-        val targetHit = if (long) bar.high >= target else bar.low <= target
+        val targetHit = !straddlesEnd && (if (long) bar.high >= target else bar.low <= target)
         if (stopHit || targetHit) {
             val price = if (stopHit) stop else target
             return PositionTrace(
@@ -136,4 +143,48 @@ internal fun positionTrace(
     }
 
     return PositionTrace(touched, maxOf(last.time, touched), last.close, closed = false, outcome = PositionOutcome.OPEN, rMultiple = rOf(last.close))
+}
+
+/**
+ * The bar length a position's clock has to read, in milliseconds.
+ *
+ * The capture records its timeframe in whole minutes, and whole minutes cannot
+ * describe a sub-minute chart: `ReplayClock.minutesForInterval` resolves the
+ * seconds chips (`1S` / `5S` / `10S`) to `1`. A 5S box was therefore measured
+ * with a one-minute bar, so every candle in its last 55 seconds counted as the
+ * one straddling the right edge and was read for its open only — the chart
+ * itself parses the real bar length and printed the stop, while the journal
+ * filed the same trade as still open, or closed at a mark. The label is read
+ * first (it is the text `PriceChart` parses), then the recorded minutes, then
+ * the gap between the newest candles.
+ *
+ * @return `0` when no bar length is knowable; [positionTrace] then has no clock
+ *         and answers null instead of guessing one.
+ */
+internal fun positionBarIntervalMs(timeframeLabel: String?, timeframeMinutes: Int, candles: List<Candle>): Long {
+    barIntervalMsOfLabel(timeframeLabel)?.let { return it }
+    if (timeframeMinutes > 0) return timeframeMinutes * 60_000L
+    if (candles.size >= 2) {
+        val gap = candles[candles.size - 1].time - candles[candles.size - 2].time
+        if (gap > 0) return gap
+    }
+    return 0L
+}
+
+/**
+ * The bar length a timeframe label names: `5S`, `15M`, `M5 REPLAY`, `1H`, `1D`,
+ * or a bare `5` (the wire value of a minutes chip). Null when it names none.
+ */
+internal fun barIntervalMsOfLabel(label: String?): Long? {
+    val head = label?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.uppercase(Locale.US)
+        ?.takeIf { it.isNotEmpty() } ?: return null
+    fun units(pattern: String, unitMs: Long): Long? =
+        Regex(pattern).matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()
+            ?.takeIf { it > 0 }?.let { it * unitMs }
+    return units("^(\\d+)S$", 1_000L)
+        ?: units("^(\\d+)M$", 60_000L)
+        ?: units("^M(\\d+)$", 60_000L)
+        ?: units("^(\\d+)H$", 3_600_000L)
+        ?: units("^(\\d+)D$", 86_400_000L)
+        ?: units("^(\\d+)$", 60_000L)
 }

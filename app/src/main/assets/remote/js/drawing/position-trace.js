@@ -12,9 +12,12 @@
  *    price, at `max(start, candle.t)`;
  *  - a candle wholly inside the window stops the trade when its low reaches the
  *    stop (long) or high reaches it (short); a target is reached the other way;
- *  - a candle that *straddles* the right edge is read only for its **open**: the
- *    one price inside it that the box could have known before it closed. Neither
- *    its wick nor its close may decide the trade, because both happen later;
+ *  - a candle that *straddles* the right edge is read only for its **open** and
+ *    for its **stop**: the open is the one price inside it that the box could
+ *    have known before it closed, and a stop is a resting order that fills the
+ *    moment price touches it, so a wick through the stop stopped the position
+ *    even though the edge sits mid-candle. Its target and its close still may
+ *    not decide the trade, because both can happen after the box ended;
  *  - if neither level is reached by the closing time, the trade is `expired` and
  *    is marked at that closing price — exactly the number the trader can read on
  *    the chart at the right edge of the box;
@@ -65,22 +68,26 @@ export function positionTrace(bars, startTime, entry, target, stop, intervalMs, 
     if (windowEnd != null && bar.t >= windowEnd) break;
     if (!Number.isFinite(bar.h) || !Number.isFinite(bar.l) || bar.h < bar.l || !Number.isFinite(bar.c)) continue;
     sawBar = true;
-    // The candle holding the right edge is *not* fully inside the window: only
-    // its open is a price the box could have known before it closed. Using its
-    // close would let a move that happened after the box ended decide the trade
-    // — the exact hindsight this whole function exists to refuse.
+    // The candle holding the right edge is *not* fully inside the window: its
+    // close is a price the box could not have known before it closed, and a
+    // target reached inside it would let a move after the box ended decide the
+    // trade — the exact hindsight this whole function exists to refuse. The stop
+    // is the one exception: it is a resting order, not a later decision, so a
+    // wick through it inside this candle still stopped the position.
     const straddlesEnd = windowEnd != null && bar.t + intervalMs > windowEnd;
     // Without an open (synthetic bars), the last close the box could see stands in.
     markPrice = straddlesEnd ? (Number.isFinite(bar.o) ? bar.o : markPrice) : bar.c;
     if (touchTime == null) {
-      if (!(bar.l <= entry && entry <= bar.h)) continue;
+      if (!(bar.l <= entry && entry <= bar.h)) {
+        if (straddlesEnd) break;
+        continue;
+      }
       touchTime = Math.max(startTime, bar.t);
     }
-    if (straddlesEnd) break;
     // OHLC cannot order intrabar events. If both are reached, conservatively
     // assume the stop first; the entry bar is approximate for the same reason.
     const stopHit = long ? bar.l <= stop : bar.h >= stop;
-    const targetHit = long ? bar.h >= target : bar.l <= target;
+    const targetHit = !straddlesEnd && (long ? bar.h >= target : bar.l <= target);
     if (stopHit || targetHit) {
       const price = stopHit ? stop : target;
       return {

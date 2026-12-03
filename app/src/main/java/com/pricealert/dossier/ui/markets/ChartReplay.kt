@@ -282,6 +282,20 @@ internal class ChartReplayState(
     }
 
     private fun startDownload() {
+        val from = runCatching { LocalDate.parse(startDate) }.getOrNull()
+        val to = runCatching { LocalDate.parse(endDate) }.getOrNull() ?: DukascopyProtocol.lastCompleteDay()
+        downloadJob = workScope.launch(start = CoroutineStart.UNDISPATCHED) { downloadRange(from, to) }
+    }
+
+    /**
+     * Fetches exactly the months [from]..[to] cover; false when the dates are
+     * impossible or the provider could not be read.
+     *
+     * The prompt's own button snaps the start field to the provider's first day when
+     * the range reaches before it ([snapStart]). The replay's automatic fetch does
+     * not: the day the trader picked is not the day its context month begins.
+     */
+    private suspend fun downloadRange(from: LocalDate?, to: LocalDate, snapStart: Boolean = true): Boolean {
         downloading = true
         stopping = false
         busy = true
@@ -290,107 +304,100 @@ internal class ChartReplayState(
         // instead of honouring the "already saved" skip on a moving file.
         val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
         val fresh = DukascopyDownload().also { client = it }
-        // Enter the try/finally before returning, so an immediate Stop cannot
-        // cancel an unstarted job and strand the busy flags.
-        downloadJob = workScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                // Exactly the months the prompt's start and end dates cover. The
-                // catalog reaches back to 2003, so "download the whole archive" would
-                // be hundreds of months of history nobody asked for.
-                val from = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull()
-                val to = runCatching { java.time.LocalDate.parse(endDate) }.getOrNull()
-                    ?: DukascopyProtocol.lastCompleteDay()
-                // An impossible range is a typo to correct; "every month is already
-                // saved" is success. Both used to report the typo message, so pressing
-                // Download a second time claimed the dates were wrong.
-                if (from == null || to < from) {
-                    message = "Pick a start date on or before the end date."
-                    return@launch
-                }
-                // A date before the instrument's first day is not a typo, it is a
-                // month the feed does not have: say which day the series starts
-                // instead of sending it and reporting SQLite's or the parser's words.
-                val since = DukascopyProtocol.instrument(symbol)?.since
-                if (since != null && to.isBefore(since)) {
-                    message = "Dukascopy's $symbol series starts ${replayDayLabel(since)}; " +
-                        "there is nothing to download before that."
-                    return@launch
-                }
-                val first = if (since != null && from.isBefore(since)) since else from
-                if (first != from) {
-                    // Snap the field, so the prompt shows the range being downloaded.
-                    startDate = first.toString()
-                    message = "Dukascopy's $symbol series starts ${replayDayLabel(first)}; the range starts there."
-                }
-                val todayUtc = java.time.LocalDate.now(ZoneOffset.UTC)
-                val lastComplete = DukascopyProtocol.lastCompleteDay(todayUtc)
-                val periods = withContext(Dispatchers.IO) {
+        try {
+            // The catalog reaches back to 2003, so "download the whole archive" would
+            // be hundreds of months of history nobody asked for.
+            // An impossible range is a typo to correct; "every month is already
+            // saved" is success. Both used to report the typo message, so pressing
+            // Download a second time claimed the dates were wrong.
+            if (from == null || to < from) {
+                message = "Pick a start date on or before the end date."
+                return false
+            }
+            // A date before the instrument's first day is not a typo, it is a
+            // month the feed does not have: say which day the series starts
+            // instead of sending it and reporting SQLite's or the parser's words.
+            val since = DukascopyProtocol.instrument(symbol)?.since
+            if (since != null && to.isBefore(since)) {
+                message = "Dukascopy's $symbol series starts ${replayDayLabel(since)}; " +
+                    "there is nothing to download before that."
+                return false
+            }
+            val first = if (since != null && from.isBefore(since)) since else from
+            if (first != from && snapStart) {
+                // Snap the field, so the prompt shows the range being downloaded.
+                startDate = first.toString()
+                message = "Dukascopy's $symbol series starts ${replayDayLabel(first)}; the range starts there."
+            }
+            val todayUtc = java.time.LocalDate.now(ZoneOffset.UTC)
+            val lastComplete = DukascopyProtocol.lastCompleteDay(todayUtc)
+            val periods = withContext(Dispatchers.IO) {
+                val job = currentCoroutineContext()[Job]
+                job?.ensureActive()
+                generateSequence(java.time.YearMonth.from(first)) { it.plusMonths(1) }
+                    .takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }
+                    .map { DukascopyDownload.label(it) }
+                    .filterNot { label ->
+                        store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(label, today)
+                    }
+                    .toList()
+            }
+            if (periods.isEmpty()) {
+                message = "Nothing new: every month of this range is already saved."
+                return true
+            }
+            var imported = 0
+            val missing = mutableListOf<String>()
+            for ((index, period) in periods.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                message = "History ${index + 1}/${periods.size} · $period"
+                val result = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
-                    job?.ensureActive()
-                    generateSequence(java.time.YearMonth.from(first)) { it.plusMonths(1) }
-                        .takeWhile { !it.isAfter(java.time.YearMonth.from(to)) }
-                        .map { DukascopyDownload.label(it) }
-                        .filterNot { label ->
-                            store.downloaded(symbol, label) && !DukascopyProtocol.isRefreshTarget(label, today)
-                        }
-                        .toList()
+                    fresh.month(symbol, period,
+                        alreadyDownloaded = { label ->
+                            store.downloaded(symbol, label) && java.time.LocalDate.parse(label).isBefore(lastComplete)
+                        },
+                        importDay = { label, bars ->
+                            store.importDay(symbol, label, bars, progress = { count ->
+                                report("Importing $label · $count candles on the phone…")
+                            }) { job?.ensureActive() }
+                        },
+                        report = ::report,
+                        checkCancelled = { job?.ensureActive() })
                 }
-                if (periods.isEmpty()) {
-                    message = "Nothing new: every month of this range is already saved."
-                    return@launch
+                imported += result.imported
+                missing.addAll(result.missing)
+                if (result.imported > 0) available = true
+            }
+            message = when {
+                missing.isNotEmpty() -> "Partly downloaded · $imported days; unavailable: ${missing.joinToString(", ")}. Retry later."
+                imported == 0 -> "Nothing new: every month of this range is already saved."
+                else -> "History ready · $imported days"
+            }
+            return true
+        } catch (e: CancellationException) {
+            message = "Download stopped; completed periods are kept."
+            throw e
+        } catch (e: Exception) {
+            message = if (stopping) "Download stopped; completed periods are kept."
+            else if (e is java.net.SocketTimeoutException || e is DukascopyDownload.CancellationSignal)
+                "Dukascopy stopped responding. Completed days are kept; retry to resume."
+            else "Download failed: ${e.message ?: "network error"}. Completed periods are kept."
+            return false
+        } finally {
+            // Runs even when the job was cancelled, and is itself uncancellable,
+            // so the panel can never be left with every control disabled.
+            withContext(NonCancellable) {
+                val (first, last) = withContext(Dispatchers.IO) {
+                    runCatching { store.first(symbol)?.time }.getOrNull() to runCatching { store.last(symbol)?.time }.getOrNull()
                 }
-                var imported = 0
-                val missing = mutableListOf<String>()
-                for ((index, period) in periods.withIndex()) {
-                    ensureActive()
-                    message = "History ${index + 1}/${periods.size} · $period"
-                    val result = withContext(Dispatchers.IO) {
-                        val job = currentCoroutineContext()[Job]
-                        fresh.month(symbol, period,
-                            alreadyDownloaded = { label ->
-                                store.downloaded(symbol, label) && java.time.LocalDate.parse(label).isBefore(lastComplete)
-                            },
-                            importDay = { label, bars ->
-                                store.importDay(symbol, label, bars, progress = { count ->
-                                    report("Importing $label · $count candles on the phone…")
-                                }) { job?.ensureActive() }
-                            },
-                            report = ::report,
-                            checkCancelled = { job?.ensureActive() })
-                    }
-                    imported += result.imported
-                    missing.addAll(result.missing)
-                    if (result.imported > 0) available = true
-                }
-                message = when {
-                    missing.isNotEmpty() -> "Partly downloaded · $imported days; unavailable: ${missing.joinToString(", ")}. Retry later."
-                    imported == 0 -> "Nothing new: every month of this range is already saved."
-                    else -> "History ready · $imported days"
-                }
-            } catch (e: CancellationException) {
-                message = "Download stopped; completed periods are kept."
-                throw e
-            } catch (e: Exception) {
-                message = if (stopping) "Download stopped; completed periods are kept."
-                else if (e is java.net.SocketTimeoutException || e is DukascopyDownload.CancellationSignal)
-                    "Dukascopy stopped responding. Completed days are kept; retry to resume."
-                else "Download failed: ${e.message ?: "network error"}. Completed periods are kept."
-            } finally {
-                // Runs even when the job was cancelled, and is itself uncancellable,
-                // so the panel can never be left with every control disabled.
-                withContext(NonCancellable) {
-                    val (first, last) = withContext(Dispatchers.IO) {
-                        runCatching { store.first(symbol)?.time }.getOrNull() to runCatching { store.last(symbol)?.time }.getOrNull()
-                    }
-                    firstBarMs = first ?: 0L
-                    lastBarMs = last ?: 0L
-                    downloadJob = null
-                    client = null
-                    downloading = false
-                    stopping = false
-                    busy = false
-                    available = last != null
-                }
+                firstBarMs = first ?: 0L
+                lastBarMs = last ?: 0L
+                downloadJob = null
+                client = null
+                downloading = false
+                stopping = false
+                busy = false
             }
         }
     }
@@ -468,6 +475,40 @@ internal class ChartReplayState(
     }
 
     /**
+     * Clamps both dates to the *provider's* lifetime — the archive downloader's window.
+     *
+     * The Bento prompt offers every day Dukascopy has and [openWithArchive] fetches
+     * whatever the chosen range is still missing; bounding the fields by the phone's
+     * cache instead trapped a one-year cache in that year, so older or newer history
+     * could never be selected. Classic's prompt keeps [boundChoice], which only offers
+     * what is already stored.
+     */
+    fun boundArchive() {
+        val earliest = DukascopyProtocol.instrument(symbol)?.since
+            ?: firstBarMs.takeIf { it > 0L }?.let { replayDay(it) }
+            ?: LocalDate.of(2000, 1, 1)
+        val latest = DukascopyProtocol.lastCompleteDay()
+        if (earliest > latest) return
+        // A fresh prompt opens on the newest start that can be replayed right now:
+        // the day before the reserved day, or the newest complete day with no bars.
+        val seeded = lastBarMs.takeIf { it > 0L }?.let { replayDay(ReplayClock.maxStartMillis(it)) } ?: latest
+        val picked = runCatching { LocalDate.parse(startDate) }.getOrNull()
+        val start = when {
+            picked == null -> seeded.coerceIn(earliest, latest)
+            picked < earliest -> earliest
+            picked > latest -> latest
+            else -> picked
+        }
+        startDate = start.toString()
+        val end = runCatching { LocalDate.parse(endDate) }.getOrNull()
+        endDate = when {
+            end == null || end > latest -> latest.toString()
+            end < start -> start.toString()
+            else -> end.toString()
+        }
+    }
+
+    /**
      * Opens the replay between the chosen UTC−5 start and the inclusive end date.
      *
      * One calendar month of earlier candles is the context on both surfaces, and
@@ -540,6 +581,64 @@ internal class ChartReplayState(
             } finally {
                 busy = false
             }
+        }
+    }
+
+    /**
+     * Opens the replay the way the Bento panel does: fetch whatever the chosen range
+     * is still missing, then open it.
+     *
+     * The calendar spans the provider's lifetime, so a date can sit outside the
+     * phone's cache. The context month before the start and the chosen range are
+     * fetched together, and only then does [open] judge the date — the same order the
+     * dashboard's `openReplay` uses. Classic's prompt keeps calling [open], which only
+     * ever offers what is already stored.
+     */
+    fun openWithArchive(scope: CoroutineScope) {
+        val zone = ZoneOffset.ofHours(-5)
+        val startDay = runCatching { LocalDate.parse(startDate) }.getOrNull()
+        val startClock = runCatching { LocalTime.parse(startTime) }.getOrNull()
+        val endDay = runCatching { LocalDate.parse(endDate) }.getOrNull()
+        if (startDay == null || startClock == null) {
+            message = "Choose the start as YYYY-MM-DD and HH:MM."
+            return
+        }
+        if (endDay == null || endDay < startDay) {
+            message = "Choose an end date on or after the start, within the available history."
+            return
+        }
+        val start = startDay.atTime(startClock).toInstant(zone).toEpochMilli()
+        val contextStart = ReplayClock.lookbackStart(ReplayClock.reservedDayStart(start), ReplayClock.LOOKBACK_MONTHS)
+        val since = DukascopyProtocol.instrument(symbol)?.since
+        val contextDay = Instant.ofEpochMilli(contextStart).atOffset(zone).toLocalDate()
+        val from = if (since != null && contextDay.isBefore(since)) since else contextDay
+        // Undispatched: the flags are raised before the first suspension, so a second
+        // tap on Open cannot start a second fetch, and a cancelled prompt leaves none set.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                busy = true
+                val oldest = withContext(Dispatchers.IO) { store.first(symbol)?.time } ?: 0L
+                val newest = withContext(Dispatchers.IO) { store.last(symbol)?.time } ?: 0L
+                val contextMissing = oldest == 0L || oldest > contextStart
+                val dateMissing = newest == 0L || start >= ReplayClock.reservedDayStart(newest) ||
+                    start < oldest - 4 * ReplayClock.DAY_MS
+                if (contextMissing || dateMissing) {
+                    // The prompt's Stop button cancels this job, exactly as it cancels
+                    // the download button's own.
+                    downloadJob = currentCoroutineContext()[Job]
+                    if (!downloadRange(from, endDay, snapStart = false)) return@launch
+                }
+            } catch (e: CancellationException) {
+                // A dismissed prompt or a tap on Stop: close the socket at once.
+                client?.cancel()
+                busy = false
+                throw e
+            } catch (e: Exception) {
+                busy = false
+                message = e.message ?: "Could not fetch the missing history"
+                return@launch
+            }
+            open(scope)
         }
     }
 
@@ -856,6 +955,10 @@ internal class ChartReplayState(
 
     private fun dayLabel(ms: Long): String =
         Instant.ofEpochMilli(ms).atOffset(ZoneOffset.ofHours(-5)).format(DAY_STAMP)
+
+    /** The UTC−5 calendar day [ms] falls on — the archive's own clock. */
+    private fun replayDay(ms: Long): LocalDate =
+        Instant.ofEpochMilli(ms).atOffset(ZoneOffset.ofHours(-5)).toLocalDate()
 
     companion object {
         val STEP_MS = ReplayClock.STEP_MS

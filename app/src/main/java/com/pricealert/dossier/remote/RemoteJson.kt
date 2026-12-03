@@ -60,6 +60,10 @@ internal fun candleAppearanceJson(a: CandleAppearance): JSONObject = JSONObject(
     .put("wickUp", color(a.wickUp)).put("wickDown", color(a.wickDown))
     .put("showBody", a.showBody).put("showBorder", a.showBorder).put("showWick", a.showWick)
     .put("previousClose", a.previousClose)
+    // Says whether these six colours are a choice or still the untouched defaults,
+    // which is what the browser needs to decide whether Bento's lime/rose pair may
+    // stand in. Without it a picked Ink pair is indistinguishable from none.
+    .put("custom", a.custom)
 
 
 /** 0..1 opacity of an ARGB colour, so a browser can honour the same fill strength. */

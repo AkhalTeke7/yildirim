@@ -2112,7 +2112,11 @@ internal fun BentoJournalTradeEditor(
     )
 }
 
-/** New manual trades use the same numbered cards as chart capture; edits keep their existing form. */
+/**
+ * Every Bento trade editor — new **and** edit — uses the same numbered cards as
+ * the Send to journal sheet. Classic keeps its flat form: [enabled] is false
+ * there, so the fields render without a card around them.
+ */
 @Composable
 private fun ColumnScope.JournalEditorCard(enabled: Boolean, tone: BentoTone, number: String, glyph: String, title: String,
     content: @Composable ColumnScope.() -> Unit) {
@@ -2215,7 +2219,7 @@ private fun JournalTradeForm(
                 String.format(Locale.US, "%.2f", (value.toDoubleOrNull() ?: 0.0) + delta)
 
             val instrumentOptions = (TRACKED_PAIRS.map { it.pair } + pair).distinct()
-            JournalEditorCard(initial == null, BentoTone.VIOLET, "01", "trendUp", "Trade setup") {
+            JournalEditorCard(includeBentoFields, BentoTone.VIOLET, "01", "trendUp", "Trade setup") {
             BentoSelectField(
                 "Instrument", pair, instrumentOptions, onSelect = { pair = it },
                 icon = "markets", iconSize = fieldIconSize, chevronSize = 22.dp,
@@ -2297,7 +2301,7 @@ private fun JournalTradeForm(
             )
             }
             Spacer(Modifier.height(12.dp))
-            JournalEditorCard(initial == null, BentoTone.TEAL, "02", "dossierStrategy", "Strategies · pick one or more") {
+            JournalEditorCard(includeBentoFields, BentoTone.TEAL, "02", "dossierStrategy", "Strategies · pick one or more") {
             BentoLabel("Strategies · one or more")
             Spacer(Modifier.height(6.dp))
             if (strategies.isEmpty()) Text(
@@ -2334,7 +2338,7 @@ private fun JournalTradeForm(
                 fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
             }
             Spacer(Modifier.height(12.dp))
-            JournalEditorCard(initial == null, BentoTone.INK, "03", "dossierNote", "Note") {
+            JournalEditorCard(includeBentoFields, BentoTone.INK, "03", "dossierNote", "Note") {
             BentoInput(
                 tags, { tags = it }, "Tags", placeholder = "breakout, london, retest",
                 icon = "tag", iconSize = fieldIconSize, modifier = Modifier.heightIn(min = 68.dp),
@@ -2478,7 +2482,7 @@ private fun JournalTradeForm(
         DossierTextField(mistake, { mistake = it }, "Lesson / mistake", singleLine = false, minLines = 2)
         }
         Spacer(Modifier.height(12.dp))
-        JournalEditorCard(includeBentoFields && initial == null, BentoTone.RUST, "04", "share", "Photos · up to six") {
+        JournalEditorCard(includeBentoFields, BentoTone.RUST, "04", "share", "Photos · up to six") {
         // Screenshots on the clipboard paste into the first free chart slot —
         // the same store path pickMedia uses, without the trip through the picker.
         val pasteImage: () -> Unit = {
@@ -2636,7 +2640,8 @@ private fun JournalTradeForm(
             }
         }
         if (includeBentoFields) BentoPillButton(
-            "File the dossier", commitTrade, modifier = Modifier.fillMaxWidth(),
+            if (initial == null) "File the dossier" else "Save dossier",
+            commitTrade, modifier = Modifier.fillMaxWidth(),
             variant = BentoButtonVariant.ACTION, leadingIcon = "check",
         ) else DossierButton("Save dossier", commitTrade, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))

@@ -338,8 +338,7 @@ export default async function analysisView(ctx) {
     renderWorkspace(page, 'analysis',
       region('heading', titleRow('Analyze')),
       region('scope', scope), region('filters', filters()),
-      region('content', tab === 'calendar' ? calendar() : tab === 'breakdown' ? breakdown() : overview()),
-      region('footer', btn('Open the dossiers', { icon: 'book', wide: true, variant: 'ghost', onClick: () => ctx.go('journal') })));
+      region('content', tab === 'calendar' ? calendar() : tab === 'breakdown' ? breakdown() : overview()));
     if (focusKey) {
       const next = [...page.querySelectorAll('[data-focus-key]')].find((node) => node.dataset.focusKey === focusKey);
       next?.focus({ preventScroll: true });

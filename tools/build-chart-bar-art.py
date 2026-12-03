@@ -64,11 +64,15 @@ MARKS: dict[str, str] = {
         'stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">'
         '<path d="M45 21H30a9 9 0 0 0 0 22h10"/><path d="M38 14l7 7-7 7"/></svg>'
     ),
-    # The pencil that opens the tool rail.
+    # The pen nib that opens the tool rail. Drawn as an outlined nib — a body
+    # tapering to a point with the slit between — because the rail's own mark and
+    # the tool family behind it are a *pen*, not a pencil: a pencil with a
+    # ferrule band was read as a different tool at this size.
     "draw": (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 48 48" fill="none" '
         'stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">'
-        '<path d="M14 41l-2 7 7-2 22-22-5-5z"/><path d="M33 16l7 7"/></svg>'
+        '<path d="M18 42l3.6-10.4 11.4-11.6a5 5 0 0 1 7 7L28.6 38.4Z"/>'
+        '<path d="M21.6 31.6l6.8 6.8"/></svg>'
     ),
     # One chart, split in two, the left pane held in the accent shape.
     "layout": (

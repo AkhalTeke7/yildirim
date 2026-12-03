@@ -41,7 +41,12 @@ assert "MarketCard(" in markets and "actions = viewModel.chartActions" in market
 assert "enum class ChartCommand" in markets
 assert "fun requestChartCommand(action: ChartCommand)" in markets
 assert "LaunchedEffect(actions)" in markets, "commands must reach the card's own states"
-assert "onFullscreenChange = { chromeHidden = it }" in bento
+# Expanding the card must still hide the document's own header — now also for the
+# linked full-screen route, and without a second "Leave full mode" pill under an
+# already full-window dialog.
+assert "onFullscreenChange = { open ->" in bento and "chromeHidden = open" in bento
+assert "BentoChartFullscreenReporter()" in bento
+assert "Leave full mode" not in bento
 
 # --------------------------------------------------- the one-by-one feature audit
 checks = {
@@ -98,8 +103,8 @@ checks = {
     "timeframes, bars select and indicators": (
         "ChartTimeframeRow(" in markets
         and "ChartBarsSelect(" in markets
-        and "onIndicators = onIndicators" in markets
-        and 'onNavigate("indicators")' in bento
+        and "onIndicators = { onIndicators(focusedPane) }" in markets
+        and 'onNavigate("indicators/pane/$pane")' in bento
     ),
     "instrument selection on the shared feed": (
         "viewModel.selectChart(market.symbol" in bento

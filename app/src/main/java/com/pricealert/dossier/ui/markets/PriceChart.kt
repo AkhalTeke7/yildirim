@@ -162,17 +162,18 @@ internal fun PriceChart(
     val bentoMode = Dossier.bentoMode
     val bentoPalette = if (bentoMode) Dossier.bento else null
     val skin = rememberChartSkin(skinId, backgroundColor)
-    val defaultBentoCandles = bentoMode &&
-        bullColor == DEFAULT_CANDLE_BULL &&
-        bearColor == DEFAULT_CANDLE_BEAR
-    val resolvedBull = if (defaultBentoCandles) bentoPalette!!.up.toArgb().toLong() and 0xFFFFFFFFL else bullColor
-    val resolvedBear = if (defaultBentoCandles) bentoPalette!!.down.toArgb().toLong() and 0xFFFFFFFFL else bearColor
-    val bull = resolvedBull?.let { Color(it) } ?: skin.bull.let { Color(it) }
-    val bear = resolvedBear?.let { Color(it) } ?: skin.bear.let { Color(it) }
-    val candleStyle = when {
-        defaultBentoCandles -> BENTO_CANDLE_THEME.applyTo(candleAppearance ?: CandleAppearance())
-        else -> candleAppearance ?: CandleAppearance(bodyUp = resolvedBull ?: skin.bull, bodyDown = resolvedBear ?: skin.bear)
-    }
+    // Bento's lime/rose pair is a stand-in for "no candle choice yet", never an
+    // override: a saved Ink pair, a picked preset or one edited swatch is a choice
+    // and keeps its own colours. See `automaticBentoCandles`.
+    val savedAppearance = candleAppearance ?: CandleAppearance(
+        bodyUp = bullColor ?: skin.bull, bodyDown = bearColor ?: skin.bear,
+    )
+    val candleStyle = resolvedCandleAppearance(savedAppearance)
+    // The legend, the countdown chip and the price tag follow the *paired* colour
+    // of the direction they report: read off the body alone, an automatic Bento
+    // chart painted lime candles but a Classic green change percentage.
+    val bull = Color(candleStyle.bodyUp)
+    val bear = Color(candleStyle.bodyDown)
 
     // Candle width expressed as "how many bars fill the plot". Held in state so
     // new candles never change the width the user picked.

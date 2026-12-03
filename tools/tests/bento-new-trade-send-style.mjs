@@ -47,9 +47,17 @@ assert.deepEqual(writes[0].payload.strategies, ['Breakout']);
 assert.equal(writes[0].payload.note, 'Manual trade note');
 assert.deepEqual(writes[0].payload.images, []); assert.equal(reloaded, 1);
 const edit = openTradeEditorSheet(ctx, {id: 7, pair:'Gold', journalDate:'2026-11-27', direction:'Long', result:'OPEN', note:'existing', strategies:['Breakout']});
-assert(!edit.panel.classList.contains('b-new-trade-sheet'), 'editing is not redesigned');
+// Editing uses the same Send-to-journal card language as a new trade: the
+// trader asked for the same UI on both paths, not a second bare form.
+assert(edit.panel.classList.contains('b-new-trade-sheet'));
+assert(edit.panel.classList.contains('b-send-sheet'));
+assert.equal(edit.root.querySelector('.b-send-topbar__title').textContent, 'Edit trade');
+assert.deepEqual([...edit.root.querySelectorAll('.b-send-card__label')].map(n => n.textContent),
+  ['Instrument & date', 'Trade setup', 'Result', 'Send journal to', 'Strategies · pick one or more', 'Note', 'Photos · up to six']);
+assert(edit.root.textContent.includes('Save dossier'));
 edit.close();
 const native = readFileSync(new URL('../../app/src/main/java/com/pricealert/dossier/ui/journal/JournalScreen.kt', import.meta.url), 'utf8');
-assert(native.includes('JournalEditorCard(initial == null, BentoTone.VIOLET'));
-assert(native.includes('JournalEditorCard(includeBentoFields && initial == null'));
+assert(native.includes('JournalEditorCard(includeBentoFields, BentoTone.VIOLET'));
+assert(native.includes('JournalEditorCard(includeBentoFields, BentoTone.RUST'));
+assert(native.includes('if (initial == null) "File the dossier" else "Save dossier"'));
 console.log('OK — manual Bento trade cards, validation, real data and unchanged edit flow');

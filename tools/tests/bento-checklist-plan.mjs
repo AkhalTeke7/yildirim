@@ -11,7 +11,16 @@ api.get = async () => current;
 api.put = async (_path, body) => { sent=body; current={...current,...body, pairLabel:body.pair}; return current; };
 const view = await (await import('../../app/src/main/assets/remote/js/bento/views/checklist.js')).default({toast(){},on(){return () => {};}});
 document.body.append(view.node);
-assert.equal(view.node.querySelector('.b-check-plan__art svg').getAttribute('viewBox'), '0 0 560 220');
+// The plan card's ornament is the kit's own dealt artwork, from the same pool as
+// every other card — not a second, private illustration. A bespoke candlestick
+// diagram was repeated here, and replacing it with another one-off drawing left
+// two drawing systems in a document built on one.
+const planArt = view.node.querySelector('.b-check-plan > .b-tile__art, .b-check-plan > .b-motif');
+assert(planArt, 'the plan card wears the kit artwork layer');
+assert(planArt.dataset.motif || planArt.dataset.artPattern,
+  'the artwork is a named kit motif, not an anonymous drawing');
+assert.equal(view.node.querySelector('.b-check-plan__art'), null, 'the private illustration frame is gone');
+assert.equal(view.node.querySelector('.b-check-plan .b-check-art'), null, 'no hand-drawn SVG is left in the plan card');
 assert.equal(view.node.querySelector('.b-check-plan__title').textContent, 'Original');
 assert.equal(view.node.querySelectorAll('.b-check-plan__pills, .b-check-plan__note').length, 0);
 assert.equal(view.node.querySelectorAll('.b-check-head button').length, 0);

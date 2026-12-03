@@ -13,7 +13,24 @@ body { background: var(--page); }
 .b-desktop-header { display: flex; align-items: center; gap: 12px; min-height: 84px; padding: 14px 0; }
 .b-desktop-header h1 { font: 700 clamp(22px, calc(2vw / var(--ui-zoom, 1)), 30px)/1.15 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
 .b-desktop-header .b-eyebrow { display: block; margin-bottom: 4px; font-size: 8px; letter-spacing: .2em; }
+/* The menu is drawn a size up from the other round controls so the seal inside
+   stays legible — the phone's own menu is 54px — and it sits against the heading
+   block rather than the row's geometric middle: 44px, nudged 4px above centre so
+   the circle's eye line lands between the eyebrow and the title. It never moves
+   on hover; the only thing a pointer changes is the plate behind the seal. */
 .b-desktop-header .b-circle { width: 34px; height: 34px; }
+.b-desktop-header > .b-desktop-menu-toggle {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  margin-bottom: 8px;
+  align-self: center;
+  transition: background .18s ease, border-color .18s ease;
+  transform: none;
+}
+.b-desktop-header > .b-desktop-menu-toggle:hover,
+.b-desktop-header > .b-desktop-menu-toggle:active { transform: none; }
+.b-desktop-header > .b-desktop-menu-toggle > svg { width: 26px; height: 26px; }
 .b-desktop-live { display: inline-flex; align-items: center; gap: 6px; font: 700 9px 'JetBrains Mono', monospace; letter-spacing: .12em; text-transform: uppercase; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); padding: 8px 12px; }
 .b-desktop-live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .b-desktop-live.is-live { background: var(--accent); color: var(--on-accent); }

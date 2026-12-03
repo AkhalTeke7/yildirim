@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.markets
 import com.pricealert.dossier.ui.theme.corner
 
 import com.pricealert.dossier.ui.components.BentoIcon
+import com.pricealert.dossier.ui.bento.BentoChartFullscreenReporter
 import com.pricealert.dossier.ui.bento.BentoGlyph
 
 import android.app.Activity
@@ -931,14 +932,9 @@ private fun MarketCard(
     val bentoMode = Dossier.bentoMode
     val bentoColors = Dossier.bento
     // Keep renderer-only captures (for example, the optional extra timeframes)
-    // on the same theme and candle colors as the visible Compose chart.
-    val defaultBentoCandles = bentoMode &&
-        settings.candleBull == DEFAULT_CANDLE_BULL && settings.candleBear == DEFAULT_CANDLE_BEAR
-    val journalCandleAppearance = if (defaultBentoCandles) {
-        BENTO_CANDLE_THEME.applyTo(settings.candleAppearance)
-    } else {
-        settings.candleAppearance
-    }
+    // on the same theme and candle colors as the visible Compose chart — the same
+    // rule, so a capture can never show a pair the screen is not painting.
+    val journalCandleAppearance = resolvedCandleAppearance(settings.candleAppearance)
     val journalChartStyle = remember(
         chartSkin, journalCandleAppearance, bentoMode, bentoColors,
     ) {
@@ -2962,7 +2958,7 @@ private fun ChartLookDialog(
                     Modifier.fillMaxWidth()
                         .clip(Dossier.corner(6.dp))
                         .background(if (selected) palette.panel2 else Color.Transparent)
-                        .clickable { onAppearance { theme.applyTo(it) } }
+                        .clickable { onAppearance { theme.applyTo(it).copy(custom = true) } }
                         .padding(horizontal = 8.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3001,10 +2997,16 @@ private fun ChartLookDialog(
                 "wickUp" -> appearance.wickUp; else -> appearance.wickDown
             }
             ColorPickerDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
+                // Marking the pair as chosen is what stops Bento's automatic
+                // stand-in: read off the colours alone, picking the same pair the
+                // defaults already hold would look like "nothing chosen".
                 onAppearance { current -> when (key) {
-                    "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
-                    "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
-                    "wickUp" -> current.copy(wickUp = color); else -> current.copy(wickDown = color)
+                    "bodyUp" -> current.copy(bodyUp = color, custom = true)
+                    "bodyDown" -> current.copy(bodyDown = color, custom = true)
+                    "borderUp" -> current.copy(borderUp = color, custom = true)
+                    "borderDown" -> current.copy(borderDown = color, custom = true)
+                    "wickUp" -> current.copy(wickUp = color, custom = true)
+                    else -> current.copy(wickDown = color, custom = true)
                 } }
                 editingColor = null
             })
@@ -3349,9 +3351,23 @@ private fun FullscreenChartDialog(
         // Landscape has far less height: shrink the timeframe row and the close tile so
         // the plot keeps the room instead of the chrome eating a third of the screen.
         val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-        Box(frameModifier.background(palette.bg)) {
+        // The dialog owns the window in both UIs, so the document underneath has to
+        // stop painting its own header while it is open — in landscape the header
+        // sat over the chart's top-left corner instead of being covered by it.
+        val reportFullscreen = if (bentoMode) BentoChartFullscreenReporter() else null
+        LaunchedEffect(Unit) { reportFullscreen?.invoke(true) }
+        // Bento's own page colour, not Classic's palette: in Bento the two differ,
+        // and the window was showing Classic's background where the dialog's own
+        // colour did not reach.
+        val closeSize = if (landscape) 34.dp else 46.dp
+        // The close tile is the window's corner control, not the last chip of the
+        // timeframe pill: inside the pill it sat *within* the scrolling row, so it
+        // drifted with the intervals and read as one more chip. It is drawn beside
+        // the row instead, on the corner the reference puts it on, and the row keeps
+        // a matching gap so no timeframes end underneath it.
+        Box(frameModifier.background(if (b != null) b.page else palette.bg)) {
             Column(Modifier.fillMaxSize()) {
-                // Row 1: the timeframe row and the close button.
+                // Row 1: the timeframe row, with the close tile beside it.
                 Row(
                     Modifier.fillMaxWidth().then(sideInsets)
                         .padding(horizontal = 10.dp, vertical = if (landscape) 2.dp else 6.dp),
@@ -3362,25 +3378,24 @@ private fun FullscreenChartDialog(
                         onInterval = onInterval,
                         modifier = Modifier.weight(1f),
                         compact = landscape,
-                        trailing = {
-                            if (b != null) {
-                                com.pricealert.dossier.ui.bento.BentoCornerClose(
-                                    onClose,
-                                    label = "Close the full screen chart",
-                                    size = if (landscape) 34.dp else 46.dp,
-                                    cornerRadius = if (landscape) 11.dp else 15.dp,
-                                )
-                            } else {
-                                ChartIconButton(
-                                    icon = "close",
-                                    contentDescription = "Close the full screen chart",
-                                    onClick = onClose,
-                                    tint = palette.bone,
-                                    size = if (landscape) 34.dp else ChartModeSpec.iconSize,
-                                )
-                            }
-                        },
                     )
+                    Spacer(Modifier.width(8.dp))
+                    if (b != null) {
+                        com.pricealert.dossier.ui.bento.BentoCornerClose(
+                            onClose,
+                            label = "Close the full screen chart",
+                            size = closeSize,
+                            cornerRadius = if (landscape) 11.dp else 15.dp,
+                        )
+                    } else {
+                        ChartIconButton(
+                            icon = "close",
+                            contentDescription = "Close the full screen chart",
+                            onClick = onClose,
+                            tint = palette.bone,
+                            size = closeSize,
+                        )
+                    }
                 }
                 // Keep the immersive view lean: hide the bars/indicator/settings
                 // strip and duplicate OHLC legend so the plot fills the remaining screen.

@@ -69,7 +69,7 @@ export const TOOL_ART = {
   'arrow': { viewBox: '8 8 48 48', root: { 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, body:
     `<circle cx="19" cy="45" r="4"/><path d="m22 42 25-25M35 17h12v12"/>` },
   'brush': { viewBox: '8 8 48 48', root: { 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, body:
-    `<path d="m26 36 17-18a4 4 0 0 1 6 6L31 41ZM26 36c-8 0-5 10-11 11 5 4 16 3 16-6"/>` },
+    `<path d="M18 42l3.6-10.4L33 20a5 5 0 0 1 7 7L28.4 38.4Z"/><path d="M21.6 31.6l6.8 6.8"/>` },
   'cursor': { viewBox: '8 8 48 48', root: { 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, body:
     `<path fill="currentColor" fill-opacity=".25" stroke="none" d="M20 16 47 28 35 33 30 46Z"/><path d="M20 16 47 28 35 33 30 46ZM35 33l11 12"/>` },
   'ellipse': { viewBox: '8 8 48 48', root: { 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, body:

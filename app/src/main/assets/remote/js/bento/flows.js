@@ -230,69 +230,43 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
   // only the pair comes from the card's tone, in CSS.
   const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });
 
-  if (!trade) {
-    // New manual dossiers use the same card language as Send to journal. The
-    // chart-specific capture is optional; never invent a chart or a result.
-    sheet.panel.classList.add('b-send-sheet', 'b-new-trade-sheet');
-    sheet.root.classList.add('b-send-journal');
-    const card = (number, tone, glyph, title, ...children) => el('section', { class: `b-send-card b-send-card--${tone} b-send-card--wide` },
-      el('div', { class: 'b-send-card__top' }, el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, sendBadge(glyph)),
-        el('span', { class: 'b-send-card__index', text: number })),
-      el('div', { class: 'b-send-card__label', text: title }), ...children);
-    sheet.repaint(
-      el('div', { class: 'b-send-topbar' }, el('span', { class: 'b-send-topbar__title', text: 'New trade' }),
-        btn('Cancel', { variant: 'ghost', onClick: () => sheet.close() })),
-      el('div', { class: 'b-send-grid' },
-        card('01', 'blue', 'markets', 'Instrument & date', fields.pair, fields.date, fields.timeframe),
-        card('02', 'violet', 'trendUp', 'Trade setup', fields.direction,
-          el('div', { class: 'b-grid' }, fields.entry, fields.stop),
-          el('div', { class: 'b-grid' }, fields.target, fields.risk)),
-        card('03', 'green', 'check', 'Result', fields.result, fields.exit, fields.pnl),
-        card('04', 'rose', 'send', 'Send journal to', fields.journal),
-        card('05', 'teal', 'dossierStrategy', 'Strategies · pick one or more', strategyRow,
-          continuous(fields.quickStrategy, btn('Add', { sm: true, icon: 'plus', onClick: async () => {
-            const name = fields.quickStrategy.value.trim(); if (!name) return;
-            const answer = await report(ctx, () => createStrategy(name), 'Strategy added');
-            if (answer.ok) { strategies.push(name); selected.add(name); fields.quickStrategy.value = ''; paintStrategies(); }
-          } }))),
-        card('06', 'ink', 'dossierNote', 'Note', fields.note, fields.tags,
-          el('details', { class: 'b-journal-editor-details' }, el('summary', { text: 'More trade details' }),
-            fields.entryReason, fields.exitReason, fields.emotion, fields.mistake)),
-        card('07', 'amber', 'share', 'Photos · up to six', imageRow, addImageInput,
-          btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() }),
-          continuous(imageLink, btn('Add link', { sm: true, icon: 'plus', onClick: addImageLink })))),
-      error, el('div', { class: 'b-send-actions' }, btn('Cancel', { variant: 'ghost', onClick: () => sheet.close() }),
-        btn('Pin to journal', { icon: 'check', onClick: save })));
-  } else {
+  // New and edited dossiers share the exact same "Send to journal" card
+  // language: one numbered set of tinted tiles, the same fields, validation
+  // and payload. The chart capture is optional; no chart or result is invented.
+  sheet.panel.classList.add('b-send-sheet', 'b-new-trade-sheet');
+  sheet.root.classList.add('b-send-journal');
+  const card = (number, tone, glyph, title, ...children) => el('section', { class: `b-send-card b-send-card--${tone} b-send-card--wide` },
+    el('div', { class: 'b-send-card__top' }, el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, sendBadge(glyph)),
+      el('span', { class: 'b-send-card__index', text: number })),
+    el('div', { class: 'b-send-card__label', text: title }), ...children);
+  const addStrategy = async () => {
+    const name = fields.quickStrategy.value.trim(); if (!name) return;
+    const answer = await report(ctx, () => createStrategy(name), 'Strategy added');
+    if (answer.ok) { strategies.push(name); selected.add(name); fields.quickStrategy.value = ''; paintStrategies(); }
+  };
   sheet.repaint(
-    tile({ wide: true, pad: 'lg' }, label('Instrument'), fields.pair, label('Date'), fields.date,
-      label('Journal'), fields.journal),
-    tile({ wide: true, pad: 'lg' }, label('Direction'), fields.direction, label('Result'), fields.result,
-      label('Timeframe'), fields.timeframe,
-      label('Entry / stop'), el('div', { class: 'b-grid' }, fields.entry, fields.stop),
-      label('Target / exit'), el('div', { class: 'b-grid' }, fields.target, fields.exit),
-      label('Risk / P&L'), el('div', { class: 'b-grid' }, fields.risk, fields.pnl)),
-    tile({ wide: true, pad: 'lg' }, label('Strategies · one or more'), strategyRow,
-      continuous(fields.quickStrategy,
-        btn('Add', { sm: true, icon: 'plus', onClick: async () => {
-          const name = fields.quickStrategy.value.trim();
-          if (!name) return;
-          const answer = await report(ctx, () => createStrategy(name), 'Strategy added');
-          if (!answer.ok) return;
-          strategies.push(name); selected.add(name); paintStrategies();
-        } }))),
-    tile({ wide: true, pad: 'lg' }, label('Tags'), fields.tags, label('Notes'), fields.note),
-    el('details', { class: 'b-journal-editor-details' },
-      el('summary', { text: 'More trade details' }),
-      tile({ wide: true, pad: 'lg' }, label('Entry reason'), fields.entryReason,
-        label('Exit reason'), fields.exitReason, label('Emotion'), fields.emotion,
-        label('Lesson / mistake'), fields.mistake)),
-    tile({ wide: true, pad: 'lg' }, label('Charts · up to six'), imageRow, addImageInput,
-      btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() }),
-      continuous(imageLink, btn('Add link', { sm: true, icon: 'plus', onClick: addImageLink }))),
+    el('div', { class: 'b-send-topbar' },
+      el('span', { class: 'b-send-topbar__title', text: trade ? 'Edit trade' : 'New trade' }),
+      btn('Cancel', { variant: 'ghost', onClick: () => sheet.close() })),
+    el('div', { class: 'b-send-grid' },
+      card('01', 'blue', 'markets', 'Instrument & date', fields.pair, fields.date, fields.timeframe),
+      card('02', 'violet', 'trendUp', 'Trade setup', fields.direction,
+        el('div', { class: 'b-grid' }, fields.entry, fields.stop),
+        el('div', { class: 'b-grid' }, fields.target, fields.risk)),
+      card('03', 'green', 'check', 'Result', fields.result, fields.exit, fields.pnl),
+      card('04', 'rose', 'send', 'Send journal to', fields.journal),
+      card('05', 'teal', 'dossierStrategy', 'Strategies · pick one or more', strategyRow,
+        continuous(fields.quickStrategy, btn('Add', { sm: true, icon: 'plus', onClick: addStrategy }))),
+      card('06', 'ink', 'dossierNote', 'Note', fields.note, fields.tags,
+        el('details', { class: 'b-journal-editor-details' }, el('summary', { text: 'More trade details' }),
+          fields.entryReason, fields.exitReason, fields.emotion, fields.mistake)),
+      card('07', 'amber', 'share', 'Photos · up to six', imageRow, addImageInput,
+        btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() }),
+        continuous(imageLink, btn('Add link', { sm: true, icon: 'plus', onClick: addImageLink })))),
     error,
-    btn(trade ? 'Save dossier' : 'File the dossier', { icon: 'check', wide: true, onClick: save }));
-  }
+    el('div', { class: 'b-send-actions' },
+      btn('Cancel', { variant: 'ghost', onClick: () => sheet.close() }),
+      btn(trade ? 'Save dossier' : 'Pin to journal', { icon: 'check', onClick: save })));
   paintImages();
   paintStrategies();
   Promise.all([

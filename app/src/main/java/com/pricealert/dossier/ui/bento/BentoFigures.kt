@@ -700,7 +700,7 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
             drawLine(b.rose, handStart, shaftEnd, px(2.2f), cap = StrokeCap.Round)
             val tip = Offset(center.x + cos(angle) * px(80f), center.y + sin(angle) * px(80f))
             val back = Offset(center.x + cos(angle) * px(68f), center.y + sin(angle) * px(68f))
-            val side = Offset(cos(angle + PI / 2f) * px(5.2f), sin(angle + PI / 2f) * px(5.2f))
+            val side = Offset(cos(angle + PI.toFloat() / 2f) * px(5.2f), sin(angle + PI.toFloat() / 2f) * px(5.2f))
             drawPath(
                 Path().apply {
                     moveTo(tip.x, tip.y)

@@ -130,7 +130,7 @@ internal class ChartReplayState(
     var position by mutableStateOf<SimPosition?>(null); private set
     var trades by mutableStateOf<List<SimTrade>>(emptyList()); private set
     var pendingGap by mutableStateOf(false); private set
-    /** Empty until [boundChoice] seeds it: a prompt that opens on 2000-01-01 asks for everything. */
+    /** Empty until [boundArchive] seeds it: a prompt that opens on 2000-01-01 asks for everything. */
     var startDate by mutableStateOf("")
     var startTime by mutableStateOf("00:00")
     /**
@@ -234,7 +234,7 @@ internal class ChartReplayState(
      *
      * A running replay is closed first — the revealed tape belongs to the old
      * instrument and mixing them would be a lie. The date fields are cleared and
-     * re-seeded from the new archive by [boundChoice], so a range that exists for
+     * re-seeded from the new archive by [boundArchive], so a range that exists for
      * one instrument is never silently applied to another.
      */
     fun chooseInstrument(scope: CoroutineScope, code: String) {
@@ -251,7 +251,7 @@ internal class ChartReplayState(
         scope.launch {
             refreshAvailability()
             loadInstruments()
-            boundChoice()
+            boundArchive()
             // Say it after the check: `refreshAvailability` writes its own line, and
             // the trader's question here is "which instrument am I on?".
             message = if (available) {
@@ -434,54 +434,12 @@ internal class ChartReplayState(
     // ---------------------------------------------------------------- replay
 
     /**
-     * Clamps both date fields to what the archive can serve.
+     * Bounds both dates by the *provider's* lifetime — the archive downloader's window.
      *
-     * The earliest start still carries its one calendar month of context and the
-     * latest is the day before the reserved day; the end date defaults to that
-     * latest day and never precedes the start. Both prompts call this once the
-     * stored range is known, so neither can offer a session that would fail.
-     */
-    fun boundChoice() {
-        if (firstBarMs <= 0L || lastBarMs <= 0L) {
-            // Nothing stored yet, so there is no stored range to clamp to. Seed both
-            // fields with the newest day Dukascopy has finished publishing — the same
-            // date the dashboard's untouched prompt shows. Without this the fields
-            // kept a 2000-01-01 default and one tap on Download asked the provider
-            // for every month it has ever published (2003 onward).
-            val newest = DukascopyProtocol.lastCompleteDay().toString()
-            if (runCatching { LocalDate.parse(startDate) }.getOrNull() == null) startDate = newest
-            if (runCatching { LocalDate.parse(endDate) }.getOrNull() == null) endDate = newest
-            return
-        }
-        val zone = ZoneOffset.ofHours(-5)
-        val earliest = Instant.ofEpochMilli(
-            ReplayClock.earliestStartWithLookback(firstBarMs, ReplayClock.LOOKBACK_MONTHS),
-        ).atOffset(zone).toLocalDate()
-        val latest = Instant.ofEpochMilli(ReplayClock.maxStartMillis(lastBarMs)).atOffset(zone).toLocalDate()
-        if (earliest > latest) return
-        val picked = runCatching { LocalDate.parse(startDate) }.getOrNull()
-        val bounded = when {
-            picked == null || picked < earliest -> earliest
-            picked > latest -> latest
-            else -> picked
-        }
-        startDate = bounded.toString()
-        val end = runCatching { LocalDate.parse(endDate) }.getOrNull()
-        endDate = when {
-            end == null || end > latest -> latest.toString()
-            end < bounded -> bounded.toString()
-            else -> end.toString()
-        }
-    }
-
-    /**
-     * Clamps both dates to the *provider's* lifetime — the archive downloader's window.
-     *
-     * The Bento prompt offers every day Dukascopy has and [openWithArchive] fetches
-     * whatever the chosen range is still missing; bounding the fields by the phone's
-     * cache instead trapped a one-year cache in that year, so older or newer history
-     * could never be selected. Classic's prompt keeps [boundChoice], which only offers
-     * what is already stored.
+     * Both prompts offer every day Dukascopy has and [openWithArchive] fetches whatever
+     * the chosen range is still missing. Bounding the fields by the phone's cache
+     * instead trapped a one-year cache in that year, so older or newer history could
+     * never be selected for download; the two dashboard panels bound the same window.
      */
     fun boundArchive() {
         val earliest = DukascopyProtocol.instrument(symbol)?.since
@@ -502,7 +460,13 @@ internal class ChartReplayState(
         startDate = start.toString()
         val end = runCatching { LocalDate.parse(endDate) }.getOrNull()
         endDate = when {
-            end == null || end > latest -> latest.toString()
+            // An empty end field follows the start, so a fresh prompt offers a
+            // one-day session at the newest moment that can be replayed — the seed
+            // both dashboards use. Yesterday's date would span every month between
+            // the archive's last bar and today, and Start would fetch all of it
+            // before opening a session the archive clamps to its reserved day.
+            end == null -> start.toString()
+            end > latest -> latest.toString()
             end < start -> start.toString()
             else -> end.toString()
         }

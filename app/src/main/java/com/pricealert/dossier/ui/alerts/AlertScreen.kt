@@ -133,6 +133,13 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = "Alert deleted"
     }
 
+    /** Wipes every armed and paused level at once; the Bento sheet confirms first. */
+    fun deleteAll() = viewModelScope.launch {
+        container.db.alertDao().clear()
+        com.pricealert.dossier.alert.TradingViewStreamService.sync(container)
+        _message.value = "All alerts deleted"
+    }
+
     fun testSound() = viewModelScope.launch {
         _busy.value = true
         try {

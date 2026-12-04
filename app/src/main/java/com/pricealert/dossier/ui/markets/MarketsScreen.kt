@@ -312,6 +312,16 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         container.chartFeed.open(symbol, interval)
     }
 
+    /**
+     * Re-reads the candles the shared chart already shows — the card's own Refresh,
+     * the dashboard's `Reload candles` button. A replay owns the tape instead, so
+     * the card disables the control while one runs.
+     */
+    fun reloadChart() {
+        if (container.chartFeed.state.value.symbol.isBlank()) return
+        container.chartFeed.reload()
+    }
+
     /** Split view: how many charts share the screen, and the extra panes' feeds. */
     val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout
     val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra
@@ -539,6 +549,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         onRedoDrawing = viewModel::redoDrawing,
                         onCreate = viewModel::createChartAlert,
                         onBars = viewModel::setRequestedBars,
+                        onReloadChart = viewModel::reloadChart,
                         pinnedTools = pinnedToolIds,
                         onTogglePin = viewModel::togglePinnedTool,
                         onSelectMarket = { meta ->
@@ -659,6 +670,7 @@ fun BentoChartWorkspace(
                 onRedoDrawing = viewModel::redoDrawing,
                 onCreate = viewModel::createChartAlert,
                 onBars = viewModel::setRequestedBars,
+                onReloadChart = viewModel::reloadChart,
                 paneLayout = paneLayout,
                 paneFeeds = paneFeeds,
                 focusedPane = focusedPane,
@@ -905,6 +917,8 @@ private fun MarketCard(
     bentoFrame: Boolean = false,
     /** The Bento fullscreen route opens this same full-window chart immediately. */
     initialFullscreen: Boolean = false,
+    /** Bento's card carries the dashboard's feed pill and its Reload candles control. */
+    onReloadChart: () -> Unit = {},
 ) {
     // Single-chart views (the card and the full-screen dialog) read pane 0.
     // Split view hands the whole list to the grid, so every cell paints its own
@@ -1023,7 +1037,13 @@ private fun MarketCard(
     val railInterval = if (replaying && replay != null) replay.intervalValue else interval
     val replayCandles = replay?.chartCandles.orEmpty()
     val onTimeframe: (String) -> Unit = { chosen ->
-        if (replaying && replay != null && paneLayout.count == 1) {
+        // While a replay owns the card, pane 0's rail drives the REPLAY's own
+        // timeframe — in split view too. It used to fall through to the live
+        // chart API whenever the layout had more than one pane: pressing a
+        // timeframe pulled from the real chart, and several replay timeframes
+        // could never be viewed at once (the extra panes re-aggregate the
+        // replay tape at their own interval; pane 0 is the replay's selector).
+        if (replaying && replay != null && focusedPane == 0) {
             replay.setTimeframeFromInterval(journalScope, chosen)
         } else onInterval(chosen)
     }
@@ -1472,6 +1492,16 @@ private fun MarketCard(
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(348f).dp else chartHeight
 
+    // The dashboard's chart head names the feed and reloads it beside the ticker;
+    // the card's own equivalent sits at the end of the timeframe row, which is the
+    // line that already carries the instrument's candle width. Classic keeps
+    // ChartCardHeader's online row instead, so it passes no trailing control.
+    val feedControls: (@Composable () -> Unit)? = if (bentoFrame) {
+        { ChartFeedControls(chart, replaying, onReloadChart) }
+    } else {
+        null
+    }
+
     // ── The card: mode 1 of three ─────────────────────────────────────────────
     CardSurfaceShell(
         bentoFrame = bentoFrame,
@@ -1500,6 +1530,7 @@ private fun MarketCard(
             ChartTimeframeRow(
                 interval = railInterval,
                 onInterval = onTimeframe,
+                trailing = feedControls,
             )
         },
         plotControls = {

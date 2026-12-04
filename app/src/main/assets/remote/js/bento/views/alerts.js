@@ -1,17 +1,24 @@
 import { region, renderWorkspace } from '../desktop.js';
 /** Bento alert document. Direction is inferred by AlertFactory, never selected here. */
 import {
-  report, getAlerts, getQuotes, getMarketPairs, getTriggered,
-  saveAlert, updateAlert, deleteAlert, checkTargets, testSound,
+  report, getAlerts, getQuotes, getMarketPairs,
+  saveAlert, updateAlert, deleteAlert, clearAlerts, checkTargets, testSound,
 } from '../actions.js';
 import { DEFAULT_CONFIRMATION_CONFIG } from '../../alert-condition.js';
 import { bentoConfirmation } from '../confirmation.js';
 import {
-  btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
+  btn, chip, circleBtn, confirmSheet, el, hint, input, label, mono, openSheet, render,
   select, tile, titleRow, toggle, textarea, flower, emptyState, icon,
 } from '../kit.js';
 
 const glyph = (symbol = '') => /XAU|Gold/i.test(symbol) ? 'Au' : /XAG|Silver/i.test(symbol) ? 'Ag' : symbol.replace(/[^A-Za-z]/g, '').slice(0, 2);
+// Armed alerts are a column of identical grey rows today; each tile is dealt a
+// tone and an art variant from its seat in the list instead, so two alerts on
+// the same pair still read as two different cards. Paused alerts keep their
+// tone but lose the saturation (see `.b-alert-compact.is-paused`).
+const ALERT_TONES = ['violet', 'teal', 'plum', 'navy', 'rose', 'rust', 'olive', 'slate'];
+const ALERT_ARTS = ['ab', 'bc', 'abc', 'c'];
+const FLOWER_SHAPES = ['cloud', 'squircle', 'flower', 'diamond'];
 
 export default async function alertsView(ctx) {
   const page = el('div', { class: 'b-stack b-alert-document' });
@@ -46,7 +53,7 @@ export default async function alertsView(ctx) {
     if (answer.ok && !disposed) await reload();
   }
 
-  function alertTile(alert) {
+  function alertTile(alert, index = 0) {
     const timed = alert.kind === 'time' || alert.isTimeAlert;
     const title = alert.pair || alert.symbol || 'Alert';
     const enabled = Boolean(alert.enabled);
@@ -61,30 +68,41 @@ export default async function alertsView(ctx) {
     const stamp = Number(alert.triggerTime);
     const level = timed ? (Number.isFinite(stamp) && stamp > 0 ? new Date(stamp).toLocaleString() : alert.targetInput || '—')
       : String(alert.targetInput ?? alert.target ?? '—');
-    return el('article', { class: 'b-alert-compact', 'aria-label': `${title} alert` },
-      flower({ glyph: glyph(alert.symbol || title), shape: 'cloud', color: enabled ? 'var(--accent)' : 'var(--ink-dim)', size: 48 }),
-      el('div', { class: 'b-grow' },
-        el('button', { class: 'b-alert-name', type: 'button', onClick: () => editor(alert), 'aria-label': `Edit ${title}` }, title),
-        el('div', { class: 'b-alert-level-line' },
-          el('span', { class: 'b-alert-direction', text: timed ? 'TIME' : alert.state === 'down' ? 'BELOW' : 'ABOVE' }), mono(level)),
-        chip(alert.channel || 'Phone', { sm: true }),
-        alert.note?.trim() ? el('p', { class: 'b-alert-note', text: alert.note }) : null),
-      el('div', { class: 'b-alert-row-actions' }, enabledToggle,
-        circleBtn('trash', { size: 'sm', variant: 'plain', label: `Delete ${title}`, onClick: () => act(() => deleteAlert(alert.id), 'Alert deleted') })));
-  }
-
-  async function history() {
-    const body = el('div', { class: 'b-stack' }, hint('Reading alert history…'));
-    const sheet = openSheet({ title: 'Alert history', eyebrow: 'Triggered alerts', body });
-    try {
-      const payload = await getTriggered();
-      if (!sheet.panel.isConnected) return;
-      const events = payload.events || payload.triggered || [];
-      render(body, ...(events.length ? events.map((event) => tile({ pad: 'lg' },
-        el('strong', { text: event.pair || event.symbol || 'Alert' }),
-        mono(String(event.targetInput ?? event.target ?? '—')), hint(event.note || event.message || ''),
-        hint(String(event.triggeredAt || event.time || '')))) : [hint('No triggered alerts yet.')]));
-    } catch (error) { if (sheet.panel.isConnected) render(body, hint(error.message)); }
+    // The tile is dealt a tone, an art variant and a flower silhouette from its
+    // seat in the list, so the column reads as a set of distinct cards instead
+    // of one grey row repeated. A paused alert keeps its seat but desaturates.
+    const direction = timed ? 'TIME' : alert.state === 'down' ? 'BELOW' : 'ABOVE';
+    return tile({
+      tone: enabled ? ALERT_TONES[index % ALERT_TONES.length] : 'slate',
+      wide: true, art: ALERT_ARTS[index % ALERT_ARTS.length], pad: 'lg',
+      class: `b-alert-compact${enabled ? '' : ' is-paused'}`,
+      attrs: { 'aria-label': `${title} alert · ${enabled ? 'armed' : 'paused'}` },
+    },
+      el('div', { class: 'b-alert-compact__body' },
+        flower({ glyph: glyph(alert.symbol || title), shape: FLOWER_SHAPES[index % FLOWER_SHAPES.length],
+          color: enabled ? 'currentColor' : 'var(--ink-dim)',
+          glyphColor: enabled ? 'rgba(11, 10, 16, .82)' : 'var(--surface)', size: 48 }),
+        el('div', { class: 'b-grow' },
+          el('button', { class: 'b-alert-name', type: 'button', onClick: () => editor(alert), 'aria-label': `Edit ${title}` }, title),
+          el('div', { class: 'b-alert-level-line' },
+            el('span', { class: `b-alert-direction b-alert-direction--${direction.toLowerCase()}` },
+              icon(timed ? 'clock' : direction === 'BELOW' ? 'arrowDownRight' : 'arrowUpRight', 14, { bare: true }),
+              el('span', { text: direction })),
+            mono(level)),
+          chip(alert.channel || 'Phone', { sm: true }),
+          alert.note?.trim() ? el('p', { class: 'b-alert-note', text: alert.note }) : null),
+        el('div', { class: 'b-alert-row-actions' }, enabledToggle,
+          circleBtn('trash', { size: 'sm', variant: 'plain', class: 'b-alert-delete',
+            label: `Delete ${title}`,
+            // Deletion is destructive and used to fire on the first tap: the
+            // phone forgot the level immediately. Now it asks, in the kit's own
+            // language, and only the sheet's rose button carries it out.
+            onClick: () => confirmSheet({
+              eyebrow: 'Delete alert', title: `Delete the ${title} alert?`,
+              text: `${direction} ${level} · ${alert.channel || 'Phone'} — the phone forgets this level right away. This cannot be undone.`,
+              confirmLabel: 'Delete alert', cancelLabel: 'Keep it',
+              onConfirm: () => act(() => deleteAlert(alert.id), 'Alert deleted'),
+            }) }))));
   }
 
   function paint() {
@@ -106,9 +124,20 @@ export default async function alertsView(ctx) {
             el('strong', { text: 'Ring the phone alarm' })))),
         region('alerts', tile({ wide: true, pad: 'lg', class: 'b-armed-alerts' },
           el('div', { class: 'b-row b-row--between b-armed-alerts__head' }, label('Armed alerts'),
-            el('div', { class: 'b-row' }, chip('History', { sm: true, onClick: history }),
+            el('div', { class: 'b-row' },
+              // Delete-all sits where the History chip used to; the triggered
+              // list is gone from this document, and wiping every level is a
+              // destructive action that asks first, like a single delete does.
+              list.alerts.length ? btn('Delete all', { sm: true, variant: 'danger', icon: 'trash',
+                class: 'b-alert-delete-all',
+                onClick: () => confirmSheet({
+                  eyebrow: 'Delete alerts', title: `Delete all ${list.alerts.length} alerts?`,
+                  text: 'Every armed and paused level on the phone is removed at once. This cannot be undone.',
+                  confirmLabel: `Delete all ${list.alerts.length}`, cancelLabel: 'Keep them',
+                  onConfirm: () => act(clearAlerts, 'All alerts deleted'),
+                }) }) : null,
               circleBtn('plus', { variant: 'accent', label: 'New alert', onClick: () => editor(null) }))),
-          list.alerts.length ? el('div', { class: 'b-alert-list' }, ...list.alerts.map(alertTile)) :
+          list.alerts.length ? el('div', { class: 'b-alert-list' }, ...list.alerts.map((alert, index) => alertTile(alert, index))) :
             emptyState({ title: 'No alerts armed', icon: 'alertBell', shape: 'flower', glyphColor: 'var(--accent)',
               text: 'Pick an instrument, a level and a delivery channel. The phone checks every tick, with a REST fallback, so no alert hangs on one socket.',
               action: btn('+ New alert', { class: 'b-alert-empty__action', onClick: () => editor(null) }) })),

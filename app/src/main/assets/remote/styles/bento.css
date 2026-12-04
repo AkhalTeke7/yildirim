@@ -1211,9 +1211,11 @@ p { margin: 0; }
 /* The 24h hand: a needle across the four session rings, a soft halo so it stays
    legible over every arc colour, and a bead on the outer rim. The ink is the
    clock tile's own (--on-violet), so each theme draws it in that theme's ink. */
-.b-clock__hand { stroke: var(--on-violet); stroke-width: 1.9; stroke-linecap: round; opacity: .95; }
-.b-clock__hand-halo { stroke: var(--on-violet); stroke-width: 7; stroke-linecap: round; opacity: .28; }
-.b-clock__hand-tip { fill: var(--on-violet); }
+/* The needle is the sketch's red hand: a rose shaft from the hub with a solid
+   arrowhead at the rim, lifted off the coloured arcs by a soft rose halo. */
+.b-clock__hand { stroke: var(--rose); stroke-width: 2.2; stroke-linecap: round; }
+.b-clock__hand-halo { stroke: var(--rose); stroke-width: 7; stroke-linecap: round; opacity: .25; }
+.b-clock__hand-tip { fill: var(--rose); }
 .b-clock__time { font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; }
 
 .b-streak { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -1716,13 +1718,32 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-alert-document .b-armed-alerts { background: var(--surface); color: var(--ink); padding: 24px; }
 .b-armed-alerts__head { margin-bottom: 22px; flex-wrap: wrap; }
 .b-alert-list { display: grid; gap: 14px; }
-.b-alert-document .b-alert-compact { display: flex; gap: 14px; align-items: center; padding: 20px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface-2); min-width: 0; }
-.b-alert-compact > .b-flower { flex: 0 0 48px; }
+/* Armed alerts are colourful tiles: the tone, the art variant and the flower
+   silhouette rotate with each seat in the list, the body row stays above the
+   artwork, and a paused alert desaturates instead of collapsing to grey. */
+.b-alert-document .b-alert-compact { min-width: 0; border-radius: 24px; }
+.b-alert-compact__body { position: relative; z-index: 1; display: flex; gap: 14px; align-items: center; min-width: 0; }
+.b-alert-compact__body > .b-flower { flex: 0 0 48px; }
 .b-alert-compact .b-grow { min-width: 0; }
-.b-alert-name { background: transparent; border: 0; color: var(--ink); text-align: start; padding: 0; font: 700 19px 'Space Grotesk', sans-serif; cursor: pointer; }
-.b-alert-document .b-alert-level-line { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; font-size: 12px; }
-.b-alert-direction { color: var(--ink-soft); font: 700 11px 'JetBrains Mono', monospace; }
-.b-alert-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: var(--ink-soft); margin: 12px 0 0; }
+.b-alert-compact.is-paused { filter: saturate(.32); opacity: .8; }
+.b-alert-name { background: transparent; border: 0; color: currentColor; text-align: start; padding: 0; font: 700 19px 'Space Grotesk', sans-serif; cursor: pointer; }
+.b-alert-document .b-alert-level-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; }
+.b-alert-direction { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(11, 10, 16, .24); color: currentColor; font: 700 10px 'JetBrains Mono', monospace; letter-spacing: .08em; }
+.b-alert-direction--above { background: color-mix(in srgb, var(--accent) 36%, rgba(11, 10, 16, .24)); }
+.b-alert-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: color-mix(in srgb, currentColor 78%, transparent); margin: 12px 0 0; }
+/* The trash circle is a real button, not a whisper: a dark well on the tinted
+   tile that turns rose when it is actually going to delete something. */
+.b-alert-delete { background: rgba(11, 10, 16, .28); color: currentColor; transition: background .18s ease, color .18s ease, transform .18s ease; }
+.b-alert-delete:hover, .b-alert-delete:focus-visible { background: var(--rose); color: var(--on-rose); transform: scale(1.07); }
+.b-alert-delete-all { flex: none; }
+/* The kit's confirm sheet: one tinted card states what will be destroyed. */
+.b-confirm { width: 100%; }
+.b-confirm__card { display: flex; gap: 14px; align-items: flex-start; text-align: start; }
+.b-confirm__mark { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 18px;
+  background: rgba(11, 10, 16, .24); color: currentColor; }
+.b-confirm__title { display: block; font: 700 20px/1.25 'Space Grotesk', sans-serif; letter-spacing: -.03em; }
+.b-confirm__card .b-hint { margin-top: 6px; }
 .b-alert-row-actions { display: grid; justify-items: center; gap: 14px; margin-inline-start: auto; }
 .b-alert-document .b-alert-add { display: flex; gap: 12px; justify-content: center; align-items: center; padding: 22px; background: transparent; border: 2px dashed var(--hairline-strong); }
 .b-alert-document .b-empty { max-width: none; margin: auto; padding: 34px 16px; }
@@ -1751,7 +1772,8 @@ body.is-chart-full .b-screen > .b-route-view {
   .b-alert-document .b-alert-quick > .b-tile { padding: 22px; height: 210px; min-height: 210px; }
   .b-alert-document .b-alert-quick .b-hint { display: none; }
   .b-alert-document .b-armed-alerts { padding: 22px; }
-  .b-alert-document .b-alert-compact { padding: 14px; gap: 10px; }
+  .b-alert-document .b-alert-compact { padding: 14px; }
+  .b-alert-compact__body { gap: 10px; }
   .b-alert-name { font-size: 17px; }
   .b-alert-level .b-circle { width: 38px; height: 38px; }
 }
@@ -1784,7 +1806,12 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-market-picker__arrow svg { transform: rotate(90deg); }
 .b-market-picker:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .b-market-picker:disabled { cursor: default; }
-.b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__details { display: none; }
+/* The picker carries the pair name and the LIVE badge itself; from Classic's
+   details column only the reload button stays, sitting right next to the
+   picker's pill on the phone and in desktop mode alike. */
+.b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__ticker,
+.b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__feed { display: none; }
+.b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__details { display: flex; align-items: center; }
 .b-instrument-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
 .b-instrument-option { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 20px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); color: var(--ink); text-align: start; cursor: pointer; }
 .b-instrument-option__mark { flex: 0 0 48px; display: grid; place-items: center; }
@@ -5000,6 +5027,12 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-session-arc { cursor: pointer; pointer-events: visibleStroke; transition: filter .22s ease, stroke-width .22s ease, opacity .22s ease; }
 .b-session-arc.is-active { stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); opacity: 1; }
 .b-session-arc:focus-visible { outline: none; stroke-width: 10; filter: brightness(1.35) drop-shadow(0 0 3px #fff9); }
+/* A tap leaves the arc or its card focused; the browser's default focus ring
+   then drew a black square box over the dial until the next key press. The
+   keyboard keeps its own visible treatment above. */
+.b-session-arc:focus:not(:focus-visible), .b-session-card:focus:not(:focus-visible) { outline: none; }
+/* The tap flash on the SVG arc painted a black square over the dial. */
+.b-session-arc { -webkit-tap-highlight-color: transparent; }
 .b-session-card { cursor: pointer; transition: filter .22s ease; }
 /* A tapped card brightens; it does not sprout a white inset rectangle. The ring
    was the "selected" marker on hover/click and read as a stray box drawn on the

@@ -43,6 +43,8 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
   let sessionStart = 0, sessionEnd = 0, startMs = 0, contextStart = 0;
   /** Oldest and newest stored bars (UTC ms), 0 = unknown — they set the offer. */
   let oldestMs = 0, lastMs = 0;
+  /** The provider's first published day (YYYY-MM-DD, UTC−5): the window's floor. */
+  let providerSince = '';
   // The reserved day (UTC−5): it stays on the live chart; the replay never
   // reveals a bar inside it. All date math below uses the archive's fixed clock.
   const utcMinus5Day = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 10);
@@ -147,6 +149,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     available = false;
     oldestMs = 0;
     lastMs = 0;
+    providerSince = '';
     date.input.value = '';
     endDate.input.value = '';
     titleSymbol = next;
@@ -256,55 +259,41 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     oldestMs = Number(info.first) || 0;
     lastMs = Number(info.last) || 0;
     indexWarning.hidden = !info.differentFeed;
-    if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start and end date.' : 'No history on this phone yet.');
-    // The backtest never reaches into the reserved day: it stays on the chart.
-    // The earliest start carries the chosen months of context, so the picker is
-    // clamped to what the archive can serve instead of failing on start.
+    providerSince = /^\d{4}-\d{2}-\d{2}$/.test(String(info.since || '')) ? String(info.since) : '';
+    if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start and end date.' : 'No history on this phone yet. Download periods below.');
+    // This is an archive downloader as well as a replay picker, so the calendar is
+    // bounded by the provider's lifetime, not by the phone's current cache. It used
+    // to be clamped to `oldestMs…lastMs` — a one-year cache then trapped the fields
+    // in that year, Download could only answer "Nothing new", and a start the
+    // archive could have served was refused before it was ever fetched. The bento
+    // sheet and the phone's prompts bound the same window; the wording matches too.
     const applyWindow = () => {
-      if (lastMs) date.input.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
-      else date.input.removeAttribute('max');
-      const months = lookbackMonths;
-      if (oldestMs) {
-        let floorMs = calendarMonths(reservedDayStart(oldestMs), months);
-        while (oldestMs > calendarMonths(floorMs, -months)) floorMs += DAY_MS;
-        const earliest = utcMinus5Day(floorMs);
-        date.input.min = earliest;
-        if (date.input.value && date.input.value < earliest) date.input.value = earliest;
-        if (date.input.max && date.input.value > date.input.max && date.input.max >= earliest) date.input.value = date.input.max;
-        const latest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : 'the newest downloaded day';
-        rangeNote.textContent = date.input.max && earliest > date.input.max
-          ? `Not enough history for one month of context. Download more history.`
-          : `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
-        rangeNote.hidden = false;
-      } else {
-        date.input.removeAttribute('min');
-        if (lastMs) {
-          rangeNote.textContent = `Data through ${utcMinus5Day(lastMs)} (UTC−5) — the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)}; the final day stays on the chart.`;
-          rangeNote.hidden = false;
-        } else {
-          rangeNote.hidden = true;
-        }
-      }
-      // The provider's first day floors the window: no file exists before it.
-      const sinceDay = /^\d{4}-\d{2}-\d{2}$/.test(String(info.since || '')) ? String(info.since) : '';
-      if (sinceDay) {
-        if (!date.input.min || date.input.min < sinceDay) date.input.min = sinceDay;
-        if (date.input.value && date.input.value < sinceDay) date.input.value = sinceDay;
-      }
-      endDate.input.min = date.input.min;
-      endDate.input.max = date.input.max;
-      // Same seed as the phone and bento: an untouched prompt starts on the
-      // newest complete day, never on the catalogue's first month. It used to seed
-      // `min` — the *oldest* start with context — so a first tap on Download asked
-      // for the entire archive, the exact bug the phone had with 2000-01-01.
+      const earliest = providerSince || (oldestMs ? utcMinus5Day(oldestMs) : '2000-01-01');
+      const latest = lastCompleteDay();
+      date.input.min = earliest;
+      date.input.max = latest;
+      if (date.input.value && date.input.value < earliest) date.input.value = earliest;
+      if (date.input.value && date.input.value > latest) date.input.value = latest;
+      rangeNote.textContent = `Dukascopy dates ${earliest}–${latest} (UTC−5). Saved history through ${lastMs ? utcMinus5Day(lastMs) : 'none'}; download any missing range before opening replay.`;
+      rangeNote.hidden = false;
+      endDate.input.min = earliest;
+      endDate.input.max = latest;
+      if (!endDate.input.value || endDate.input.value > latest) endDate.input.value = latest;
+      if (endDate.input.value < earliest) endDate.input.value = earliest;
+      // An untouched prompt opens on the newest start that can be replayed right
+      // now: the day before the reserved day, or the newest complete day when
+      // nothing is stored. Seeding `max` made a fresh panel refuse its own default
+      // (the final day stays on the live chart); seeding `min` asked the provider
+      // for its whole archive on the first Download tap.
       if (!date.input.value) {
-        const newest = date.input.max || lastCompleteDay();
-        const oldest = date.input.min || newest;
-        date.input.value = newest < oldest ? oldest : newest;
+        const newest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : latest;
+        date.input.value = newest < earliest ? earliest : newest;
+        // The end follows it: a fresh panel offers a one-day session at the newest
+        // moment that can be replayed, not a range running to yesterday. The two
+        // fields are what Download spans and what Start asks for, and anything past
+        // the archive's own reserved day is clamped behind the trader's back.
+        endDate.input.value = date.input.value;
       }
-      if (date.input.max && date.input.value > date.input.max) date.input.value = date.input.max;
-      if (!endDate.input.value || (endDate.input.max && endDate.input.value > endDate.input.max)) endDate.input.value = endDate.input.max || date.input.value;
-      if (endDate.input.min && endDate.input.value < endDate.input.min) endDate.input.value = endDate.input.min;
       if (date.input.value > endDate.input.value) endDate.input.value = date.input.value;
       syncDownloadButton();
     };
@@ -316,6 +305,8 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
   }
 
   // -------------------------------------------------------------- download
+  const download = button('Download range', { onClick: () => runDownload() });
+
   /**
    * Downloads the months covering the chosen start→end range — nothing else.
    *
@@ -323,61 +314,66 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
    * first month in 2003 to today, because it asked the phone for the whole
    * `periods` list. The phone and bento only ever fetch the two date fields, so
    * the classic panel fetched ~280 months where the other surfaces fetched one.
+   *
+   * `monthsOverride` is what Start replay passes: the calendar spans the whole
+   * archive, so a session can need months the two fields do not cover (its own
+   * lookback context). Answers whether anything new was saved.
    */
-  const download = button('Download range', {
-    onClick: async () => {
-      if (downloading) {
-        stopDownload = true;
-        window.clearTimeout(progressTimer);
-        syncDownloadButton();
-        setMessage('Stopping the month in flight on the phone…');
-        // The phone owns the socket: a browser cannot abort its own request, so the
-        // run stops where it is instead of finishing the month in silence.
-        request('cancel').catch(() => { /* the progress poll still reports the stop */ });
-        return;
-      }
-      const months = rangeMonths(date.input.value, endDate.input.value || date.input.value);
-      if (!months.length) { setMessage('Choose a start date and an end date on or after it.'); return; }
-      downloading = true;
-      stopDownload = false;
+  async function runDownload(monthsOverride = null) {
+    if (downloading) {
+      stopDownload = true;
+      window.clearTimeout(progressTimer);
       syncDownloadButton();
-      progressTimer = window.setTimeout(pollDownloadProgress, 250);
-      try {
-        setMessage(`Requesting ${months.length} month${months.length === 1 ? '' : 's'} from Dukascopy…`);
-        let imported = 0;
-        const missing = [];
-        for (let i = 0; i < months.length && !stopDownload && !disposed; i++) {
-          setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`);
-          const result = await request('download', { period: months[i] });
-          imported += Number(result?.imported) || 0;
-          missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
-          if (Number(result?.imported) > 0) available = true;
-          paint();
-        }
-        if (!disposed) setMessage(stopDownload
-          ? 'Download stopped; completed days kept.'
-          : missing.length
-            ? `Downloaded ${imported} day${imported === 1 ? '' : 's'}. Dukascopy had no file for ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`
-            : !imported ? 'Nothing new: every day of this range is already saved.'
-              : `History ready · ${imported} day${imported === 1 ? '' : 's'} saved. Choose a start date and time.`);
-      } catch (e) {
-        // A failed month can still have committed the days before it.
-        try { available = (await api.get(`/api/markets/history?symbol=${encodeURIComponent(symbol)}`)).available; } catch { /* keep the last answer */ }
-        setMessage(`${e.message}. Saved days are kept; retry to resume.`);
-      } finally {
-        downloading = false;
-        window.clearTimeout(progressTimer);
-        progressTimer = null;
-        // Refresh both archive bounds after a completed or partial download.
-        busy = true; syncDownloadButton();
-        if (!disposed) {
-          try { await refreshAvailability({ keepMessage: true }); }
-          catch { /* keep the completion/error message and last known bounds */ }
-        }
-        busy = false; syncDownloadButton(); paint();
+      setMessage('Stopping the month in flight on the phone…');
+      // The phone owns the socket: a browser cannot abort its own request, so the
+      // run stops where it is instead of finishing the month in silence.
+      request('cancel').catch(() => { /* the progress poll still reports the stop */ });
+      return false;
+    }
+    const months = Array.isArray(monthsOverride) && monthsOverride.length
+      ? monthsOverride : rangeMonths(date.input.value, endDate.input.value || date.input.value);
+    if (!months.length) { setMessage('Choose a start date and an end date on or after it.'); return false; }
+    downloading = true;
+    stopDownload = false;
+    syncDownloadButton();
+    progressTimer = window.setTimeout(pollDownloadProgress, 250);
+    try {
+      setMessage(`Requesting ${months.length} month${months.length === 1 ? '' : 's'} from Dukascopy…`);
+      let imported = 0;
+      const missing = [];
+      for (let i = 0; i < months.length && !stopDownload && !disposed; i++) {
+        setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`);
+        const result = await request('download', { period: months[i] });
+        imported += Number(result?.imported) || 0;
+        missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
+        if (Number(result?.imported) > 0) available = true;
+        paint();
       }
-    },
-  });
+      if (!disposed) setMessage(stopDownload
+        ? 'Download stopped; completed days kept.'
+        : missing.length
+          ? `Downloaded ${imported} day${imported === 1 ? '' : 's'}. Dukascopy had no file for ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`
+          : !imported ? 'Nothing new: every day of this range is already saved.'
+            : `History ready · ${imported} day${imported === 1 ? '' : 's'} saved. Choose a start date and time.`);
+      return imported > 0;
+    } catch (e) {
+      // A failed month can still have committed the days before it.
+      try { available = (await api.get(`/api/markets/history?symbol=${encodeURIComponent(symbol)}`)).available; } catch { /* keep the last answer */ }
+      setMessage(`${e.message}. Saved days are kept; retry to resume.`);
+      return false;
+    } finally {
+      downloading = false;
+      window.clearTimeout(progressTimer);
+      progressTimer = null;
+      // Refresh both archive bounds after a completed or partial download.
+      busy = true; syncDownloadButton();
+      if (!disposed) {
+        try { await refreshAvailability({ keepMessage: true }); }
+        catch { /* keep the completion/error message and last known bounds */ }
+      }
+      busy = false; syncDownloadButton(); paint();
+    }
+  }
 
   function syncDownloadButton() {
     download.querySelector('span').textContent = stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download range';
@@ -394,21 +390,40 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       if (busy) return;
       const start = Date.parse(`${date.input.value}T${time.input.value || '00:00'}:00-05:00`);
       if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); return; }
-      // The reserved day stays on the live chart; the replay never starts on it.
-      if (lastMs && start >= reservedDayStart(lastMs)) {
-        setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)} — the final day stays on the chart.`);
-        return;
-      }
-      // Whatever date the user picks, it must carry its months of prior data.
       const months = lookbackMonths;
-      if (oldestMs && oldestMs > calendarMonths(reservedDayStart(start), -months)) {
-        setMessage(`That date needs ${months} months of earlier history. ${rangeNote.textContent}`);
-        return;
-      }
       const endExclusive = Date.parse(`${endDate.input.value}T00:00:00-05:00`) + DAY_MS;
       if (!Number.isFinite(endExclusive) || endExclusive <= start || endDate.input.value < date.input.value ||
           (endDate.input.min && endDate.input.value < endDate.input.min) || (endDate.input.max && endDate.input.value > endDate.input.max)) {
         setMessage('Choose an end date on or after the start, within the available history.'); return;
+      }
+      // The calendar spans the provider's whole archive, so the chosen session can
+      // sit outside the phone's cache. Start therefore fetches that range and its
+      // lookback context first — a date from another year is replayable at once,
+      // exactly like the bento sheet's Open and the phone's `openWithArchive`.
+      // `contextFloor`, not `contextStart`: that name is the session's own mutable
+      // context anchor further down, and shadowing it made the assignment after
+      // `open` returned throw "Assignment to constant variable".
+      const contextFloor = calendarMonths(reservedDayStart(start), -months);
+      const contextStartDay = utcMinus5Day(contextFloor);
+      const downloadFrom = providerSince && contextStartDay < providerSince ? providerSince : contextStartDay;
+      const contextMissing = !oldestMs || oldestMs > contextFloor;
+      const replayDateMissing = !available || !lastMs || start >= reservedDayStart(lastMs) || start < oldestMs - 4 * DAY_MS;
+      if (contextMissing || replayDateMissing) {
+        await runDownload(rangeMonths(downloadFrom, endDate.input.value || date.input.value));
+        if (disposed) return;
+      }
+      if (!available || !oldestMs) {
+        setMessage(`No Dukascopy bars for ${symbol} on ${date.input.value}. Check the date and the instrument.`); return;
+      }
+      // Whatever date the user picks, it must carry its months of prior data.
+      if (oldestMs > contextFloor) {
+        setMessage(`That date needs ${months} months of earlier history. Download the months before ${date.input.value} too.`);
+        return;
+      }
+      // The reserved day stays on the live chart; the replay never starts on it.
+      if (lastMs && start >= reservedDayStart(lastMs)) {
+        setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)} — the final day stays on the chart.`);
+        return;
       }
       busy = true;
       syncDownloadButton();
@@ -420,7 +435,14 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
           timeframeMinutes: timeframe,
           endExclusive,
         });
-        if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
+        if (!data.found) {
+          setMessage(data.reason === 'no-data-for-date'
+            ? `No bars for ${date.input.value}. Pick a trading day, or download the months around it.`
+            : data.reason === 'reserved-day'
+              ? 'That start is inside the newest downloaded day; pick an earlier start.'
+              : 'No downloaded bars at or after this start.');
+          return;
+        }
         if (data.symbol) providerSymbol = data.symbol;
         // `candles` is the revealed tip at the chosen moment; `context` is months
         // of earlier history already aggregated to the selected timeframe.

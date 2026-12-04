@@ -157,8 +157,17 @@ check("DEFAULT_START = \"2000-01-01\"" not in state_phone,
       "ChartReplayState must not carry a hard-coded 2000-01-01 start date")
 check("var startDate by mutableStateOf(\"\")" in state_phone,
       "the start date must be empty until it is seeded")
-check("DukascopyProtocol.lastCompleteDay().toString()" in state_phone.split("fun boundChoice()", 1)[1].split("val zone", 1)[0],
+check("DukascopyProtocol.lastCompleteDay()" in state_phone.split("fun boundArchive()", 1)[1].split("// A fresh prompt opens", 1)[0],
       "an empty store must seed the prompt with the newest complete day")
+# Both phone prompts offer the same window and the same fetch-on-open: a date means
+# the same thing in the classic dialog and in the bento sheet.
+for path, text in ((CLASSIC_PHONE, classic_phone), (BENTO_PHONE, bento_phone)):
+    check("state.boundArchive()" in text,
+          f"{path} must bound its dates by the provider's archive")
+    check("state.openWithArchive(scope)" in text,
+          f"{path} must fetch a session the store does not cover before opening it")
+    check("state.boundChoice()" not in text and "state.open(scope)" not in text,
+          f"{path} must not keep the cache-bounded prompt")
 check("Nothing new: every month of this range is already saved." in state_phone,
       "the phone must say when a range is already saved")
 check('message = if (badDates) "Pick a start date on or before the end date."' not in state_phone,
@@ -215,13 +224,46 @@ check("fixed = marketMeta.fixed" not in classic_phone and "fixed = precision," n
       "the overlay must take its precision from the replayed instrument")
 check("state.digits" in classic_phone, "the overlay must format with the replay's own digits")
 
-# The untouched panel seeds the newest complete day. Seeding `min` (the oldest
-# start with context) made a first tap on Download fetch the whole archive — the
-# same bug the phone had with 2000-01-01.
+# ------------------------------------------ 6b. one calendar window, both dashboards
+# The prompt is an archive downloader as well as a replay picker, so the fields are
+# bounded by the provider's lifetime, never by the phone's cache: a cache-bounded
+# picker trapped a one-year store in that year, Download could only answer "Nothing
+# new", and a start the archive could serve was refused before it was fetched.
+# Both dashboard surfaces bound the same two days and say the same sentence about
+# them, and both fetch a session the store does not cover when it is opened.
+BOUNDS = ("const earliest = providerSince || (oldestMs ? utcMinus5Day(oldestMs) : '2000-01-01');",
+          "const latest = lastCompleteDay();")
+for path, text in ((CLASSIC_WEB, classic_web), (BENTO_WEB, bento_web)):
+    for bound in BOUNDS:
+        check(bound in text, f"{path} must bound the calendar by the provider's archive")
+    check("date.input.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)" not in text
+          and "date.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)" not in text,
+          f"{path} must not cap the window at the newest stored day")
+SEED = "lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : latest"
+for path, text in ((CLASSIC_WEB, classic_web), (BENTO_WEB, bento_web)):
+    check(SEED in text,
+          f"{path} must seed the newest replayable start, not the reserved day or the oldest one")
 check("date.input.value = date.input.min || lastCompleteDay()" not in classic_web,
       "the classic dashboard must not seed the oldest start")
-check("const newest = date.input.max || lastCompleteDay()" in classic_web,
-      "the classic dashboard must seed the newest complete day")
+# The end date follows the seeded start, so a fresh prompt offers one day. An end
+# left at yesterday spanned every month between the archive's last bar and today:
+# Start downloaded all of them, and the session the server clamped to the reserved
+# day was not the one the prompt had asked for, so `open` and `next` posted
+# different end boundaries.
+for path, text, needle in ((CLASSIC_WEB, classic_web, "endDate.input.value = date.input.value"),
+                           (BENTO_WEB, bento_web, "endDate.value = date.value")):
+    check(needle in text, f"{path} must seed the end date from the start: a fresh prompt is one day")
+check("end == null -> start.toString()" in state_phone,
+      "the phone must seed its end date from the start, as both dashboards do")
+note = re.search(r"rangeNote\.textContent = (`[^`]*`);", bento_web)
+check(note is not None, "the bento sheet must explain the window it offers")
+if note:
+    check(f"rangeNote.textContent = {note.group(1)};" in classic_web,
+          "the classic dashboard must state its range in the bento sheet's own words")
+check("await runDownload(rangeMonths(downloadFrom, endDate.input.value || date.input.value))" in classic_web,
+      "the classic dashboard must fetch a session its store does not cover when Start is pressed")
+check("await download(rangeMonths(downloadFrom, endDate.value || date.value))" in bento_web,
+      "the bento sheet must fetch a session its store does not cover when Open is pressed")
 
 # ------------------------------------------------- 7. the range helper, executed
 node = shutil.which("node")

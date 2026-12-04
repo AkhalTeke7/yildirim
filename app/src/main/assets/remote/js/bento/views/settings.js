@@ -9,7 +9,7 @@ import {
   activateKey, removeKey,
   getSkills, saveSkill, deleteSkill,
 } from '../actions.js';
-import { createScaleChoices, createStyleChoices } from '../../ui-style.js';
+import { createStyleChoices } from '../../ui-style.js';
 import { createColorPicker } from '../../color-picker.js';
 import {
   applyBentoTheme, BENTO_THEMES, getBentoTheme, getCustomDraft, previewBentoCustom,
@@ -458,9 +458,9 @@ async function appearance(ctx, inSheet = false) {
         el('h2', { class: 'b-s-section__label', text: 'Interface style' }),
         styleChoices),
 
-      el('section', { class: 'b-s-section' },
-        el('h2', { class: 'b-s-section__label', text: 'Display scale' }),
-        createScaleChoices()),
+      // The Display scale section is gone from Bento's Appearance pane: the
+      // browser's own zoom covers the rare case, and the step buttons only
+      // added a control that rescaled the whole document under the pointer.
     ].filter(Boolean);
   }
 

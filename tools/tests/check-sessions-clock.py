@@ -6,7 +6,9 @@ clock:
 
   1. the hand was a 14-unit stub (38 → 52) with a dot on its tip, which floated
      between the second and third session rings and read as a speck rather than
-     as a clock hand;
+     as a clock hand — it is now a shaft from the dial's own hub (20 → 72) tipped
+     with a solid arrowhead pointing at 80, and it is rose, the reference's red
+     hand, instead of the tile's own ink;
   2. tapping a session card drew a white inset rectangle on the tile
      (`box-shadow: inset 0 0 0 2px`), and the phone drew the same box as an
      accent border (`selected = true`);
@@ -59,19 +61,24 @@ for name in ("b-clock__hand-halo", "b-clock__hand", "b-clock__hand-tip"):
     check(f"'{name}'" in kit or f'"{name}"' in kit or name in kit,
           f"the dial draws `{name}`")
 hand = rule(".b-clock__hand")
-check("stroke: var(--on-violet)" in hand, "the needle is drawn in the clock tile's own ink")
+check("stroke: var(--rose)" in hand, "the needle is rose — the reference's red hand, not the tile's own ink")
 check("stroke-linecap: round" in hand, "with a round cap, so it reads as one stroke")
 halo = rule(".b-clock__hand-halo")
+check("stroke: var(--rose)" in halo, "the halo is the same rose, faint")
 check("opacity" in halo and "stroke-width: 7" in halo,
       "the halo is a wide, faint copy of the needle — that is what lifts it off the arcs")
 tip = rule(".b-clock__hand-tip")
-check("fill: var(--on-violet)" in tip, "the bead is the same ink as the needle")
+check("fill: var(--rose)" in tip, "the arrowhead is filled with the shaft's own rose")
 
-# The phone draws the same figure on its own canvas.
-check("px(41f)" in clock and "px(77f)" in clock,
-      "the phone's needle spans the same band (41 → 77 where its rings run 44 → 74)")
-check("copy(alpha = 0.28f)" in clock, "the phone keeps the halo")
-check("px(2.6f)" in clock, "and the tip bead")
+# The phone draws the same figure on its own canvas: a shaft from the hub to 72
+# where its rings run 44 → 74, and a head whose point reaches 80, inside the
+# hour labels at 84.
+check("px(20f)" in clock and "px(72f)" in clock,
+      "the phone's shaft runs from the hub to 72, as the dial's does")
+check("px(80f)" in clock and "px(68f)" in clock,
+      "the phone draws the same arrowhead, its point at 80 inside the hour labels")
+check("b.rose" in clock, "and draws it in rose")
+check("copy(alpha = 0.25f)" in clock, "the phone keeps the halo")
 check("px(38f)" not in clock and "px(52f)" not in clock,
       "the old stub geometry is gone from the phone")
 
@@ -107,5 +114,5 @@ if FAILS:
     for problem in FAILS:
         print(f"  {problem}")
     sys.exit(1)
-print("OK — the sessions clock points with a needle across the rings, a tapped card lifts "
-      "instead of drawing a box, and the rose tile carries its own readable ink")
+print("OK — the sessions clock points with a rose needle from its hub across the rings, a tapped "
+      "card lifts instead of drawing a box, and the rose tile carries its own readable ink")

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.PairMeta
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.ui.bento.BentoGlyphPaths
 import com.pricealert.dossier.ui.components.LineIcon
@@ -196,6 +197,106 @@ private fun PairActionPill(
 @Composable
 private fun Dot(color: Color) {
     Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+}
+
+/** Which feed state the chart card's pill names — the dashboard head's five states. */
+internal enum class ChartFeedState { LIVE, UPDATING, CACHED, ISSUE, WAITING }
+
+/**
+ * Reads the feed the way the dashboard's chart head does: a socket that answered
+ * and is not still loading is live, a failure is an issue, a request in flight is
+ * updating, stored bars with no socket are cached, and nothing at all is waiting.
+ */
+internal fun chartFeedState(snapshot: ChartSnapshot): ChartFeedState {
+    val live = snapshot.status.startsWith("Live", ignoreCase = true) && !snapshot.loading && !snapshot.failed
+    return when {
+        snapshot.failed -> ChartFeedState.ISSUE
+        live -> ChartFeedState.LIVE
+        snapshot.loading -> ChartFeedState.UPDATING
+        snapshot.candles.isNotEmpty() -> ChartFeedState.CACHED
+        else -> ChartFeedState.WAITING
+    }
+}
+
+/**
+ * The Bento chart card's feed pill and its reload control: the dashboard's
+ * `.chart-head__live` pair (feed state, then Refresh) at the end of the timeframe
+ * row, which is where the card names its instrument and its candle width.
+ *
+ * A replay owns the tape while it runs, so the pill says REPLAY and reload waits —
+ * re-asking the socket would paint today's candles over the session being stepped.
+ */
+@Composable
+internal fun ChartFeedControls(
+    snapshot: ChartSnapshot,
+    replaying: Boolean,
+    onReload: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val b = Dossier.bento
+    val state = chartFeedState(snapshot)
+    val label = if (replaying) "REPLAY" else when (state) {
+        ChartFeedState.LIVE -> "LIVE"
+        ChartFeedState.UPDATING -> "UPDATING"
+        ChartFeedState.CACHED -> "CACHED"
+        ChartFeedState.ISSUE -> "FEED ISSUE"
+        ChartFeedState.WAITING -> "WAITING"
+    }
+    val tone = when {
+        replaying -> b.violet to b.onViolet
+        state == ChartFeedState.LIVE -> b.accent to b.onAccent
+        state == ChartFeedState.ISSUE -> b.rose to b.onRose
+        else -> b.surface2 to b.inkSoft
+    }
+    val background = tone.first
+    val foreground = tone.second
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier
+                .clip(Dossier.corner(999.dp))
+                .background(background)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(foreground),
+            )
+            Text(
+                label,
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                letterSpacing = 0.8.sp,
+                color = foreground,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(b.surface2)
+                .border(1.dp, b.hairline, CircleShape)
+                .clickable(enabled = !replaying, onClick = onReload)
+                .semantics { contentDescription = if (replaying) "Replay owns the chart" else "Reload candles" },
+            contentAlignment = Alignment.Center,
+        ) {
+            LineIcon(
+                "refresh",
+                size = 15.dp,
+                tint = if (replaying) b.inkSoft.copy(alpha = 0.4f) else b.inkSoft,
+            )
+        }
+    }
 }
 
 /**

@@ -13,7 +13,9 @@
  *    invisible line down the page.
  *
  * The pool is shared with every other card now, and every ornament — Orkhon
- * included — takes its corner, size and tilt from the same seeded draw.
+ * included — takes its corner, size and tilt from the same seeded draw. A
+ * calendar card carries a *duet* of them: two different marks from that one pool,
+ * in two different corners, both drawn inside the card.
  *
  * npm install --no-save --package-lock=false jsdom@24
  */
@@ -66,7 +68,20 @@ const anchorOf = (node) => {
   const style = node.style;
   return [style.top, style.right, style.bottom, style.left, style.width].join('|');
 };
-const orkhon = drawn.filter((node) => node.classList?.contains('b-motif--orkhon'));
+// A calendar card carries a duet: two marks, each anchored to its own corner and
+// drawn inside the card. Placement is measured on the marks, not on the wrapper.
+const marks = drawn.flatMap((node) => [...node.querySelectorAll('.b-motif')]);
+assert.equal(marks.length, drawn.length * 2, 'every calendar card deals exactly two marks');
+assert(drawn.every((node) => {
+  const pair = [...node.querySelectorAll('.b-motif')].map((mark) => mark.dataset.motif);
+  return pair.length === 2 && pair[0] !== pair[1];
+}), 'the two marks on one card are never the same motif');
+assert.equal(drawn.filter((node) => {
+  const [a, b] = [...node.querySelectorAll('.b-motif')];
+  return [a.style.top, a.style.right, a.style.bottom, a.style.left].join('|')
+    === [b.style.top, b.style.right, b.style.bottom, b.style.left].join('|');
+}).length, 0, 'and never share a corner, or one would sit on top of the other');
+const orkhon = marks.filter((node) => node.classList?.contains('b-motif--orkhon'));
 assert(orkhon.length >= 10, 'Orkhon ornaments are still dealt often');
 const corners = new Set(orkhon.map((node) => [node.style.top, node.style.right, node.style.bottom, node.style.left].join('|')));
 const widths = new Set(orkhon.map((node) => node.style.width));
@@ -116,4 +131,5 @@ assert(leaves.length === 0 || leaves.every((leaf) => leaf.querySelector('svg')),
   'a leaf ornament is still a real drawing');
 view.dispose?.();
 
-console.log('OK — news art draws the whole pool (plants, Orkhon, geometric) and every card places its own');
+console.log('OK — news art draws the whole pool (plants, Orkhon, geometric, badge silhouettes) '
+  + 'and every card places its own duet');

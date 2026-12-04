@@ -1967,6 +1967,11 @@ td.mono-cell {
 .chart-head__details { display: grid; gap: 5px; align-content: center; min-width: 0; }
 .chart-head__ticker { font: 11px 'JetBrains Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chart-head__feed { display: inline-flex; align-items: center; gap: 6px; color: var(--bone); font: 11px 'Inter', sans-serif; white-space: nowrap; }
+/* The LIVE pill and the reload button are one unit: the control that refreshes
+   the feed sits next to the feed's own status. */
+.chart-head__live { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chart-head__live .row { gap: 8px; margin: 0; }
+.chart-card .chart-head__live .button.button--icon { position: relative; width: 40px; height: 40px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
 .chart-head__dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--dim); }
 .chart-head__dot[data-state='live'] { background: var(--up); }
 .chart-head__dot[data-state='warn'] { background: var(--red); }
@@ -2090,7 +2095,8 @@ td.mono-cell {
    this card was designed with, so these rules only ever match inside the scoped
    Classic surface Bento mounts around the shared chart. */
 .b-classic-chart .chart-card .chart-toolbar__tools > .button.button--icon > svg.icon-art,
-.b-classic-chart .chart-card .chart-toolbar__tools > .button.chart-expand-button > svg.icon-art {
+.b-classic-chart .chart-card .chart-toolbar__tools > .button.chart-expand-button > svg.icon-art,
+.b-classic-chart .chart-card .chart-head__live .button.button--icon > svg.icon-art {
   width: 22px; height: 22px;
 }
 .b-classic-chart .chart-card .chart-toolbar__tools > .button:not(.button--icon) > svg.icon-art {

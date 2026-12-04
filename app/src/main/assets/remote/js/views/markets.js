@@ -510,8 +510,6 @@ export default async function marketsView(ctx, container, feature) {
   const chartFeedLabel = el('span', { text: 'Waiting' });
   const chartFeedStatus = el('span', { class: 'chart-head__feed', role: 'status' }, chartFeedDot, chartFeedLabel);
   const settingsButton = iconButton('sliders', { title: 'Chart settings', onClick: openAppearance });
-  const settingsBadge = el('span', { class: 'button__badge', hidden: true });
-  settingsButton.appendChild(settingsBadge);
   // The title is the one `toggleFullChart` restores when the window comes back, so
   // the control says the same thing before and after a round trip.
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
@@ -677,6 +675,11 @@ export default async function marketsView(ctx, container, feature) {
     alertButton.setAttribute('aria-pressed', String(alertPicking));
     toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
   } });
+  // The armed-alert count belongs on the alert control itself: it used to ride
+  // on the chart-settings icon, so the bell never said how many alerts watch
+  // this instrument while an unrelated button carried the number.
+  const alertBadge = el('span', { class: 'button__badge', hidden: true });
+  alertButton.appendChild(alertBadge);
 
 
   // A dedicated rail keeps drawing tools close to the chart in normal and fullscreen views.
@@ -1671,12 +1674,17 @@ export default async function marketsView(ctx, container, feature) {
         instrumentControl?.node || el('label', { class: 'chart-instrument' },
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
           el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
-        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus))),
+        // Refresh lives beside the LIVE pill, not down in the toolbar: the
+        // control that reloads the feed sits next to the feed's own status, in
+        // Classic and in Bento (where the picker carries the pill and only the
+        // button stays visible from this row).
+        el('div', { class: 'chart-head__details' }, chartTicker,
+          el('div', { class: 'chart-head__live' }, chartFeedStatus, chartActions)))),
     el('div', { class: 'chart-commandbar' },
       el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
-          chartActions, settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
+          settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
     chartBody);
   render(container, chartCard);
 
@@ -1958,12 +1966,12 @@ export default async function marketsView(ctx, container, feature) {
     chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
     instrumentControl?.update({ pairs, quotes, current: focusedSnapshot(), replay: replaying && focusedPane === 0 });
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
-    settingsBadge.hidden = armed === 0;
-    settingsBadge.textContent = t(String(armed));
-    settingsButton.title = armed
-      ? `Chart settings · ${armed} armed alert${armed === 1 ? '' : 's'}`
-      : 'Chart settings';
-    settingsButton.setAttribute('aria-label', settingsButton.title);
+    alertBadge.hidden = armed === 0;
+    alertBadge.textContent = t(String(armed));
+    alertButton.title = armed
+      ? `Alert · ${armed} armed alert${armed === 1 ? '' : 's'} on ${snapshot.symbol || 'this instrument'}`
+      : 'Alert';
+    alertButton.setAttribute('aria-label', alertButton.title);
   }
 
   function toggleFullChart(force) {
@@ -2715,6 +2723,26 @@ export default async function marketsView(ctx, container, feature) {
     // A focused extra pane takes the change; the shared chart keeps its route.
     if (focusedPane > 0) {
       const paneIndex = focusedPane;
+      // While a replay owns the card, a pane of the replayed instrument is
+      // another timeframe of the SAME historical moment: switching it used to
+      // post /api/markets/panes/open and pull the live chart — a pane from
+      // today next to a replay from 2009, and no way to view several replay
+      // timeframes at once. Now it only re-points the pane's interval and lets
+      // the replay host re-aggregate its own revealed tape to it.
+      if (replaying) {
+        const entry = paneCharts.get(paneIndex);
+        if (entry && paneFollowsReplay(entry.snapshot)) {
+          entry.snapshot = {
+            ...(entry.snapshot || {}),
+            symbol: entry.snapshot?.symbol || snapshot.liveSymbol || snapshot.symbol,
+            interval: chosen,
+          };
+          entry.label.textContent = paneLabelText(entry.snapshot, paneIndex);
+          await paintReplayPanes();
+          if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); renderHead(); }
+          return true;
+        }
+      }
       chartBusy.style.display = 'flex';
       try {
         const result = await api.post('/api/markets/panes/open', { index: paneIndex, symbol, interval: chosen, bars: Number(historySelect.value || 300) });

@@ -174,6 +174,20 @@ class TradingViewChartFeed(
         connect()
     }
 
+    /**
+     * Re-asks for the candles it is already attached to: the chart card's Refresh.
+     *
+     * [open] ignores a call that changes nothing — that is what keeps a
+     * recomposition from reconnecting the socket — so a deliberate reload detaches
+     * first and then reopens the same symbol, timeframe and bar count.
+     */
+    @Synchronized
+    fun reload() {
+        if (!attached || symbol.isBlank()) return
+        attached = false
+        open(symbol, interval, requestedBars)
+    }
+
     @Synchronized
     fun close() {
         attached = false

@@ -87,12 +87,21 @@ function draw(options = {}, card = trade) {
 }
 
 const drawn = draw();
-for (const expected of ['YILDIRIM / JOURNAL', '2026-11-01', 'GOLD / USD', 'BOS retest · Supply zone', 'LOSS', 'SHORT', 'REALIZED PNL', '-37.50 %', 'STRATEGIES', 'london, retest', 'NOTES', 'A real note', 'JOURNAL CHART', 'TRADE DOSSIER']) {
+for (const expected of ['YILDIRIM / JOURNAL', '2026-11-01', 'GOLD / USD', 'BOS retest · Supply zone', 'LOSS', 'SHORT', 'REALIZED PNL', '-37.50 %', 'STRATEGIES', 'london, retest', 'NOTES', 'A real note', 'TRADE DOSSIER']) {
   assert(drawn.includes(expected), `Card should print ${expected}`);
 }
+assert(!drawn.includes('JOURNAL CHART'), 'the caption strip is gone: the plate carries the chart alone');
 assert(draw({ name: 'Trader' }).includes('Trader'));
 assert(!draw({ name: 'Trader' }).includes('TRADE DOSSIER'), 'The footer shows the name instead of the label');
-assert(draw({ chartLabel: 'برقرار' }).includes('برقرار'));
+assert(!draw({ chartLabel: 'برقرار' }).includes('برقرار'), 'the strip caption is no longer printed');
+// The trader chooses which journal blocks the card prints; the rest stay.
+assert(!draw({ sections: { notes: false } }).includes('A real note'), 'Notes off hides the note block');
+assert(draw({ sections: { notes: false } }).includes('STRATEGIES'), 'Notes off leaves the other blocks');
+assert(!draw({ sections: { strategies: false } }).includes('STRATEGIES'), 'Strategies off hides its cell');
+assert(!draw({ sections: { strategies: false } }).includes('BOS retest · Supply zone'), 'Strategies off leaves the setup line to the timeframe');
+assert(!draw({ sections: { tags: false } }).includes('london, retest'), 'Tags off hides its cell');
+assert(!draw({ sections: { levels: false } }).includes('ENTRY'), 'Levels off hides entry/stop/exit');
+assert(draw({ sections: { strategies: false, tags: false, levels: false, notes: false } }).includes('REALIZED PNL'), 'the result and PnL are the card itself');
 assert(draw({}, { pair: 'EUR / USD', note: '' }).includes('NO CHART ATTACHED'));
 assert(!draw({}, { pair: 'EUR / USD', note: '' }).includes('NOTES'), 'Empty notes hide the block');
 assert(draw({}, { pair: 'EUR / USD', journalDate: '' }).startsWith('YILDIRIM / JOURNAL'), 'Missing date hides just the date');

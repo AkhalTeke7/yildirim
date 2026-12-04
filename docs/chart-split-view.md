@@ -107,7 +107,20 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
   appearance settings; the dashboard applies those settings both to mounted panes
   and to panes created later;
 * `bus.on('panes.update')` feeds the extra charts, `chart.update` keeps feeding
-  pane 0.
+  pane 0;
+* one sheet per instrument across the panes: a commit on any pane
+  (`onDrawingsChange`) is replayed onto every chart of the same symbol — the
+  main chart included, which used to miss a sibling's commit until something
+  refetched its own interval (a fib drawn on the 5m pane never appeared on the
+  1m chart beside it). While a gesture is still moving, `onDrawingsLive`
+  streams the in-progress sheet — draft included — to the siblings once per
+  animation frame, so a fib grows on every timeframe as it is drawn, and a
+  cancelled gesture owes them one final draft-free list;
+* the crosshair travels the same way: the hovered pane reports its timestamp
+  and price through `onHover`, and every sibling of the same symbol paints the
+  guide with `setCrosshairMirror` — a vertical at the same moment, a horizontal
+  at the same price, each with both axis chips on its own scale, so one glance
+  reads where the cursor sits on every timeframe at once.
 
 ## What was actually built
 
@@ -141,7 +154,11 @@ Browser:
   while an extra pane is focused;
 * `dossier.css` — grid columns/rows per layout, a focus ring, a pane label — and
   the wrapper claims the card cell the bare chart used to span (`grid-column: 1 / -1`),
-  or the chart collapses into the card's left column.
+  or the chart collapses into the card's left column;
+* `chart.js` — the receiving end of both mirrors: `onDrawingsLive` reports the
+  sheet mid-gesture, `setMirrorDrawings` wears a sibling's sheet without
+  touching history or selection, and `setCrosshairMirror` paints a sibling's
+  guide when the pointer is elsewhere.
 
 ## Tests
 
@@ -155,7 +172,11 @@ Browser:
 * `tools/tests/remote-dashboard.mjs` — jsdom: the layout button opens a menu of
   six arrangements, picking one mounts the right number of `.chart-grid > .chart`
   canvases (1, 2, 4, 9), `panes.update` labels its own pane, and each canvas keeps
-  the shared appearance when the theme changes or new panes are added.
+  the shared appearance when the theme changes or new panes are added;
+* `tools/tests/chart-split-mirror.mjs` — jsdom: a drag mirrors live (the draft
+  visible before release, one commit on release, a draft-free list on cancel),
+  a mirrored crosshair paints both chips with no local pointer, and a mirrored
+  sheet leaves the undo stack and the commit stream alone.
 
 ## Still open
 

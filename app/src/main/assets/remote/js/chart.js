@@ -245,7 +245,7 @@ export class LiveCandleTransition {
   running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
 }
 
-export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onLevel = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null, overlayHost = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onLevel = null, onDrawingsChange = null, onDrawingsLive = null, onToolChange = null, onSelectionChange = null, overlayHost = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -468,6 +468,9 @@ function saveDrawingStyles() {
     onCancel: () => { textSession = null; schedule(); },
   });
   let cursor = null;
+  // The crosshair of whichever sibling pane the pointer is on: a timestamp and
+  // a price, repainted on this chart's own scale while the pointer is away.
+  let mirrorCross = null;
   const positionTraceCache = new Map();
   let ratio = 1;
   let forcedRatio = 0;
@@ -768,8 +771,43 @@ function saveDrawingStyles() {
     return layoutPoint(event, canvas);
   }
   function pushHistory() { drawingHistory.record(drawings); }
+  /**
+   * What the canvas paints right now: stored drawings with an in-flight edit
+   * applied, the note being typed, and the draft being drawn. Split view mirrors
+   * exactly this list onto the sibling panes while a gesture is still moving.
+   */
+  function visualDrawings() {
+    const changed = editDraft ? new Map(editDraft.map(d => [d.id, d])) : null;
+    let base = changed ? drawings.map(d => changed.get(d.id) || d) : drawings;
+    const typing = textSession?.draft || null;
+    if (typing && textSession.mode === 'edit') {
+      base = base.map(d => (d.id === typing.id ? { ...d, text: typing.text, ...textStyle(typing), color: typing.color } : d));
+    } else if (typing && typing.text.trim()) base = [...base, typing];
+    return draft ? [...base, draft] : base;
+  }
+  // A drag reports itself once per animation frame, not once per pointermove:
+  // the sibling panes only ever paint at frame rate anyway.
+  let liveActive = false;
+  let liveQueued = false;
+  function queueLiveDrawings() {
+    if (!onDrawingsLive || liveQueued) return;
+    liveActive = true;
+    liveQueued = true;
+    window.requestAnimationFrame(() => {
+      liveQueued = false;
+      if (!liveActive) return;
+      onDrawingsLive(visualDrawings().map((d) => ({ ...d })));
+    });
+  }
+  /** A cancelled gesture still owes the mirrors their final, draft-free list. */
+  function endLiveDrawings() {
+    if (!liveActive) return;
+    liveActive = false;
+    onDrawingsLive?.(drawings.map((d) => ({ ...d })));
+  }
   function emitDrawings() {
     dropOrphanText();
+    liveActive = false;
     onDrawingsChange?.(drawings.map((d) => ({ ...d })));
     schedule();
   }
@@ -1419,6 +1457,7 @@ function buildDrawing(kind, a, b) {
         const anchor = pointOf(p.x, p.y);
         draft.t2 = anchor.t; draft.p2 = drawingEndPrice(draft, anchor, event.shiftKey);
         if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
+        queueLiveDrawings();
         schedule();
       }
       const region = regionOf(p.x, p.y);
@@ -1462,9 +1501,12 @@ function buildDrawing(kind, a, b) {
     if (gesture.mode === 'edit') {
       if (Math.hypot(p.x - gesture.x, p.y - gesture.y) >= (gesture.threshold || 4)) gesture.moved = true;
       const point = pointOf(p.x, p.y);
-      if (gesture.moved && point && gesture.start) editDraft = gesture.part.startsWith('group-')
-        ? resizeGroup(gesture.originals, gesture.bounds, gesture.part, point)
-        : gesture.originals.map(d => editDrawing(d, gesture.part, gesture.start, point));
+      if (gesture.moved && point && gesture.start) {
+        editDraft = gesture.part.startsWith('group-')
+          ? resizeGroup(gesture.originals, gesture.bounds, gesture.part, point)
+          : gesture.originals.map(d => editDrawing(d, gesture.part, gesture.start, point));
+        queueLiveDrawings();
+      }
       schedule();
       return;
     }
@@ -1485,6 +1527,7 @@ function buildDrawing(kind, a, b) {
           if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
           if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
         }
+        queueLiveDrawings();
       }
       schedule();
       return;
@@ -1506,6 +1549,7 @@ function buildDrawing(kind, a, b) {
     awaitingSecondPoint = false;
     editDraft = null;
     draftPrice = null;
+    endLiveDrawings();
   }
 
   function endPointer(event) {
@@ -1661,6 +1705,7 @@ function buildDrawing(kind, a, b) {
       } else {
         draft = null;
         awaitingSecondPoint = false;
+        endLiveDrawings();
       }
     }
     gesture = null;
@@ -2781,8 +2826,65 @@ function buildDrawing(kind, a, b) {
     ctx.restore();
   }
 
+  function crosshairChipRect(rx, ry, rw, rh) {
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(rx, ry, rw, rh, 3);
+    else ctx.rect(rx, ry, rw, rh);
+    ctx.fill();
+  }
+
+  /**
+   * The guide of the pane the pointer is on, repeated on its siblings: the same
+   * timestamp and the same price, each chart on its own scale — so one glance
+   * says where the cursor sits on every timeframe at once.
+   */
+  function drawMirroredCrosshair(width) {
+    if (!mirrorCross || !geometry) return;
+    const { plot, band, low, span, xOfTime, yAt } = geometry;
+    const x = xOfTime(mirrorCross.t);
+    const price = mirrorCross.p;
+    const hasPrice = Number.isFinite(price);
+    const y = hasPrice ? yAt(price) : null;
+    const showX = Number.isFinite(x) && x >= plot.left && x <= plot.right;
+    const showY = hasPrice && Number.isFinite(y) && y >= plot.top && y <= plot.bottom;
+    if (!showX && !showY) return;
+    ctx.save();
+    ctx.strokeStyle = style.crosshair;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    if (showX) { ctx.moveTo(crisp(x), plot.top); ctx.lineTo(crisp(x), plot.bottom); }
+    if (showY) { ctx.moveTo(plot.left, crisp(y)); ctx.lineTo(plot.right, crisp(y)); }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = font(12);
+    ctx.textBaseline = 'middle';
+    if (showY) {
+      const { decimals } = priceTicks(low, low + span, band.height);
+      ctx.fillStyle = style.crosshairChip;
+      crosshairChipRect(width - AXIS_WIDTH, y - 10, AXIS_WIDTH - 2, 20, 3);
+      ctx.fillStyle = style.chipText;
+      ctx.textAlign = 'left';
+      ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y + 0.5);
+    }
+    if (showX) {
+      const stamp = new Date(mirrorCross.t).toLocaleString('en-GB', {
+        weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+      }).replace(',', '');
+      const chipW = ctx.measureText(stamp).width + 16;
+      const chipX = Math.max(plot.left, Math.min(plot.right - chipW, x - chipW / 2));
+      ctx.fillStyle = style.crosshairChip;
+      crosshairChipRect(chipX, plot.bottom + 2, chipW, TIME_HEIGHT - 3);
+      ctx.fillStyle = style.chipText;
+      ctx.textAlign = 'center';
+      ctx.fillText(stamp, chipX + chipW / 2, plot.bottom + TIME_HEIGHT / 2 + 1);
+    }
+    ctx.restore();
+  }
+
   function drawCrosshair(width) {
-    if (!cursor || !geometry) return;
+    if (!geometry) return;
+    if (!cursor) { drawMirroredCrosshair(width); return; }
     const { plot, band, start, slot, low, span, timeForIndex } = geometry;
     if (cursor.x < plot.left || cursor.x > plot.right || cursor.y < plot.top || cursor.y > plot.bottom) {
       onHover?.(null);
@@ -2808,16 +2910,10 @@ function buildDrawing(kind, a, b) {
     ctx.setLineDash([]);
 
     const { decimals } = priceTicks(low, low + span, band.height);
-    const roundRect = (rx, ry, rw, rh) => {
-      ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(rx, ry, rw, rh, 3);
-      else ctx.rect(rx, ry, rw, rh);
-      ctx.fill();
-    };
     ctx.font = font(12);
     ctx.textBaseline = 'middle';
     ctx.fillStyle = style.crosshairChip;
-    roundRect(width - AXIS_WIDTH, y - 10, AXIS_WIDTH - 2, 20, 3);
+    crosshairChipRect(width - AXIS_WIDTH, y - 10, AXIS_WIDTH - 2, 20, 3);
     ctx.fillStyle = style.chipText;
     ctx.textAlign = 'left';
     ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y + 0.5);
@@ -2829,7 +2925,7 @@ function buildDrawing(kind, a, b) {
     const chipW = ctx.measureText(stamp).width + 16;
     const chipX = Math.max(plot.left, Math.min(plot.right - chipW, x - chipW / 2));
     ctx.fillStyle = style.crosshairChip;
-    roundRect(chipX, plot.bottom + 2, chipW, TIME_HEIGHT - 3);
+    crosshairChipRect(chipX, plot.bottom + 2, chipW, TIME_HEIGHT - 3);
     ctx.fillStyle = style.chipText;
     ctx.textAlign = 'center';
     ctx.fillText(stamp, chipX + chipW / 2, plot.bottom + TIME_HEIGHT / 2 + 1);
@@ -2868,6 +2964,8 @@ function buildDrawing(kind, a, b) {
         cancelGesture();
         selectDrawing(null);
         cursor = null;
+        // A mirrored guide belongs to one instrument; never carry it across.
+        if (symbolChanged) mirrorCross = null;
         onHover?.(null);
       }
       snapshot = next || snapshot;
@@ -2996,6 +3094,27 @@ function buildDrawing(kind, a, b) {
       drawings = incoming;
       dropOrphanText();
       setSelection([...selectedIds], selectedId);
+      schedule();
+    },
+    /**
+     * A sibling pane's copy of the shared sheet: repaint what is drawn without
+     * touching this chart's undo history, selection or note editor — those
+     * belong to whoever holds the pointer.
+     */
+    setMirrorDrawings(next) {
+      if (gesture?.mode === 'edit') return;
+      drawings = Array.isArray(next) ? next.map((d) => ({ ...d })) : [];
+      schedule();
+    },
+    /** Mirror another pane's crosshair: a timestamp and, when known, a price. */
+    setCrosshairMirror(point) {
+      const next = point && Number.isFinite(point.t)
+        ? { t: point.t, p: Number.isFinite(point.p) ? point.p : null }
+        : null;
+      const unchanged = (next === null && mirrorCross === null)
+        || (next && mirrorCross && next.t === mirrorCross.t && next.p === mirrorCross.p);
+      if (unchanged) return;
+      mirrorCross = next;
       schedule();
     },
     setTool(next) {

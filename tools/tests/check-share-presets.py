@@ -123,7 +123,7 @@ pairs = {
     'headerTop': 'HEADER_TOP', 'pairTop': 'PAIR_TOP', 'setupTop': 'SETUP_TOP', 'pillTop': 'PILL_TOP',
     'pnlLabelTop': 'PNL_LABEL_TOP', 'metaLabelTop': 'META_LABEL_TOP', 'metaTop': 'META_TOP',
     'commentLabelTop': 'NOTES_LABEL_TOP', 'commentTop': 'NOTES_TOP', 'chartTop': 'CHART_TOP',
-    'chartHeight': 'CHART_HEIGHT', 'chartStrip': 'CHART_STRIP', 'footerTop': 'FOOTER_TOP',
+    'chartHeight': 'CHART_HEIGHT', 'footerTop': 'FOOTER_TOP',
     'artW': 'ART_W', 'artH': 'ART_H',
 }
 for web_key, kotlin_key in pairs.items():
@@ -132,15 +132,23 @@ for web_key, kotlin_key in pairs.items():
     assert float(geometry[web_key]) == float(kotlin[kotlin_key]), f'{web_key}/{kotlin_key} drifted'
 assert 'width: 1200' in web and 'height: 934' in web, 'web canvas size drifted'
 
-# The chart panel must clear the footer, and the visible chart strip has to stay
-# the tallest block on the card — that was the bug: a short strip cropped charts.
+# The chart panel must clear the footer and stay the tallest block on the card —
+# that was the bug: a short strip cropped charts. The panel carries the chart
+# alone: the "JOURNAL CHART · 1M" caption strip above it ate 46px of the tallest
+# block for a label the setup line already prints, so both renderers lost it and
+# the screenshot now covers the plate from edge to edge.
 chart_top, chart_height = float(geometry['chartTop']), float(geometry['chartHeight'])
-chart_strip = float(geometry['chartStrip'])
 footer_top = float(geometry['footerTop'])
 assert chart_top + chart_height <= footer_top, 'chart panel runs into the footer'
 assert chart_height >= 340, 'chart panel shrank back to a band that crops charts'
-assert chart_height - chart_strip >= 290, 'chart image strip is too short to show a chart'
 assert chart_height >= float(geometry['pnlLabelTop']), 'chart panel should dominate the card'
+assert 'chartStrip' not in geometry and 'CHART_STRIP' not in kotlin, 'the caption strip is gone from both renderers'
+assert "text('JOURNAL CHART'" not in web and 'text("JOURNAL CHART"' not in native, (
+    'the plate carries the chart alone'
+)
+assert 'const imageTop = BOX.chartTop;' in web and 'val imageTop = TradeCard.CHART_TOP' in native, (
+    'the chart covers the whole plate on both surfaces'
+)
 
 # The chart fills its plate on both surfaces, and the plate is always the card's full
 # width. Both other shapes were wrong in the user's hands: hugging the image left a small

@@ -725,7 +725,11 @@ strategy and tag tiles with individual badges and motifs. Chart evidence has
 captions; notes and the Edit, Share, Copy, Duplicate and Delete actions use saved
 trade data. No placeholder chart replaces missing evidence. Snapshot decoding on
 the phone is bounded and done off the UI thread. `Journal · Share result` keeps
-preview, name, artwork, journal chart, card stock and PNG actions in both UIs.
+preview, name, artwork, journal chart, card stock and PNG actions in both UIs,
+grouped in the journal editor's numbered tinted cards, plus a remembered choice
+of which journal blocks — strategies, tags, levels, notes — the card prints.
+The card's chart plate carries the chart alone: the caption strip above it is
+gone on both renderers, so the screenshot is 46px taller.
 The web editor retains folders, multiple and legacy strategies, optional details,
 image URLs, local uploads and captions, with a six-image limit. Editing retains
 legacy overflow positions, and the phone's API preserves `Analysis` as a direction

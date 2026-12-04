@@ -10,7 +10,12 @@
  *
  * The chart fills the width of its plate, and the plate is the card's full width: a fitted
  * chart left a small card floating in the middle of the paper, and a letterboxed one left
- * the black shoulders that were crossed out.
+ * the black shoulders that were crossed out. The plate carries the chart alone — the
+ * caption strip above it ("JOURNAL CHART · 1M") cost the tallest block on the card 46px
+ * for a label the setup line already prints.
+ *
+ * Which journal blocks the card prints — strategies, tags, levels, notes — is the
+ * trader's choice in every sheet (`SHARE_SECTIONS`); date, pair, result and PnL stay.
  *
  * Every text block comes from a journal field, so a block with no data is simply
  * skipped. Tokens and geometry are mirrored in `JournalShareCard.kt`; keep the
@@ -45,6 +50,44 @@ export function cardTheme(id) {
 /** Backwards-compatible alias: the default stock's tokens. */
 export const CARD_COLORS = CARD_THEMES[DEFAULT_THEME];
 
+/**
+ * The journal blocks the card may print, and the switch each sheet offers for
+ * them. The card is the trader's to compose: a dossier shared as a clean chart
+ * and a result does not have to carry its notes or its tag list. Everything
+ * else — date, pair, result, PnL — is the card's reason to exist and stays.
+ */
+export const SHARE_SECTIONS = Object.freeze([
+  { id: 'strategies', label: 'Strategies' },
+  { id: 'tags', label: 'Tags' },
+  { id: 'levels', label: 'Entry · stop · exit' },
+  { id: 'notes', label: 'Notes' },
+]);
+
+const SECTIONS_KEY = 'yildirim.shareCardSections';
+
+/** The sections the user left on last time; unknown or absent means all of them. */
+export function loadShareSections() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null'); } catch { /* private mode */ }
+  const on = new Set(SHARE_SECTIONS.map((entry) => entry.id));
+  if (Array.isArray(saved)) {
+    const known = saved.filter((id) => on.has(id));
+    return new Set(known.length || saved.length === 0 ? known : [...on]);
+  }
+  return on;
+}
+
+export function saveShareSections(sections) {
+  try { localStorage.setItem(SECTIONS_KEY, JSON.stringify([...(sections || [])])); } catch { /* private mode */ }
+}
+
+/** The renderer takes a plain on/off map; a sheet holds a set of enabled ids. */
+export function shareSectionsObject(sections) {
+  const state = {};
+  for (const entry of SHARE_SECTIONS) state[entry.id] = sections?.has?.(entry.id) ?? true;
+  return state;
+}
+
 const FONT = Object.freeze({
   display: 'Fraunces, Georgia, serif',
   mono: "'JetBrains Mono', ui-monospace, monospace",
@@ -60,7 +103,7 @@ const BOX = Object.freeze({
   pnlLabelTop: 252, pnlTop: 268,
   metaLabelTop: 386, metaTop: 406, metaHeight: 38, metaGap: 20,
   commentLabelTop: 448, commentTop: 462, commentLine: 20, commentLines: 2,
-  chartTop: 508, chartHeight: 340, chartStrip: 46, chartRadius: 26,
+  chartTop: 508, chartHeight: 340, chartRadius: 26,
   footerTop: 854,
   artW: 470, artH: 506,
 });
@@ -99,24 +142,25 @@ function outcomeOf(trade, value) {
  * Everything the card prints, derived from a trade. Missing fields become empty
  * strings so the renderer can hide their blocks without reflowing the card.
  */
-export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = '' } = {}) {
+export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = '', sections = null } = {}) {
+  const on = { strategies: true, tags: true, levels: true, notes: true, ...(sections || {}) };
   const recorded = journalPnl(trade);
   const result = outcomeOf(trade, recorded);
   // A plan may store a projected number, but it is not realised profit or loss.
   const closed = result === 'WIN' || result === 'LOSS' || result === 'BE';
   const value = closed ? recorded : null;
-  const strategies = strategyList(trade);
+  const strategies = on.strategies ? strategyList(trade) : [];
   const timeframeText = clean(trade.timeframe) || clean(timeframe);
   const direction = clean(trade.direction).toUpperCase();
   const amount = value == null
     ? ''
     : `${value > 0 ? '+' : ''}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const meta = [
-    { label: 'STRATEGIES', value: strategies.join(' · ') },
-    { label: 'TAGS', value: clean(trade.tags) },
-    { label: 'ENTRY', value: clean(trade.entry) },
-    { label: 'STOP', value: clean(trade.stop) },
-    { label: closed ? 'EXIT' : 'TARGET', value: clean(closed ? trade.exit : trade.target) },
+    { label: 'STRATEGIES', value: on.strategies ? strategies.join(' · ') : '' },
+    { label: 'TAGS', value: on.tags ? clean(trade.tags) : '' },
+    { label: 'ENTRY', value: on.levels ? clean(trade.entry) : '' },
+    { label: 'STOP', value: on.levels ? clean(trade.stop) : '' },
+    { label: closed ? 'EXIT' : 'TARGET', value: on.levels ? clean(closed ? trade.exit : trade.target) : '' },
   ].filter((cell) => cell.value).slice(0, 3);
   return {
     date: clean(trade.journalDate),
@@ -127,7 +171,7 @@ export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = 
     amount,
     pnlText: amount ? `${amount} %` : '—',
     meta,
-    comment: clean(trade.note),
+    comment: on.notes ? clean(trade.note) : '',
     chartLabel: clean(chartLabel) || timeframeText,
     name: clean(name),
   };
@@ -378,13 +422,13 @@ function drawPill(x, writer, left, top, { label, fill = null, outline = null, co
 // --------------------------------------------------------------------- drawing
 
 export function drawShareCard(canvas, trade, options = {}) {
-  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '', theme = DEFAULT_THEME } = options;
+  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '', theme = DEFAULT_THEME, sections = null } = options;
   const colors = cardTheme(theme);
   canvas.width = CARD.width;
   canvas.height = CARD.height;
   const x = canvas.getContext('2d');
   if (!x) throw new Error('Image export is not supported by this browser.');
-  const model = shareCardModel(trade, { timeframe, chartLabel, name });
+  const model = shareCardModel(trade, { timeframe, chartLabel, name, sections });
   const writer = makeWriter(x);
   const tone = toneOf(model.result, colors);
 
@@ -484,8 +528,11 @@ export function drawShareCard(canvas, trade, options = {}) {
   // the card and keeps the chart's own proportions, so the candles are never squashed; a
   // screenshot much taller than the band is cropped top and bottom, centre first, which
   // is where the price action is.
-  const imageTop = BOX.chartTop + BOX.chartStrip;
-  const imageHeight = BOX.chartHeight - BOX.chartStrip;
+  // The plate carries the chart alone: a caption strip above it ("JOURNAL CHART ·
+  // 1M") ate 46px of the tallest block on the card for a label the setup line
+  // already prints, so the screenshot now covers the plate from edge to edge.
+  const imageTop = BOX.chartTop;
+  const imageHeight = BOX.chartHeight;
   const plateLeft = BOX.left;
   const plateWidth = BOX.contentW;
   roundRect(x, plateLeft, BOX.chartTop, plateWidth, BOX.chartHeight, BOX.chartRadius);
@@ -502,18 +549,6 @@ export function drawShareCard(canvas, trade, options = {}) {
     });
   }
   x.restore();
-  x.fillStyle = colors.chartRule;
-  x.fillRect(plateLeft, imageTop - 1, plateWidth, 1);
-  writer.text('JOURNAL CHART', plateLeft + 26, BOX.chartTop + (BOX.chartStrip - 13) / 2 - 1, {
-    size: 13, tracking: 1.6, color: colors.chartLabel,
-  });
-  if (model.chartLabel) {
-    const rtl = isRtlText(model.chartLabel);
-    writer.text(model.chartLabel, plateLeft + plateWidth - 26, BOX.chartTop + (BOX.chartStrip - 20) / 2 - 2, {
-      size: 20, family: rtl ? FONT.persian : FONT.display, weight: 700,
-      color: colors.chartInk, align: 'right', maxWidth: Math.max(90, plateWidth - 210), minSize: 12, rtl,
-    });
-  }
 
   // 6 — footer
   if (model.name) {
@@ -662,6 +697,8 @@ export async function openShareCard(trade) {
     const artworkRow = el('div', { class: 'share-card-photos share-card-characters' });
     const chartRow = el('div', { class: 'share-card-photos share-card-charts' });
     const themeRow = el('div', { class: 'row row--wrap share-card-themes' });
+    const sectionsRow = el('div', { class: 'row row--wrap share-card-sections' });
+    const sections = loadShareSections();
     const exportBlob = async () => {
       if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
       return new Promise((resolve, reject) => {
@@ -707,6 +744,7 @@ export async function openShareCard(trade) {
         canvas = drawShareCard(el('canvas', { 'aria-label': 'Trade card preview' }), trade, {
           artwork: artworkImage, chart: chartImage, name: enteredName, theme,
           timeframe: chartEntry?.timeframe || '', chartLabel: chartEntry?.caption || '',
+          sections: shareSectionsObject(sections),
         });
         render(preview, canvas);
         save.disabled = share.disabled = false;
@@ -735,6 +773,15 @@ export async function openShareCard(trade) {
         active: theme === entry.id,
         onClick: () => { theme = entry.id; paintChoices(); paint(); },
       })));
+      // Which journal blocks the card prints is the trader's call; the choice
+      // persists, so a clean chart-and-result card stays clean next time.
+      render(sectionsRow, SHARE_SECTIONS.map((entry) => chip(entry.label, {
+        active: sections.has(entry.id),
+        onClick: () => {
+          if (sections.has(entry.id)) sections.delete(entry.id); else sections.add(entry.id);
+          saveShareSections(sections); paintChoices(); paint();
+        },
+      })));
     };
     render(controls,
       field({ label: 'Name on card · optional', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
@@ -743,6 +790,7 @@ export async function openShareCard(trade) {
       el('div', { class: 'row row--wrap' },
         button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } })),
       sectionLabel('', 'Journal chart · bottom'), chartRow,
+      sectionLabel('', 'Card sections · printed on the card'), sectionsRow,
       mono('Trade data — date, pair, result, PnL, strategies, tags and comments — is filled from the journal. Sharing never changes the trade. If system sharing is unavailable, Share PNG downloads the image.'),
       el('div', { class: 'row row--wrap' }, share, save));
     paintChoices(); await paint();

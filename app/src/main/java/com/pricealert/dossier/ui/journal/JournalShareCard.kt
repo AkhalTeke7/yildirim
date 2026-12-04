@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.journal
 import com.pricealert.dossier.ui.theme.corner
 
 import com.pricealert.dossier.ui.bento.BentoCornerClose
+import com.pricealert.dossier.ui.bento.BentoTone
 import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.content.ContentValues
@@ -166,7 +167,6 @@ internal object TradeCard {
     const val NOTES_LINES = 2
     const val CHART_TOP = 508f
     const val CHART_HEIGHT = 340f
-    const val CHART_STRIP = 46f
     const val CHART_RADIUS = 26f
     const val FOOTER_TOP = 854f
     const val ART_W = 470f
@@ -243,14 +243,77 @@ internal data class TradeCardText(
 
 private fun compact(value: String?): String = (value ?: "").replace(Regex("\\s+"), " ").trim()
 
+/**
+ * The journal blocks the card may print, and the switch the share sheet offers
+ * for each — the native twin of `SHARE_SECTIONS` in `share-card.js`. A dossier
+ * shared as a clean chart and a result does not have to carry its notes or its
+ * tag list; date, pair, result and PnL are the card's reason to exist and stay.
+ */
+internal data class TradeCardSections(
+    val strategies: Boolean = true,
+    val tags: Boolean = true,
+    val levels: Boolean = true,
+    val notes: Boolean = true,
+) {
+    fun encode(): String = listOf(
+        "strategies" to strategies,
+        "tags" to tags,
+        "levels" to levels,
+        "notes" to notes,
+    ).filter { it.second }.joinToString(",") { it.first }
+
+    companion object {
+        val ALL = TradeCardSections()
+
+        /** Absent preference means every block; an empty string means none. */
+        fun decode(saved: String?): TradeCardSections = when (saved) {
+            null -> ALL
+            else -> {
+                val on = saved.split(',').map { it.trim() }.toSet()
+                TradeCardSections(
+                    strategies = "strategies" in on,
+                    tags = "tags" in on,
+                    levels = "levels" in on,
+                    notes = "notes" in on,
+                )
+            }
+        }
+    }
+}
+
+/** The sheet's four switches, in the order both surfaces list them. */
+internal val tradeCardSectionChoices: List<Pair<String, String>> = listOf(
+    "strategies" to "Strategies",
+    "tags" to "Tags",
+    "levels" to "Entry · stop · exit",
+    "notes" to "Notes",
+)
+
+internal fun TradeCardSections.isOn(id: String): Boolean = when (id) {
+    "strategies" -> strategies
+    "tags" -> tags
+    "levels" -> levels
+    "notes" -> notes
+    else -> true
+}
+
+internal fun TradeCardSections.toggled(id: String): TradeCardSections = when (id) {
+    "strategies" -> copy(strategies = !strategies)
+    "tags" -> copy(tags = !tags)
+    "levels" -> copy(levels = !levels)
+    "notes" -> copy(notes = !notes)
+    else -> this
+}
+
 /** Same derivation as `shareCardModel()` on the web: only real journal fields. */
 internal fun tradeCardText(
     trade: TradeEntity,
     timeframe: String = "",
     chartLabel: String = "",
     name: String = "",
+    sections: TradeCardSections = TradeCardSections.ALL,
 ): TradeCardText {
-    val strategies = journalStrategies(trade)
+    val strategies = if (sections.strategies) journalStrategies(trade) else emptyList()
     val timeframeText = compact(trade.timeframe).ifBlank { compact(timeframe) }
     val result = journalOutcome(trade)
     // An open plan can contain a projected number, but that is not realised P&L.
@@ -264,16 +327,18 @@ internal fun tradeCardText(
     val pnlUnit = "%"
     val direction = compact(trade.direction).uppercase(Locale.ROOT)
     val meta = buildList {
-        if (strategies.isNotEmpty()) add("STRATEGIES" to strategies.joinToString(" · "))
-        compact(trade.tags).takeIf { it.isNotEmpty() }?.let { add("TAGS" to it) }
-        compact(trade.entry).takeIf { it.isNotEmpty() }?.let { add("ENTRY" to it) }
-        compact(trade.stop).takeIf { it.isNotEmpty() }?.let { add("STOP" to it) }
-        // EXIT is a fill, TARGET is a plan. An entry still open has not filled
-        // anything, so it shows the number it is aiming at under its own label
-        // rather than an EXIT that never happened.
-        val closed = result == "WIN" || result == "LOSS" || result == "BE"
-        val fill = if (closed) compact(trade.exit) else compact(trade.target)
-        fill.takeIf { it.isNotEmpty() }?.let { add((if (closed) "EXIT" else "TARGET") to it) }
+        if (sections.strategies && strategies.isNotEmpty()) add("STRATEGIES" to strategies.joinToString(" · "))
+        if (sections.tags) compact(trade.tags).takeIf { it.isNotEmpty() }?.let { add("TAGS" to it) }
+        if (sections.levels) {
+            compact(trade.entry).takeIf { it.isNotEmpty() }?.let { add("ENTRY" to it) }
+            compact(trade.stop).takeIf { it.isNotEmpty() }?.let { add("STOP" to it) }
+            // EXIT is a fill, TARGET is a plan. An entry still open has not filled
+            // anything, so it shows the number it is aiming at under its own label
+            // rather than an EXIT that never happened.
+            val closed = result == "WIN" || result == "LOSS" || result == "BE"
+            val fill = if (closed) compact(trade.exit) else compact(trade.target)
+            fill.takeIf { it.isNotEmpty() }?.let { add((if (closed) "EXIT" else "TARGET") to it) }
+        }
     }.take(3)
     return TradeCardText(
         date = compact(trade.journalDate),
@@ -284,7 +349,7 @@ internal fun tradeCardText(
         pnlText = if (amount.isEmpty()) "—" else "$amount $pnlUnit",
         hasPnl = amount.isNotEmpty(),
         meta = meta,
-        notes = compact(trade.note),
+        notes = if (sections.notes) compact(trade.note) else "",
         chartLabel = compact(chartLabel).ifBlank { timeframeText },
         name = compact(name),
     )
@@ -598,12 +663,13 @@ internal fun renderTradeCard(
     timeframe: String = "",
     chartLabel: String = "",
     theme: String = TradeCard.DEFAULT_THEME,
+    sections: TradeCardSections = TradeCardSections.ALL,
 ): Bitmap {
     val bitmap = Bitmap.createBitmap(TradeCard.WIDTH, TradeCard.HEIGHT, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val colors = TradeCard.theme(theme)
     val painter = CardPainter(context, canvas, colors)
-    val model = tradeCardText(trade, timeframe, chartLabel, name)
+    val model = tradeCardText(trade, timeframe, chartLabel, name, sections)
     // `first` paints the PnL on cream, `second`/`third` the smaller badge on its tint.
     val tone = when (model.result) {
         "WIN" -> Triple(colors.win, colors.winInk, colors.winPill)
@@ -695,8 +761,12 @@ internal fun renderTradeCard(
     }
 
     // 5 — journal chart plate (the largest element on the card)
-    val imageTop = TradeCard.CHART_TOP + TradeCard.CHART_STRIP
-    val slotHeight = TradeCard.CHART_HEIGHT - TradeCard.CHART_STRIP
+    //
+    // The plate carries the chart alone: a caption strip above it ("JOURNAL CHART ·
+    // 1M") ate 46px of the tallest block on the card for a label the setup line
+    // already prints, so the screenshot now covers the plate from edge to edge.
+    val imageTop = TradeCard.CHART_TOP
+    val slotHeight = TradeCard.CHART_HEIGHT
     val chart = if (chartSrc.isNotBlank()) {
         requireNotNull(loadTradeImage(context, chartSrc)) { "Could not load the selected chart." }
     } else {
@@ -749,19 +819,6 @@ internal fun renderTradeCard(
         )
     }
     canvas.restore()
-    canvas.drawRect(
-        plateLeft, imageTop - 1f, plateLeft + plateWidth, imageTop,
-        Paint().apply { color = colors.chartRule },
-    )
-    painter.text("JOURNAL CHART", plateLeft + 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 13f) / 2f - 1f, 13f, tracking = 1.6f, color = colors.chartLabel)
-    if (model.chartLabel.isNotEmpty()) {
-        val rtl = isRtlText(model.chartLabel)
-        painter.text(
-            model.chartLabel, plateLeft + plateWidth - 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 20f) / 2f - 2f, 20f,
-            if (rtl) CardPainter.Family.PERSIAN else CardPainter.Family.SERIF, 700, colors.chartInk,
-            align = Paint.Align.RIGHT, maxWidth = maxOf(90f, plateWidth - 210f), minSize = 12f, rtl = rtl,
-        )
-    }
 
     // 6 — footer
     if (model.name.isNotEmpty()) {
@@ -809,6 +866,10 @@ fun JournalShareDialog(
     var selectedChart by remember(trade.id) { mutableStateOf(sources.firstOrNull()?.src.orEmpty()) }
     var displayName by remember(trade.id) { mutableStateOf("") }
     var theme by remember(trade.id) { mutableStateOf(TradeCard.DEFAULT_THEME) }
+    // Which journal blocks the card prints is the trader's call, remembered on
+    // the device: a clean chart-and-result card stays clean next time.
+    val sectionPrefs = remember(context) { context.getSharedPreferences("share_card_sections", Context.MODE_PRIVATE) }
+    var sections by remember { mutableStateOf(TradeCardSections.decode(sectionPrefs.getString("sections", null))) }
     var saving by remember(trade.id) { mutableStateOf(false) }
     var savedMessage by remember(trade.id) { mutableStateOf("") }
     var rendered by remember(trade.id) { mutableStateOf<Bitmap?>(null) }
@@ -821,7 +882,7 @@ fun JournalShareDialog(
     }.orEmpty()
     val chartCaption = chartRef?.caption.orEmpty()
 
-    LaunchedEffect(trade, displayName, selectedArtwork, selectedChart, theme) {
+    LaunchedEffect(trade, displayName, selectedArtwork, selectedChart, theme, sections) {
         rendered = null
         error = null
         kotlinx.coroutines.delay(100) // Coalesce typing before decoding/drawing a new preview.
@@ -836,6 +897,7 @@ fun JournalShareDialog(
                     timeframe = chartTimeframe,
                     chartLabel = chartCaption,
                     theme = theme,
+                    sections = sections,
                 )
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -909,65 +971,105 @@ fun JournalShareDialog(
                 label = "Name on card · optional",
                 placeholder = "Your name or handle",
             )
-            MonoLabel("INK ARTWORK · RIGHT SIDE", palette.dim)
-            ShareArtworkPicker(artworks, selectedArtwork, selectedInk) { selectedArtwork = it }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (bento) {
-                    BentoChoiceChip("No artwork", selectedArtwork.isBlank(), selectedInk) { selectedArtwork = "" }
-                } else {
-                    DossierButton("No artwork", { selectedArtwork = "" }, variant = ButtonVariant.GHOST)
+            // One numbered, tinted card per group in Bento — the same language the
+            // trade editor groups its fields in — and the classic flat labels where
+            // the sheet is classic.
+            val toggleSection: (String) -> Unit = { id ->
+                sections = sections.toggled(id)
+                sectionPrefs.edit().putString("sections", sections.encode()).apply()
+            }
+            val artworkGroup = @Composable {
+                ShareArtworkPicker(artworks, selectedArtwork, selectedInk) { selectedArtwork = it }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (bento) {
+                        BentoChoiceChip("No artwork", selectedArtwork.isBlank(), selectedInk) { selectedArtwork = "" }
+                    } else {
+                        DossierButton("No artwork", { selectedArtwork = "" }, variant = ButtonVariant.GHOST)
+                    }
                 }
             }
-            MonoLabel("JOURNAL CHART · BOTTOM", palette.dim)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                sources.forEachIndexed { index, image ->
-                    val selected = image.src == selectedChart
-                    val slotLabel = when (image.slot ?: index) {
-                        0 -> "01 – 1MIN chart"
-                        1 -> "02 – 15MIN chart"
-                        2 -> "03 – 1H chart"
-                        else -> "JOURNAL IMAGE ${index + 1}"
-                    }
-                    if (bento) {
-                        BentoChoiceChip(slotLabel, selected, selectedInk) { selectedChart = image.src }
-                    } else {
-                        Box(
-                            Modifier.clip(Dossier.corner(7.dp))
-                                .background(palette.panel)
-                                .border(1.dp, if (selected) palette.red else palette.line, Dossier.corner(7.dp))
-                                .clickable { selectedChart = image.src }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                slotLabel, color = if (selected) palette.bone else palette.muted,
-                                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1,
-                            )
+            val chartGroup = @Composable {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    sources.forEachIndexed { index, image ->
+                        val selected = image.src == selectedChart
+                        val slotLabel = when (image.slot ?: index) {
+                            0 -> "01 – 1MIN chart"
+                            1 -> "02 – 15MIN chart"
+                            2 -> "03 – 1H chart"
+                            else -> "JOURNAL IMAGE ${index + 1}"
+                        }
+                        if (bento) {
+                            BentoChoiceChip(slotLabel, selected, selectedInk) { selectedChart = image.src }
+                        } else {
+                            Box(
+                                Modifier.clip(Dossier.corner(7.dp))
+                                    .background(palette.panel)
+                                    .border(1.dp, if (selected) palette.red else palette.line, Dossier.corner(7.dp))
+                                    .clickable { selectedChart = image.src }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    slotLabel, color = if (selected) palette.bone else palette.muted,
+                                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1,
+                                )
+                            }
                         }
                     }
-                }
-                if (bento) {
-                    BentoChoiceChip("No chart", selectedChart.isBlank(), selectedInk) { selectedChart = "" }
-                } else {
-                    DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
+                    if (bento) {
+                        BentoChoiceChip("No chart", selectedChart.isBlank(), selectedInk) { selectedChart = "" }
+                    } else {
+                        DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
+                    }
                 }
             }
             // The stock changes paper and ink together; the chart is always printed whole.
-            MonoLabel("CARD STOCK", palette.dim)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TradeCard.themes.forEach { stock ->
-                    if (bento) {
-                        BentoStockChip(stock, theme == stock.id, selectedInk) { theme = stock.id }
-                    } else {
-                        TradeCardChip(stock.label.uppercase(Locale.ROOT), theme == stock.id) { theme = stock.id }
+            val stockGroup = @Composable {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TradeCard.themes.forEach { stock ->
+                        if (bento) {
+                            BentoStockChip(stock, theme == stock.id, selectedInk) { theme = stock.id }
+                        } else {
+                            TradeCardChip(stock.label.uppercase(Locale.ROOT), theme == stock.id) { theme = stock.id }
+                        }
                     }
                 }
+            }
+            val sectionsGroup = @Composable {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    tradeCardSectionChoices.forEach { (id, choiceLabel) ->
+                        val on = sections.isOn(id)
+                        if (bento) {
+                            BentoChoiceChip(choiceLabel, on, selectedInk) { toggleSection(id) }
+                        } else {
+                            TradeCardChip(choiceLabel.uppercase(Locale.ROOT), on) { toggleSection(id) }
+                        }
+                    }
+                }
+            }
+            if (bento) {
+                BentoGradientCard(BentoTone.VIOLET, "01", "image", "Ink artwork · right side") { artworkGroup() }
+                BentoGradientCard(BentoTone.TEAL, "02", "candles", "Journal chart · bottom") { chartGroup() }
+                BentoGradientCard(BentoTone.RUST, "03", "palette", "Card stock") { stockGroup() }
+                BentoGradientCard(BentoTone.INK, "04", "dossierNote", "Card sections · printed on the card") { sectionsGroup() }
+            } else {
+                MonoLabel("INK ARTWORK · RIGHT SIDE", palette.dim)
+                artworkGroup()
+                MonoLabel("JOURNAL CHART · BOTTOM", palette.dim)
+                chartGroup()
+                MonoLabel("CARD STOCK", palette.dim)
+                stockGroup()
+                MonoLabel("CARD SECTIONS · PRINTED ON THE CARD", palette.dim)
+                sectionsGroup()
             }
             Text(
                 "Date, pair, result, PnL, strategies, tags and notes come from the journal. " +

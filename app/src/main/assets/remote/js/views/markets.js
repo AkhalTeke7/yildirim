@@ -1210,7 +1210,10 @@ export default async function marketsView(ctx, container, feature) {
       byId.set(d.id, { ...cached, ...d });
     });
     (local || []).forEach((d) => {
-      if (!byId.has(d.id) && (!chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d);
+      // In split view the sheet is one per instrument: a drawing a sibling pane
+      // synced stays on every pane, even though the phone files it under the
+      // single interval it was drawn on.
+      if (!byId.has(d.id) && (paneLayout.count > 1 || !chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d);
     });
     return [...byId.values()];
   }
@@ -1596,7 +1599,13 @@ export default async function marketsView(ctx, container, feature) {
     onAlert: reviewAlert,
     onBoxAlert: (box) => openObjectMenu(box ? { ...box, kind: 'box' } : null),
     onLevel: (level) => openObjectMenu(level),
-    onDrawingsChange: persistDrawings,
+    onDrawingsChange: (list) => {
+      mirrorDrawings(chart, snapshot.symbol, list, false);
+      persistDrawings(list);
+    },
+    // A drag in progress repaints the siblings frame by frame, without touching
+    // storage or the phone; only the committed sheet is persisted and synced.
+    onDrawingsLive: (list) => mirrorDrawings(chart, snapshot.symbol, list, true),
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing, selection = [], reason = 'tap') => {
       selectedDrawing = drawing;
@@ -1614,6 +1623,7 @@ export default async function marketsView(ctx, container, feature) {
       clampDmenu();
     },
     onHover: (hover) => {
+      mirrorHover(chart, snapshot.symbol, hover);
       if (!hover) {
         render(chartCrosshair, '');
         return;
@@ -1994,7 +2004,9 @@ export default async function marketsView(ctx, container, feature) {
         }
       } catch { /* private mode */ }
     }
-    chart.setDrawings(pending || mergeDrawings(drawings, local));
+    const sheet = pending || mergeDrawings(drawings, local);
+    if (paneLayout.count > 1) applySymbolDrawings(snapshot.symbol, sheet);
+    else chart.setDrawings(sheet);
     // Retry an interrupted/failed write after the dashboard is reopened.
     if (savedPending && !pendingDrawings.has(key)) persistDrawings(pending || local);
   }
@@ -2436,12 +2448,57 @@ export default async function marketsView(ctx, container, feature) {
       if (!disposed && version === drawingFetchVersion && paneDrawingKey(pane) === key && !pendingDrawings.has(key) && Array.isArray(result.drawings)) {
         const entry = [...paneCharts.values()].find(e => e.snapshot?.symbol === pane.symbol && e.snapshot?.interval === pane.interval);
         const local = (() => { try { const raw = localStorage.getItem(key); const arr = raw ? JSON.parse(raw) : []; return Array.isArray(arr) ? arr : []; } catch { return []; } })();
-        const merged = (() => { const known = syncedIds(key); const byId = new Map(); (result.drawings || []).forEach((d) => { const cached = local.find(item => item.id === d.id); byId.set(d.id, { ...cached, ...d }); }); local.forEach((d) => { if (!byId.has(d.id) && (!chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d); }); return [...byId.values()]; })();
-        // Find pane chart that owns this key
-        for (const e of paneCharts.values()) { if (paneDrawingKey(e.snapshot) === key) e.chart.setDrawings(merged); }
+        const merged = (() => { const known = syncedIds(key); const byId = new Map(); (result.drawings || []).forEach((d) => { const cached = local.find(item => item.id === d.id); byId.set(d.id, { ...cached, ...d }); }); local.forEach((d) => { if (!byId.has(d.id) && (paneLayout.count > 1 || !chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d); }); return [...byId.values()]; })();
+        // One sheet per instrument: in split view every pane of that symbol —
+        // the main chart included — shows the reconciled list.
+        if (paneLayout.count > 1) applySymbolDrawings(pane.symbol, merged);
+        else for (const e of paneCharts.values()) { if (paneDrawingKey(e.snapshot) === key) e.chart.setDrawings(merged); }
         rememberSynced(key, result.drawings);
       }
     } catch {}
+  }
+  /**
+   * Split view is one instrument read at several timeframes, so a drawing sheet
+   * belongs on every pane that shows that instrument — the main chart included,
+   * which used to miss whatever a sibling pane committed until something
+   * happened to refetch its own interval (a fib drawn on the 5m pane never
+   * reached the 1m chart beside it).
+   */
+  function applySymbolDrawings(symbol, list) {
+    if (!symbol || !Array.isArray(list)) return;
+    if (snapshot.symbol === symbol) chart.setDrawings(list);
+    for (const entry of paneCharts.values()) {
+      if (entry.snapshot?.symbol === symbol) entry.chart.setDrawings(list);
+    }
+  }
+  /** Replay one chart's sheet onto its siblings; the owner keeps its own copy. */
+  function mirrorDrawings(source, symbol, list, mirrorOnly) {
+    if (!symbol || !Array.isArray(list)) return;
+    if (source !== chart && snapshot.symbol === symbol) {
+      if (mirrorOnly && typeof chart.setMirrorDrawings === 'function') chart.setMirrorDrawings(list);
+      else chart.setDrawings(list);
+    }
+    for (const entry of paneCharts.values()) {
+      if (entry.chart === source || entry.snapshot?.symbol !== symbol) continue;
+      if (mirrorOnly && typeof entry.chart.setMirrorDrawings === 'function') entry.chart.setMirrorDrawings(list);
+      else entry.chart.setDrawings(list);
+    }
+  }
+  /**
+   * The crosshair travels with the pointer: whichever pane is hovered sends its
+   * timestamp and price to every sibling of the same instrument, so the guide
+   * lines and both axis chips answer on all of them at once, in real time.
+   */
+  function mirrorHover(source, symbol, hover) {
+    if (!symbol) return;
+    const point = hover && hover.candle
+      ? { t: hover.candle.t, p: Number.isFinite(hover.price) ? hover.price : null }
+      : null;
+    if (hover && !point) return;
+    if (source !== chart && snapshot.symbol === symbol) chart.setCrosshairMirror?.(point);
+    for (const entry of paneCharts.values()) {
+      if (entry.chart !== source && entry.snapshot?.symbol === symbol) entry.chart.setCrosshairMirror?.(point);
+    }
   }
   function ensurePane(index) {
     let entry = paneCharts.get(index);
@@ -2456,7 +2513,12 @@ export default async function marketsView(ctx, container, feature) {
     const paneChart = createChart(root, {
       overlayHost: paneGrid,
       onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null),
-      onDrawingsChange: (list) => persistDrawingsForPane(entry.snapshot, list),
+      onDrawingsChange: (list) => {
+        mirrorDrawings(entry.chart, entry.snapshot?.symbol, list, false);
+        persistDrawingsForPane(entry.snapshot, list);
+      },
+      onDrawingsLive: (list) => mirrorDrawings(entry.chart, entry.snapshot?.symbol, list, true),
+      onHover: (hover) => mirrorHover(entry.chart, entry.snapshot?.symbol, hover),
       onToolChange: selectDrawingTool,
       onSelectionChange: (drawing, selection = [], reason = 'tap') => {
         // Share global selection but show menu per pane

@@ -92,8 +92,8 @@ if routes:
     need(routes, 'post("panes/layout")', "FeatureRoutes.kt")
     need(routes, 'post("panes/open")', "FeatureRoutes.kt")
     need(routes, "ChartPaneLayout.of(requested)", "FeatureRoutes.kt")
-    need(routes, "deps.app.chartPanes.setLayout(layout)", "FeatureRoutes.kt")
-    need(routes, "deps.app.chartPanes.open(index, meta.symbol, interval, bars)", "FeatureRoutes.kt")
+    need(routes, "deps.app.webChartPanes.setLayout(layout)", "FeatureRoutes.kt")
+    need(routes, "deps.app.webChartPanes.open(index, meta.symbol, interval, bars)", "FeatureRoutes.kt")
     need(routes, "private fun panesJson(panes: ChartPanes): JSONObject", "FeatureRoutes.kt")
     need(routes, '.put("count", layout.count)', "FeatureRoutes.kt")
     need(routes, '.put("columns", layout.columns)', "FeatureRoutes.kt")
@@ -118,7 +118,7 @@ sync = read(APP / "remote/RemoteSync.kt")
 if sync:
     need(sync, "collectPanes()", "RemoteSync.kt")
     need(sync, 'sockets.broadcast(\n                                "panes.update",', "RemoteSync.kt")
-    need(sync, "app.chartPanes.extra.collectLatest", "RemoteSync.kt")
+    need(sync, "app.webChartPanes.extra.collectLatest", "RemoteSync.kt")
     need(sync, ".put(\"index\", offset + 1)", "RemoteSync.kt")
     if "            collectPanes()," not in sync:
         problems.append("RemoteSync.kt: collectPanes() is not started with the other collectors")
@@ -164,8 +164,8 @@ if screen:
         "for (column in 0 until layout.columns)",
         "panes: List<PaneIndicatorUi>",
         "val paneUi = panes.getOrNull(index)",
-        "PaneChart(primary, 0, style, paneUi, tool, onTool, settings, onDrawings)",
-        "FeedPane(extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings)",
+        "primary, 0, style, paneUi, tool, onTool, settings, onDrawings,",
+        "extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings,",
     ):
         if needle not in grid:
             problems.append(f"MarketsScreen.kt: SplitChartGrid is missing `{needle}`")
@@ -221,7 +221,14 @@ if markets:
         # a pane is fully drawable with its own sheet.
         "const paneChart = createChart(root, {",
         "onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null)",
-        "onDrawingsChange: (list) => persistDrawingsForPane(entry.snapshot, list)",
+        "persistDrawingsForPane(entry.snapshot, list)",
+        # One sheet per instrument: a commit or a live drag on any pane repaints
+        # every sibling of the same symbol, main chart included.
+        "function mirrorDrawings(source, symbol, list, mirrorOnly)",
+        "function applySymbolDrawings(symbol, list)",
+        # The hovered pane's crosshair answers on all of its siblings.
+        "function mirrorHover(source, symbol, hover)",
+        "onHover: (hover) => mirrorHover(entry.chart, entry.snapshot?.symbol, hover)",
         "onToolChange: selectDrawingTool",
         "const objectMenu = el('div', {",
         "onLevel: (level) => openObjectMenu(level)",
@@ -237,6 +244,19 @@ if markets:
     # The card must hold the grid, not the bare chart root, or extra panes never show.
     if "    chartRoot);" in markets:
         problems.append("markets.js: the chart card still mounts chartRoot instead of paneGrid")
+
+chart = read(WEB / "js/chart.js")
+if chart:
+    # A gesture reports itself while it moves, and a pane can wear another
+    # pane's crosshair: the two primitives the split view mirrors with.
+    for needle in (
+        "function queueLiveDrawings()",
+        "function endLiveDrawings()",
+        "function drawMirroredCrosshair(width)",
+        "setMirrorDrawings(next)",
+        "setCrosshairMirror(point)",
+    ):
+        need(chart, needle, "chart.js")
 
 css = read(WEB / "styles/dossier.css")
 if css:

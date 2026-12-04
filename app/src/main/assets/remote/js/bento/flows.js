@@ -20,7 +20,8 @@ import {
 } from './actions.js';
 import { ADMIN_WORKER_ORIGIN, parseArticle, trackArticleAction, workerImageSrc } from '../views/inbox-article.js';
 import {
-  CARD_THEMES, DEFAULT_THEME, drawShareCard, readShareImage, shareChartSrc, shareSlotTimeframe,
+  CARD_THEMES, DEFAULT_THEME, SHARE_SECTIONS, drawShareCard, loadShareSections, readShareImage,
+  saveShareSections, shareChartSrc, shareSectionsObject, shareSlotTimeframe,
 } from '../share-card.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { captureTimeframeImages } from '../timeframe-capture.js';
@@ -37,7 +38,7 @@ import {
   nextSpeed, normalizeMinutes, lastCompleteDay, rangeMonths, DOWNLOAD_SENTENCE,
 } from '../replay-timeframes.js';
 import {
-  btn, chip, continuous, crumb, el, eyebrow, flower, hint, icon, input, label, mono, numberTile, openSheet, render,
+  btn, chip, circleBtn, continuous, crumb, el, eyebrow, flower, hint, icon, input, label, mono, numberTile, openSheet, render,
   scrollRow, select, svgEl, textarea, tickSvg, tile, titleRow, candleChart, bar, toast,
 } from './kit.js';
 
@@ -69,6 +70,20 @@ function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The numbered tinted card every Bento journal surface groups its controls in:
+ * the trade editor, the share sheet. The badge is drawn the way the handset
+ * draws it — the sheet's silhouette for that drawing with the mark printed on
+ * it, not a bare glyph on a rounded square — and only the pair comes from the
+ * card's tone, in CSS.
+ */
+function sendCard(number, tone, glyph, title, ...children) {
+  return el('section', { class: `b-send-card b-send-card--${tone} b-send-card--wide` },
+    el('div', { class: 'b-send-card__top' }, el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, icon(glyph, 34, { tone: 'quiet' })),
+      el('span', { class: 'b-send-card__index', text: number })),
+    el('div', { class: 'b-send-card__label', text: title }), ...children);
 }
 
 /** Classic's journal editor validation and payload, on a Bento sheet. */
@@ -137,13 +152,18 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     appendImage(source); imageLink.value = ''; error.textContent = ''; paintImages();
   }
   function paintImages() {
+    // The remove control is a corner mark on the photo itself, the way a photo
+    // grid dismisses one — a pale pill under the caption read as a fourth field
+    // of the tile and pushed the caption away from its picture.
     render(imageRow, ...draft.images.map((image, index) => tile({ pad: 'sm', class: 'b-journal-editor-image' },
-      el('img', { src: journalImageUrl(image), alt: image.caption || `Chart ${index + 1}`,
-        style: { width: '100%', borderRadius: '10px' } }),
+      el('div', { class: 'b-journal-editor-image__shot' },
+        el('img', { src: journalImageUrl(image), alt: image.caption || `Chart ${index + 1}`,
+          style: { width: '100%', borderRadius: '10px' } }),
+        circleBtn('trash', { size: 'sm', class: 'b-journal-editor-image__remove',
+          label: `Remove chart ${index + 1}`,
+          onClick: () => { draft.images.splice(index, 1); paintImages(); } })),
       input({ value: image.caption, label: `Caption ${index + 1}`, placeholder: 'Chart caption', maxlength: 120,
-        onInput: (value) => { image.caption = value; } }),
-      btn('Remove', { sm: true, variant: 'quiet', ariaLabel: `Remove chart ${index + 1}`,
-        onClick: () => { draft.images.splice(index, 1); paintImages(); } }))));
+        onInput: (value) => { image.caption = value; } }))));
   }
   function paintStrategies() {
     // Deleted catalog entries still belong to older trades and remain editable.
@@ -222,23 +242,12 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     await reload?.();
   }
 
-  // The card's mark, drawn the way the handset draws it: the sheet's silhouette
-  // for that drawing with the mark printed on it, not a bare glyph on a rounded
-  // square. The phone's sheet is the approved reference for this page, and it
-  // leaves the silhouette to the drawing itself — an octagon for `image`, a
-  // squircle for `clock`, a bloom for `share` — so nothing here overrides it;
-  // only the pair comes from the card's tone, in CSS.
-  const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });
-
   // New and edited dossiers share the exact same "Send to journal" card
   // language: one numbered set of tinted tiles, the same fields, validation
   // and payload. The chart capture is optional; no chart or result is invented.
   sheet.panel.classList.add('b-send-sheet', 'b-new-trade-sheet');
   sheet.root.classList.add('b-send-journal');
-  const card = (number, tone, glyph, title, ...children) => el('section', { class: `b-send-card b-send-card--${tone} b-send-card--wide` },
-    el('div', { class: 'b-send-card__top' }, el('span', { class: 'b-send-card__badge', 'aria-hidden': 'true' }, sendBadge(glyph)),
-      el('span', { class: 'b-send-card__index', text: number })),
-    el('div', { class: 'b-send-card__label', text: title }), ...children);
+  const card = sendCard;
   const addStrategy = async () => {
     const name = fields.quickStrategy.value.trim(); if (!name) return;
     const answer = await report(ctx, () => createStrategy(name), 'Strategy added');
@@ -401,9 +410,11 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
   const artworkRow = scrollRow();
   const chartRow = el('div', { class: 'b-share-charts' });
   const noArtworkRow = el('div', { class: 'b-share-standalone' });
+  const sectionsRow = el('div', { class: 'b-row b-row--wrap' });
   const nameField = input({ label: 'Name on card · optional', placeholder: 'Name on card · optional' });
   let closed = false, version = 0, canvas = null, cleaned = false;
   let theme = DEFAULT_THEME, name = '', artwork = '', chartEntry = null;
+  const sections = loadShareSections();
   let artworkEntries = [], chartEntries = [];
   const cleanup = () => {
     if (cleaned) return;
@@ -482,6 +493,7 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
       canvas = drawShareCard(el('canvas', { class: 'b-share-canvas', 'aria-label': 'Trade card preview' }), trade, {
         artwork: artworkImage, chart: chartImage, name: enteredName, theme,
         timeframe: chartEntry?.timeframe || '', chartLabel: chartEntry?.caption || '',
+        sections: shareSectionsObject(sections),
       });
       render(preview, canvas);
       save.disabled = share.disabled = false;
@@ -503,17 +515,24 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
       () => { chartEntry = entry; paintChoices(); paint(); }));
     render(chartRow, ...chartPills, pill('No chart', !chartEntry,
       () => { chartEntry = null; paintChoices(); paint(); }));
+    // Which journal blocks the card prints is the trader's call; the choice is
+    // remembered, so a clean chart-and-result card stays clean next time.
+    render(sectionsRow, ...SHARE_SECTIONS.map((entry) => pill(entry.label, sections.has(entry.id),
+      () => {
+        if (sections.has(entry.id)) sections.delete(entry.id); else sections.add(entry.id);
+        saveShareSections(sections); paintChoices(); paint();
+      })));
   };
+  // The same numbered, tinted cards the journal editor groups its fields in:
+  // the sheet is one more Bento surface, not a flat form beside one.
   sheet.repaint(
     preview,
     nameField,
-    label('INK ARTWORK · RIGHT SIDE'),
-    artworkRow,
-    noArtworkRow,
-    label('JOURNAL CHART · BOTTOM'),
-    chartRow,
-    label('CARD STOCK'),
-    themeRow,
+    el('div', { class: 'b-send-grid b-send-grid--stack' },
+      sendCard('01', 'violet', 'image', 'Ink artwork · right side', artworkRow, noArtworkRow),
+      sendCard('02', 'teal', 'candles', 'Journal chart · bottom', chartRow),
+      sendCard('03', 'amber', 'palette', 'Card stock', themeRow),
+      sendCard('04', 'ink', 'dossierNote', 'Card sections · printed on the card', sectionsRow)),
     hint('Date, pair, result, PnL, strategies, tags and notes come from the journal. Artwork is bundled offline. Sharing never changes the trade.', 'b-share-note'),
     el('div', { class: 'b-share-actions' }, share, save),
     error);

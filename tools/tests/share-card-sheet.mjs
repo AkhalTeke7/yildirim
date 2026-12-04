@@ -117,6 +117,32 @@ check('Bento lists the chart it can read', () => {
   const pill = [...sheet.panel.querySelectorAll('.b-share-pill')].map((node) => node.textContent).join('|');
   assert.match(pill, /01 – 1MIN chart/);
 });
+// The sheet is one more Bento surface: the journal editor's numbered tinted
+// cards, not a flat form of labels beside one.
+check('Bento groups the controls in numbered cards', () => {
+  const cards = [...sheet.panel.querySelectorAll('.b-send-card')].map((node) => node.textContent);
+  assert.ok(cards.length >= 4, `expected the numbered cards, got ${cards.length}`);
+  const joined = cards.join('|');
+  assert.match(joined, /Ink artwork/i);
+  assert.match(joined, /Journal chart/i);
+  assert.match(joined, /Card stock/i);
+  assert.match(joined, /Card sections/i);
+});
+check('the section switches persist and repaint', () => {
+  const find = () => [...sheet.panel.querySelectorAll('.b-send-card .b-share-pill')]
+    .find((node) => node.textContent.trim() === 'Notes');
+  const notes = find();
+  assert.ok(notes, 'no Notes switch');
+  assert.equal(notes.getAttribute('aria-pressed'), 'true');
+  notes.click();
+  const saved = JSON.parse(window.localStorage.getItem('yildirim.shareCardSections') || '[]');
+  assert.ok(!saved.includes('notes'), `Notes should be off in ${saved.join(',')}`);
+  const again = find();
+  assert.equal(again.getAttribute('aria-pressed'), 'false');
+  again.click();
+  const back = JSON.parse(window.localStorage.getItem('yildirim.shareCardSections') || '[]');
+  assert.ok(back.includes('notes'), 'Notes back on');
+});
 sheet.close();
 await wait();
 

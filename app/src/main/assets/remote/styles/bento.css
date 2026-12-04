@@ -1841,6 +1841,16 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-share-choice--selected { border: 2px solid var(--accent); padding: 5px; }
 .b-share-choice__label { font-size: 10px; color: var(--ink); }
 .b-share-choice--selected .b-share-choice__label { color: var(--ink); }
+/* The share sheet wears the journal editor's numbered cards: on a tinted card
+   the controls need the card's own ink, not the sheet's surface tokens. */
+.b-send-grid--stack { grid-template-columns: minmax(0, 1fr); }
+.b-send-card .b-share-pill { background: rgb(0 0 0 / .24); border-color: rgb(255 255 255 / .16); color: rgb(255 255 255 / .82); }
+.b-send-card .b-share-pill--selected { border-color: var(--accent); color: var(--accent); background: rgb(0 0 0 / .34); }
+.b-send-card .b-share-pill__dot { border-color: rgb(255 255 255 / .35); }
+.b-send-card .b-share-choice { background: rgb(0 0 0 / .24); border-color: rgb(255 255 255 / .16); }
+.b-send-card .b-share-choice__label { color: rgb(255 255 255 / .72); }
+.b-send-card .b-share-choice__empty { background: rgb(0 0 0 / .3); color: rgb(255 255 255 / .6); }
+.b-send-card .b-share-standalone { margin-top: 8px; }
 .b-share-standalone { display: flex; }
 .b-share-charts { display: flex; flex-wrap: wrap; gap: 8px; }
 .b-share-stocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -2293,6 +2303,17 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-journal-editor-details > summary { padding: 16px 20px; cursor: pointer; font-weight: 600; }
 .b-journal-editor-details > .b-tile { border: 0; }
 .b-journal-editor-image { flex: 1 1 145px; min-width: 125px; max-width: 220px; }
+/* A photo is dismissed from its own corner: the mark sits on the shot, so the
+   tile keeps just the picture and its caption. */
+.b-journal-editor-image__shot { position: relative; }
+.b-journal-editor-image__remove {
+  position: absolute; top: 7px; right: 7px;
+  width: 30px; height: 30px; min-width: 30px; flex: 0 0 30px;
+  background: var(--rose); color: var(--on-rose); border-color: transparent;
+  opacity: .94; transition: opacity .15s ease, transform .15s ease;
+}
+.b-journal-editor-image__remove:hover { opacity: 1; transform: scale(1.06); }
+.b-journal-editor-image__remove > svg { width: 55%; height: 55%; }
 .b-journal-editor-image img { aspect-ratio: 16 / 9; object-fit: contain; background: var(--page); }
 .b-journal-editor-image .b-input { min-width: 0; }
 

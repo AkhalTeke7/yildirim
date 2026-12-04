@@ -62,12 +62,15 @@ const at = (x, y) => {
   const i = (y * 1200 + x) * 4;
   return [pixels[i], pixels[i + 1], pixels[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
 };
-assert.equal(at(600, 540), panelColour.slice(1).toLowerCase(), 'the strip is above the chart');
-assert.equal(at(300, 556), '101418', 'the chart starts under its strip');
+// The plate carries the chart alone — no caption strip above it: the screenshot
+// starts at the plate's own top edge and fills its whole height.
+assert.equal(at(600, 514), '101418', 'the chart starts at the top of its plate');
+assert.equal(at(300, 556), '101418', 'the chart covers the plate below that');
 assert.equal(at(300, 700), '101418', 'the chart body is drawn');
 // The centre of a covered screenshot is what survives: the green tile in the middle of
 // the 900x800 fixture is on the card, where a top/bottom crop would have thrown it away.
-const green = at(600, 700);
+// The plate is 340px tall now (no caption strip), so the kept middle band lands at 666.
+const green = at(600, 666);
 assert(parseInt(green.slice(2, 4), 16) > 200 && parseInt(green.slice(0, 2), 16) < 60,
   `the middle of a tall screenshot is kept (found ${green})`);
 for (const x of [80, 300, 600, 900, 1120]) {
@@ -88,7 +91,7 @@ const wideAt = (x, y) => {
   const i = (y * 1200 + x) * 4;
   return [widePixels[i], widePixels[i + 1], widePixels[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
 };
-assert.equal(wideAt(600, 556), '101418', 'the wide chart is drawn under its strip');
+assert.equal(wideAt(600, 556), '101418', 'the wide chart is drawn from the plate top');
 assert.equal(wideAt(600, 846), '101418', 'the wide chart fills its full height');
 assert.equal(wideAt(80, 700), '101418', 'a 16:9 chart is not letterboxed');
 assert.equal(wideAt(1120, 700), '101418', 'the plate is the same width on every card');
@@ -108,9 +111,9 @@ const ultraAt = (x, y) => {
   return [ultraPixels[i], ultraPixels[i + 1], ultraPixels[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
 };
 assert.equal(ultraAt(80, 620), '101418', 'a wide chart still fills the plate width');
-assert.equal(ultraAt(80, 560), 'ff00ff', 'a screenshot shorter than the band keeps its top edge');
-assert.equal(ultraAt(1120, 620), '101418', 'right up to its last pixel');
-const corner = ultraAt(1110, 640);
+assert.equal(ultraAt(80, 538), 'ff00ff', 'a screenshot shorter than the band keeps its top edge');
+assert.equal(ultraAt(1120, 650), '101418', 'right up to its last pixel');
+const corner = ultraAt(1110, 615);
 assert(parseInt(corner.slice(2, 4), 16) > 200 && parseInt(corner.slice(0, 2), 16) < 60,
   `the price-axis corner of the screenshot is still on the card (found ${corner})`);
 

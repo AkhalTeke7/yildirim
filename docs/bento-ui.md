@@ -1372,9 +1372,31 @@ could not be reached.
   the selected point again) opens `JournalBentoDossier` — the same dossier the
   journal list opens, with share, duplicate, edit and delete.
 
+The Classic analysis screen builds the same hero from the same model — a trader
+who turns Bento off must not lose the curve's ability to answer "which trades is
+this day?". `OverviewAnalysis` takes `equity: BentoEquityModel`, the picked index
+and an open-trade callback, and draws them with `ClassicEquityNodes`: identical
+geometry (a nearest-node tap search in the same padding, squares for losses,
+circles for wins and undecided records, a halo and a vertical guide on the picked
+node, date labels under the plot) but Classic ink — the `palette.feature` card,
+Fraunces numerals, JetBrains Mono labels, `featureUp`/`featureDown` for the line.
+`ClassicEquityDayPanel` prints that day underneath (`WIN`/`LOSS`/`—`, pair,
+`#rank · DIRECTION`, realised percentage, `+N MORE`, the `DAY` / `TOTAL` footer),
+and a row opens the Classic `TradeDossierDialog` — the same dossier the Classic
+journal list opens. The nodes follow the analysis filters
+(`bentoEquityModel(filteredTrades, trades)`) while the ranks stay numbered from
+every record, so a filtered view still prints each dossier's own number. One
+model, one percent formatter, two skins.
+
 `tools/tests/check-native-analysis-equity.py` guards the port: the model fields,
 the ordering, the summary rows, the tap handler, the day-panel fields, the
-dossier wiring, and that `BentoRealisedCurve` is no longer the hero.
+dossier wiring, and that `BentoRealisedCurve` is no longer the hero. Its last
+section pins the Classic hero: `OverviewAnalysis` reuses `bentoEquityModel`,
+`ClassicEquityNodes` keeps the tap handler, the zero line, the square/circle
+marker language and the picked node's halo, `ClassicEquityDayPanel` keeps every
+day-panel field and opens the dossier through `detailTradeId`, no Bento theme
+token leaks into the Classic chart, and the bare
+`EquityCurve(stats.equity, inverted = true)` hero is gone.
 
 ## The trade sheet has one scroll owner
 

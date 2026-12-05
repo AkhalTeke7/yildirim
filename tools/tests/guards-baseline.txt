@@ -6,7 +6,6 @@ check-bento-journal-reference.py
 check-bento-nested.py
 check-dashboard-polish.py
 check-journal-search.py
-check-live-chart.py
 check-native-pane-indicators.py
 check-nav-icons.py
 check-persian-rtl.py

@@ -492,18 +492,29 @@ export default async function marketsView(ctx, container, feature) {
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
   const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
   off.push(() => instrumentControl?.dispose());
-  const indicatorButton = iconButton('function', { title: 'Indicators', onClick: async () => {
-    const target = { ...focusedSnapshot(), paneIndex: focusedPane };
-    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target, onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
+  /**
+   * One indicator dialog, opened *for a pane*.
+   *
+   * Indicators used to hang off the head button alone, which always targeted
+   * whichever pane happened to hold the focus — a split pane had no way to open
+   * its own list. Every pane now carries its own button, and the dialog is
+   * built with that pane's symbol, interval and index, so attaching, hiding and
+   * editing stay per-pane.
+   */
+  async function openIndicatorDialog(paneIndex = focusedPane) {
     if (indicatorDialog) return;
+    if (paneIndex > 0 && focusedPane !== paneIndex) focusPane(paneIndex);
+    const target = { ...(paneIndex > 0 ? (paneCharts.get(paneIndex)?.snapshot || {}) : snapshot), paneIndex };
+    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target, onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
     let closed = false;
-    indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
+    indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; scheduleInsights(0); } });
     try {
       const module = await import('./indicators.js');
       const dispose = await module.default({ ...ctx, chartTarget: target }, indicatorRoot, ctx.features.find((f) => f.id === 'indicators') || {});
       if (closed) dispose?.(); else indicatorDispose = dispose;
     } catch (error) { if (!closed) render(indicatorRoot, state({ title: 'Could not load indicators', text: error.message, tone: 'error' })); }
-  } });
+  }
+  const indicatorButton = iconButton('function', { title: 'Indicators', onClick: () => openIndicatorDialog(focusedPane) });
   const chartCard = el('section', { class: 'card chart-card' });
   const chartTicker = el('span', { class: 'chart-head__ticker' });
   const chartFeedDot = el('span', { class: 'chart-head__dot', 'aria-hidden': 'true' });
@@ -1116,25 +1127,35 @@ export default async function marketsView(ctx, container, feature) {
   off.push(() => window.removeEventListener('resize', onAnchorMove));
   off.push(() => closeGroupSheet());
   updatePinnedTools();
-  const drawingColor = chartColorPicker('Drawing colour', '#f0b90b', color => chart.setDrawingStyle({ color }));
+  // The toolbar serves the focused cell: pane 0 is the shared chart, and a
+  // split pane the user tapped owns its own drawing history and style. Undo,
+  // clear, colour and width used to reach the shared chart only, so on a pane
+  // they visibly did nothing.
+  const drawingPaneChart = () => (focusedPane > 0 ? (paneCharts.get(focusedPane)?.chart || chart) : chart);
+  const drawingColor = chartColorPicker('Drawing colour', '#f0b90b', color => drawingPaneChart().setDrawingStyle({ color }));
   drawingColor.classList.add('chart-drawing-color');
   const drawingWidth = el('select', {
     class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
-    onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
+    onChange: (event) => drawingPaneChart().setDrawingStyle({ width: Number(event.target.value) }),
   }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
   // Undo/redo/clear only: replay and send-to-journal live on the top rail, and
   // the left rail used to repeat them, which made the same action appear twice
   // on one screen.
-  const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
-  const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
-  const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => chart.clearDrawings() });
+  const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => drawingPaneChart().undo() });
+  const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => drawingPaneChart().redo() });
+  const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => drawingPaneChart().clearDrawings() });
   const drawingSidebar = el('aside', { class: 'chart-tool-sidebar', 'aria-label': 'Drawing tools' },
     el('div', { class: 'chart-tool-sidebar__scroll' },
       drawingRail,
       el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
         undoButton, redoButton, clearDrawingsButton,
         el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
-  const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
+  // The drawing toolbar lives in the top command row — between the bars-count
+  // select and the chart-settings button — instead of a rail down the side of
+  // the candles, so every pane keeps its full width. The wrapper is the
+  // positioning context; the sidebar itself floats over the plot.
+  const drawingToolbarSlot = el('div', { class: 'chart-drawing-toolbar' }, drawingSidebar);
+  const chartBody = el('div', { class: 'chart-body' }, paneGrid);
   function selectDrawingTool(id) {
     chart.setTool(id);
     for (const e of paneCharts.values()) e.chart.setTool(id);
@@ -1681,7 +1702,7 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { class: 'chart-head__details' }, chartTicker,
           el('div', { class: 'chart-head__live' }, chartFeedStatus, chartActions)))),
     el('div', { class: 'chart-commandbar' },
-      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap, drawingToolbarSlot),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
           settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
@@ -2367,7 +2388,10 @@ export default async function marketsView(ctx, container, feature) {
   // -------------------------------------------------------------- split view
 
   function paneLabelText(pane, index) {
-    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
+    // The bare instrument, never the feed's broker prefix: a pane fed by a
+    // second provider must not advertise another broker's name over the same
+    // instrument the shared chart shows.
+    return pane?.symbol ? `${bareCode(pane.symbol)} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
   /** The bare code of a symbol (`OANDA:XAUUSD` -> `XAUUSD`). */
@@ -2395,27 +2419,73 @@ export default async function marketsView(ctx, container, feature) {
    * with a live chart. The candles come from the replay's host, the same
    * `candlesAt` the journal's timeframe capture uses.
    */
+  /**
+   * One shared window per reveal, not one aggregation per pane.
+   *
+   * Every following pane used to await `candlesAt` on its own and then repaint
+   * only when the previous pane's promise resolved, so a four-pane split ran the
+   * whole revealed tape through the aggregator four times per tick and painted
+   * the cells one after another — that is the slowness the user sees as the
+   * replay dragging in multi-chart. One pass per timeframe now feeds every pane
+   * that shares it, the panes repaint together, and paints that arrive while one
+   * is still in flight collapse into a single follow-up.
+   */
+  let replayPaintInFlight = false;
+  let replayPaintQueued = false;
+
   async function paintReplayPanes() {
     if (!replaying || typeof activeReplayHost?.candlesAt !== 'function') return;
-    const stamp = ++replayPanePaint;
-    const targets = [...paneCharts.entries()].filter(([, entry]) => paneFollowsReplay(entry.snapshot));
-    for (const [index, entry] of targets) {
-      const minutes = minutesForInterval(entry.snapshot?.interval || '1');
-      let candles = [];
-      try { candles = await activeReplayHost.candlesAt(minutes); } catch { candles = []; }
-      if (disposed || stamp !== replayPanePaint || !replaying || paneCharts.get(index) !== entry) continue;
-      if (!Array.isArray(candles) || candles.length === 0) continue;
-      entry.replaySnapshot = {
-        ...(entry.snapshot || {}),
-        candles,
-        replay: true,
-        loading: false,
-        failed: false,
-        status: 'Replay',
-        timeframeLabel: `${labelForMinutes(minutes)} REPLAY`,
+    // Coalesced: a paint already in flight swallows this one and queues a
+    // single follow-up, so a fast replay never stacks repaints of the same
+    // panes on top of each other.
+    if (replayPaintInFlight) { replayPaintQueued = true; return; }
+    replayPaintInFlight = true;
+    try {
+      const stamp = ++replayPanePaint;
+      const host = activeReplayHost;
+      const targets = [...paneCharts.entries()].filter(([, entry]) => paneFollowsReplay(entry.snapshot));
+      // One shared window per timeframe per pass: `candlesAt` hands back the
+      // revealed tape (lookback context plus what the replay has shown), so its
+      // own end is the reveal end — panes never slice future bars, and panes on
+      // the same timeframe never aggregate twice. The panes then repaint in
+      // parallel instead of one awaiting the previous.
+      const memo = new Map();
+      const cap = Math.max(60, Number(historySelect.value) || 300);
+      const sharedWindow = async (minutes) => {
+        if (memo.has(minutes)) return memo.get(minutes);
+        const task = (async () => {
+          const tape = await host.candlesAt(minutes);
+          if (!Array.isArray(tape) || !tape.length) return [];
+          return tape.length > cap ? tape.slice(tape.length - cap) : tape;
+        })();
+        memo.set(minutes, task);
+        return task;
       };
-      entry.chart.update(entry.replaySnapshot);
-      entry.label.textContent = `${paneLabelText(entry.snapshot, index)} \u00b7 REPLAY`;
+      await Promise.all(targets.map(async ([index, entry]) => {
+        const minutes = minutesForInterval(entry.snapshot?.interval || '1');
+        let candles = [];
+        try { candles = await sharedWindow(minutes); } catch { candles = []; }
+        if (disposed || stamp !== replayPanePaint || !replaying || paneCharts.get(index) !== entry) return;
+        if (!Array.isArray(candles) || candles.length === 0) return;
+        entry.replaySnapshot = {
+          ...(entry.snapshot || {}),
+          candles,
+          replay: true,
+          loading: false,
+          failed: false,
+          status: 'Replay',
+          timeframeLabel: `${labelForMinutes(minutes)} REPLAY`,
+        };
+        entry.chart.update(entry.replaySnapshot);
+        entry.label.textContent = `${paneLabelText(entry.snapshot, index)} \u00b7 REPLAY`;
+      }));
+    } finally {
+      replayPaintInFlight = false;
+      if (replayPaintQueued) {
+        replayPaintQueued = false;
+        // One collapsed follow-up on the next frame, never a pile of repaints.
+        window.requestAnimationFrame(() => { if (replaying) paintReplayPanes(); });
+      }
     }
   }
 
@@ -2480,12 +2550,17 @@ export default async function marketsView(ctx, container, feature) {
   /** Replay one chart's sheet onto its siblings; the owner keeps its own copy. */
   function mirrorDrawings(source, symbol, list, mirrorOnly) {
     if (!symbol || !Array.isArray(list)) return;
-    if (source !== chart && snapshot.symbol === symbol) {
+    // Same rule as the crosshair: panes of one instrument mirror each other
+    // even when their symbols carry different provider prefixes. A symbol with
+    // no code of its own (an empty cell) never mirrors.
+    const code = bareCode(symbol);
+    if (!code) return;
+    if (source !== chart && code && bareCode(snapshot.symbol) === code) {
       if (mirrorOnly && typeof chart.setMirrorDrawings === 'function') chart.setMirrorDrawings(list);
       else chart.setDrawings(list);
     }
     for (const entry of paneCharts.values()) {
-      if (entry.chart === source || entry.snapshot?.symbol !== symbol) continue;
+      if (entry.chart === source || !code || bareCode(entry.snapshot?.symbol) !== code) continue;
       if (mirrorOnly && typeof entry.chart.setMirrorDrawings === 'function') entry.chart.setMirrorDrawings(list);
       else entry.chart.setDrawings(list);
     }
@@ -2501,20 +2576,36 @@ export default async function marketsView(ctx, container, feature) {
       ? { t: hover.candle.t, p: Number.isFinite(hover.price) ? hover.price : null }
       : null;
     if (hover && !point) return;
-    if (source !== chart && snapshot.symbol === symbol) chart.setCrosshairMirror?.(point);
+    // One instrument can reach the panes under different provider prefixes
+    // (`DUKASCOPY:XAUUSD` on the shared chart, `OANDA:XAUUSD` on a pane). The
+    // mirror used to demand the exact same symbol string, so the crosshair the
+    // user drew on one chart never appeared on the others. Compare the bare
+    // code: the same instrument mirrors, a different one never does.
+    const code = bareCode(symbol);
+    if (source !== chart && code && bareCode(snapshot.symbol) === code) chart.setCrosshairMirror?.(point);
     for (const entry of paneCharts.values()) {
-      if (entry.chart !== source && entry.snapshot?.symbol === symbol) entry.chart.setCrosshairMirror?.(point);
+      if (entry.chart !== source && code && bareCode(entry.snapshot?.symbol) === code) entry.chart.setCrosshairMirror?.(point);
     }
   }
   function ensurePane(index) {
     let entry = paneCharts.get(index);
     if (entry) return entry;
     const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
+    // Indicators are per pane and must be reachable from the pane itself: this
+    // button opens the dialog for *this* cell only.
+    const paneIndicatorButton = iconButton('function', { title: `Indicators · pane ${index + 1}`,
+      onClick: () => openIndicatorDialog(index) });
+    paneIndicatorButton.classList.add('chart-pane__indicators');
     const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
     paneIndicatorList.hidden = true;
     paneIndicatorList.classList.toggle('is-collapsed', !(indicatorListOpenByPane.get(index) ?? false));
-    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
+    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, paneIndicatorButton, label, paneIndicatorList);
     paneGrid.appendChild(root);
+    // Park the pane's indicators button exactly left of its label: the label is
+    // monospace uppercase and changes with the instrument, so measure it.
+    const measurePaneLabel = () => root.style.setProperty('--pane-label-w', `${Math.ceil(label.getBoundingClientRect().width)}px`);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(measurePaneLabel).observe(label);
+    measurePaneLabel();
     entry = { root, label, chart: null, indicatorList: paneIndicatorList, snapshot: { symbol: '', interval: '' } };
     const paneChart = createChart(root, {
       overlayHost: paneGrid,
@@ -2538,6 +2629,11 @@ export default async function marketsView(ctx, container, feature) {
       },
     });
     paneChart.setStyle(currentChartStyle());
+    // A pane born while a drawing tool is armed must be drawable straight away:
+    // the tool fan-out only reaches charts that already exist, so a pane opened
+    // afterwards sat on the cursor and refused every stroke.
+    const armedTool = chart?.getTool ? chart.getTool() : 'none';
+    if (armedTool && armedTool !== 'none') paneChart.setTool(armedTool);
     paneChart.redraw();
     entry.chart = paneChart;
     root.addEventListener('pointerdown', () => focusPane(index), true);

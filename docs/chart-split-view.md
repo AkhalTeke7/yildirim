@@ -247,3 +247,40 @@ it. The card now resyncs the mirror from the value itself
 (`LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }`), and the hidden
 list consumes every touch while it is hidden, so a lingering flag can read as a
 blank page but never as a ghost scroll.
+
+## Round eight: panes are equals (web)
+
+The split-view screenshot the user sent back listed six defects; all six are
+fixed on the dashboard and pinned by `tools/tests/check-split-pane-parity.py`
+(source needles) plus `tools/tests/check-markets-toolbar-panes.py` (a jsdom boot
+of the real view).
+
+- **Replay speed.** Every following pane used to `await candlesAt(...)` on its
+  own, in series, and each call re-aggregated the whole revealed tape. Now one
+  pass per paint shares a single window per timeframe across the panes
+  (`sharedWindow` memo), the panes repaint in parallel (`Promise.all`), paints
+  arriving mid-flight collapse into one queued follow-up, and the replay host
+  itself memoises `candlesAt` per `(timeframe, revealed tape)` in
+  `bento/flows.js` — the tape only grows while a run plays, so the pair
+  identifies it exactly.
+- **Crosshair mirroring.** The mirror demanded the exact same symbol string, so
+  a pane fed under another provider prefix (`OANDA:XAUUSD` beside
+  `DUKASCOPY:XAUUSD`) never showed the crosshair lines the user drew on the
+  shared chart. `mirrorHover` now compares `bareCode(symbol)`.
+- **Live drawing.** `mirrorDrawings` uses the same bare-code rule, and a pane
+  created *while a drawing tool is armed* inherits that tool — the fan-out only
+  ever reached charts that already existed, so a later pane sat on the cursor
+  and refused every stroke.
+- **Broker names.** `paneLabelText` shows the bare instrument (`XAUUSD · 1S`);
+  storage keys keep the raw symbol so nothing on the phone moves.
+- **Indicators per pane.** Every pane carries its own `chart-pane__indicators`
+  button opening the shared dialog through `openIndicatorDialog(index)`, scoped
+  to that pane's snapshot — attach, hide and settings stay per pane (the dialog
+  module already keys everything on `chartTarget.paneIndex`).
+- **Toolbar placement.** The drawing toolbar left the 50px rail beside the
+  candles and moved into the top command row — between the bars-count select and
+  the chart-settings icon — as a floating horizontal strip over the plot's
+  top-left corner (`.chart-drawing-toolbar` wraps `.chart-tool-sidebar`). One
+  view and one stylesheet serve both web skins, so the live chart wears it in
+  Classic and in Bento alike; `.chart-body` is a single-column grid again and
+  the pane grid takes the full width.

@@ -1025,9 +1025,20 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   // paint() would show for that timeframe — aggregated lookback plus the
   // revealed M1 tape. Never live bars, never unrevealed ones.
   if (host) {
+    /**
+     * One memo per (timeframe, revealed tape). A split view asks for the same
+     * revealed window once per pane per tick — five panes re-aggregating the
+     * whole tape every few hundred milliseconds is what made multi-chart replay
+     * crawl. The tape only grows while a run plays, so the pair (length, last
+     * timestamp) identifies it exactly; a new run replaces `bars` and misses.
+     */
+    const tapeMemo = new Map();
     host.candlesAt = async (minutes) => {
       if (!started) return [];
       const m = normalizeMinutes(minutes);
+      const memoKey = `${m}|${bars.length}|${bars.length ? bars[bars.length - 1].t : 0}`;
+      const memoized = tapeMemo.get(memoKey);
+      if (memoized) return memoized;
       const aggregated = aggregateHistory(bars, m);
       let cached = contextCache.get(m);
       if (!cached) {
@@ -1038,7 +1049,9 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
         };
         contextCache.set(m, cached);
       }
-      return mergeAggregated(cached.context, aggregated);
+      const merged = mergeAggregated(cached.context, aggregated);
+      tapeMemo.set(memoKey, merged);
+      return merged;
     };
   }
 

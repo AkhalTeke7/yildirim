@@ -87,25 +87,29 @@ assert 'if (socket !== webSocket || !attached) return' in feed
 # remains visible at the left and saved pins can render before the chart is created.
 assert 'function togglePin(id)' in web
 assert "title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool'" in web
-assert 'icon(entry.icon, 18)' in web and 'chart?.getTool' in web
+assert 'toolIcon(entry.icon, 18)' in web and 'chart?.getTool' in web
 assert 'chart-pinned-tool__remove' in web
 assert 'pinnedToolsContainer.remove();' in web
 assert "historyButton = button('Replay'" in web
-assert "openHistoricalBacktest(snapshot.symbol, {" in web
+assert "replayDialog(snapshot.symbol, replayHost)" in web
 assert "chartRoot.append(replayOverlay)" in web
 styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
-assert '.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }' in styles
+assert '.chart-card .chart { height: clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px); border-radius: 16px; }' in styles
 assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
 assert '.chart-pinned-tools {\n  position: absolute;\n  top: 10px;' in styles
 assert 'flex-direction: row;' in styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
-assert '.chart-body > .chart-grid { grid-column: 2;' in styles and '.chart-commandbar' in styles
+assert '.chart-body > .chart-grid { grid-column: 1;' in styles and '.chart-commandbar' in styles
 assert 'chart-tool-sidebar' in styles and 'Chart settings' in web
+# The live chart's drawing toolbar lives in the top row between the bars-count
+# select and the chart-settings icon, in both web skins (one shared view/CSS).
+assert '.chart-drawing-toolbar' in styles and 'drawingToolbarSlot' in web
+assert 'intervalRow, historyWrap, drawingToolbarSlot' in web
 # The floating palette wears the same surface as the vertical-level object menu:
 # the shared panel/border tokens and an icon+label row, never a hard-coded dark strip.
 pinned_block = styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
-assert 'background: var(--panel);' in pinned_block, 'the floating palette uses the menu surface'
-assert 'border: 1px solid var(--line-strong);' in pinned_block, 'and the menu border'
+assert 'background: var(--toolbar-bg);' in pinned_block, 'the floating palette uses the toolbar surface token'
+assert 'border: 1px solid var(--toolbar-border);' in pinned_block, 'and the toolbar border token'
 assert 'rgba(12, 13, 16, .94)' not in pinned_block, 'it is no longer a hard-coded dark strip'
 assert '.chart-pinned-tool__label' not in styles, 'icon-only chips no longer carry a text label'
 assert 'chart-pinned-tool__label' not in web, 'and the chip markup renders only the icon'
@@ -140,7 +144,7 @@ assert 'ChartDrawings.channelWidth(item.optDouble("channelWidth"))' in routes
 assert 'pathEffect = dash' in chart and 'dashFor(drawing)' in chart
 assert 'channelOffset(drawing, yOf,' in chart and 'channelOffset(d, ::yOf, legacy)' in chart
 assert 'private fun nextDash(' in markets and 'private fun nextChannelWidth(' in markets
-assert 'contentDescription = "Drawing line style"' in markets
-assert 'contentDescription = "Channel width"' in markets
+assert '"Line style", trailing = dashLabel(drawing.dash)' in markets
+assert '"Channel width", trailing = channelLabel(drawing)' in markets
 
 print('OK — shared 17-timeframe list and countdown durations, synthetic seconds/2M/45M/5H resampling, icon-only Y-drag pinned palette, bold chart settings headers, redundant panels removed, interval routing, native plot and display-only animation wiring')

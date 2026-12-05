@@ -1950,14 +1950,12 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function renderChartActions() {
-    const current = focusedSnapshot();
+    // The chart head keeps no reload button, on the web or the phone: the feed
+    // lamp beside it already names the feed's state, candles re-fetch on every
+    // instrument, timeframe and replay change, and a manual reload only invited
+    // a tap that threw the tape away. The slot stays so the head's layout and
+    // the guards' anchor keep their shape.
     clear(chartActions);
-    chartActions.append(
-      iconButton('refresh', {
-        title: 'Reload candles',
-        onClick: () => openChart(),
-      }));
-    chartActions.lastChild.disabled = !current.symbol;
   }
 
   // ------------------------------------------------------------------- header

@@ -282,6 +282,22 @@ index = read(WEB / "index.html")
 if index:
     forbid(index, "chart-grid", "index.html")  # panes are built by the view, not the shell
 
+# ------------------------------------------------- full screen keeps the panes
+# The multi-chart is a viewing mode, not a card ornament: opening the full-screen
+# window used to collapse it to one chart. The dialog now takes the same layout,
+# feeds and focus as the card and draws the same grid.
+dialog = between(screen, "private fun FullscreenChartDialog(", "private fun AlertSheet(")
+need(dialog, "paneLayout: ChartPaneLayout = ChartPaneLayout.SINGLE", "MarketsScreen.kt / FullscreenChartDialog")
+need(dialog, "paneFeeds: List<TradingViewChartFeed>", "MarketsScreen.kt / FullscreenChartDialog")
+need(dialog, "if (paneLayout.count > 1) SplitChartGrid(", "MarketsScreen.kt / FullscreenChartDialog")
+need(dialog, "focused = focusedPane", "MarketsScreen.kt / FullscreenChartDialog")
+need(dialog, "onFocus = onFocusPane", "MarketsScreen.kt / FullscreenChartDialog")
+need(screen, "paneLayout = paneLayout,", "MarketsScreen.kt / fullscreen call site")
+# And the page behind the window must never stay hidden: the hide flag resyncs
+# from its own value, so a remember-key reset cannot leave a blank chart page.
+need(screen, "LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }", "MarketsScreen.kt")
+need(screen, "if (fullscreenChart) Modifier.pointerInput(Unit)", "MarketsScreen.kt")
+
 # -------------------------------------------------------------------------- docs
 doc = read(ROOT / "docs/chart-split-view.md")
 if doc:

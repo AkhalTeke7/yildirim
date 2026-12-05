@@ -30,6 +30,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.awaitPointerEvent
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
@@ -477,7 +479,21 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     // lines keep the gutter, so the plot is never a stamp inside a margin.
     LazyColumn(
         modifier = Modifier.fillMaxSize()
-            .graphicsLayer { alpha = if (fullscreenChart) 0f else 1f },
+            .graphicsLayer { alpha = if (fullscreenChart) 0f else 1f }
+            // An invisible page must not answer the finger: while the full-screen
+            // window owns the screen, a stray drag here would scroll a list the
+            // trader cannot see — and if the hide flag ever lingers, the page
+            // reads as frozen instead of ghost-scrolling.
+            .then(
+                if (fullscreenChart) Modifier.pointerInput(Unit) {
+                    awaitEachGesture {
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    }
+                } else Modifier
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -552,7 +568,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         onRedoDrawing = viewModel::redoDrawing,
                         onCreate = viewModel::createChartAlert,
                         onBars = viewModel::setRequestedBars,
-                        onReloadChart = viewModel::reloadChart,
                         pinnedTools = pinnedToolIds,
                         onTogglePin = viewModel::togglePinnedTool,
                         onSelectMarket = { meta ->
@@ -673,7 +688,6 @@ fun BentoChartWorkspace(
                 onRedoDrawing = viewModel::redoDrawing,
                 onCreate = viewModel::createChartAlert,
                 onBars = viewModel::setRequestedBars,
-                onReloadChart = viewModel::reloadChart,
                 paneLayout = paneLayout,
                 paneFeeds = paneFeeds,
                 focusedPane = focusedPane,
@@ -923,7 +937,6 @@ private fun MarketCard(
     /** The Bento fullscreen route opens this same full-window chart immediately. */
     initialFullscreen: Boolean = false,
     /** Bento's card carries the dashboard's feed pill and its Reload candles control. */
-    onReloadChart: () -> Unit = {},
 ) {
     // Single-chart views (the card and the full-screen dialog) read pane 0.
     // Split view hands the whole list to the grid, so every cell paints its own
@@ -1001,6 +1014,12 @@ private fun MarketCard(
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol, initialFullscreen) { mutableStateOf(initialFullscreen) }
+    // The page behind hides while this window owns the screen. The remember key
+    // above is keyed on the instrument, so a switch recreates the flag *without*
+    // running `setFullscreen` — and the page used to stay invisible afterwards,
+    // a blank chart page with no Backtest or Alert line buttons until the trader
+    // left it. Resync the parent from the value itself, every time it moves.
+    LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }
     fun setFullscreen(open: Boolean) {
         fullscreen = open
         onFullscreenChange(open)
@@ -1497,12 +1516,13 @@ private fun MarketCard(
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(380f).dp else chartHeight
 
-    // The dashboard's chart head names the feed and reloads it beside the ticker;
-    // the card's own equivalent sits at the end of the timeframe row, which is the
-    // line that already carries the instrument's candle width. Classic keeps
-    // ChartCardHeader's online row instead, so it passes no trailing control.
+    // The card names its feed at the end of the timeframe row, the line that
+    // already carries the instrument's candle width: a state lamp, no reload
+    // button — the chart page keeps none, in either skin or window. Classic
+    // keeps ChartCardHeader's online row instead, so it passes no trailing
+    // control.
     val feedControls: (@Composable () -> Unit)? = if (bentoFrame) {
-        { ChartFeedControls(chart, replaying, onReloadChart) }
+        { ChartFeedControls(chart, replaying) }
     } else {
         null
     }
@@ -2050,6 +2070,12 @@ private fun MarketCard(
             replay = replay.takeIf { replaying },
             pinnedTools = pinnedTools,
             onTogglePin = onTogglePin,
+            paneLayout = paneLayout,
+            paneFeeds = paneFeeds,
+            paneUi = paneUi,
+            focusedPane = focusedPane,
+            onFocusPane = onFocusPane,
+            onDrawings = onDrawings,
         )
     }
     if (replayPrompt && replay != null) {
@@ -3173,6 +3199,13 @@ private fun FullscreenChartDialog(
     onTogglePin: (DrawingTool) -> Unit = {},
     /** True while the dialog shows the replay's tape: new bars ease in. */
     barReveal: Boolean = false,
+    /** Split view: the window shows the card's panes, not a single chart. */
+    paneLayout: ChartPaneLayout = ChartPaneLayout.SINGLE,
+    paneFeeds: List<TradingViewChartFeed> = emptyList(),
+    paneUi: List<PaneIndicatorUi> = emptyList(),
+    focusedPane: Int = 0,
+    onFocusPane: (Int) -> Unit = {},
+    onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit = { _, _ -> },
 ) {
     val palette = Dossier.colors
     val skin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
@@ -3443,7 +3476,36 @@ private fun FullscreenChartDialog(
                         controller = journalSnapshotCapture,
                         modifier = Modifier.fillMaxSize().onSizeChanged { chartSize = it },
                     ) {
-                        PriceChart(
+                        // Split view survives full screen: the window keeps the
+                        // card's panes — pane 0 with the rail and the alert line,
+                        // the rest as their own feeds — instead of collapsing the
+                        // multi-chart into one.
+                        if (paneLayout.count > 1) SplitChartGrid(
+                            layout = paneLayout,
+                            primary = chart,
+                            extra = paneFeeds,
+                            replay = replay,
+                            replayLabel = if (replay?.active == true) "${replay?.timeframeLabel ?: "M1"} REPLAY" else null,
+                            focused = focusedPane,
+                            panes = paneUi,
+                            style = ChartPaneStyle(
+                                precisionOf = { symbol ->
+                                    TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: precision
+                                },
+                                skinId = settings.chartSkin,
+                                background = settings.chartBackground,
+                                appearance = settings.candleAppearance,
+                                bull = settings.candleBull,
+                                bear = settings.candleBear,
+                                focused = focusedPane,
+                                onFocus = onFocusPane,
+                            ),
+                            tool = localTool,
+                            onTool = { localTool = it },
+                            settings = settings,
+                            onDrawings = onDrawings,
+                            suppressPositionPriceLabels = suppressPositionPriceLabels,
+                        ) else PriceChart(
                             candles = chart.candles,
                             precision = precision,
                             modifier = Modifier.fillMaxSize(),

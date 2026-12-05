@@ -2463,7 +2463,10 @@ fun BentoDrawer(
                                         )
                                         if (route.id == "capabilities") BentoMono("API", color = if (isActive) b.onAccent else b.inkDim)
                                         else if (route.id == "inbox" && unread > 0) BentoMono("$unread NEW", color = if (isActive) b.onAccent else b.accent)
-                                        else BentoGlyph("chevronRight", size = 17.dp, tint = if (isActive) b.onAccent else b.inkDim, quiet = true)
+                                        // Every row keeps its arrow: the API and unread badges
+                                        // sit *beside* the chevron, never in its place — a row
+                                        // without an arrow read as a row that cannot be opened.
+                                        BentoGlyph("chevronRight", size = 17.dp, tint = if (isActive) b.onAccent else b.inkDim, quiet = true)
                                     }
                                 }
                             }

@@ -1398,6 +1398,23 @@ day-panel field and opens the dossier through `detailTradeId`, no Bento theme
 token leaks into the Classic chart, and the bare
 `EquityCurve(stats.equity, inverted = true)` hero is gone.
 
+## One tool kit, two palettes — and a drawing arms before it edits
+
+The pencil's rail and its flyouts draw the supplied plain 2.3-stroke glyph set
+in *both* skins now (`RailToolButton`, `RailFlyout` and the rail's undo / redo /
+clear / close buttons opt in through `ChartIconButton(bentoGlyph = true)`); the
+skin still owns the ink and the tile colour, and the chart's own strip keeps the
+bar's mono marks. One picture set for the tools on the phone, exactly as the
+browser's rail wears it, instead of two sets drifting apart per skin.
+
+Touching a drawing follows one rule: **a drawing arms before it edits**. One tap
+selects it and shows its handles, so the very next drag on a handle resizes it;
+a second tap inside the double-tap window opens the menu for colour and style.
+Until a drawing is armed, a stray finger cannot deform it — an unselected
+drawing takes the tap only, and a drag on it pans the chart exactly like a drag
+on empty plot (`armDrawing` in `PriceChart`). `check-native-drawing-menu-touch.py`
+pins the rule.
+
 ## The trade sheet has one scroll owner
 
 `BentoJournalTradeEditor` used to sit inside `BentoWorkspaceSheet` while the

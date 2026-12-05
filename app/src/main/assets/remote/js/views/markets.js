@@ -489,7 +489,19 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorRoot = el('div');
   let indicatorDispose = null;
   let indicatorDialog = null;
-  const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
+  const instrumentSelect = el('select', { 'aria-label': 'Chart instrument',
+    onChange: (e) => { clearInstrumentQuery(); openChart({ symbol: e.target.value }); } });
+  // ~100 markets grouped by family is navigable but still long, so the control
+  // carries its own search: the name, the symbol and the family are one haystack
+  // (`sek` finds every SEK cross, `xauusd` finds `OANDA:XAUUSD` without its
+  // prefix), exactly the rule the replay picker's search already uses.
+  let instrumentQuery = '';
+  const instrumentSearchInput = el('input', { type: 'search', class: 'chart-instrument__search',
+    placeholder: 'Search…', 'aria-label': 'Search instruments',
+    onInput: (event) => { instrumentQuery = event.target.value || ''; renderPairs(); } });
+  // Picking a market ends the search: leaving the filter on would hand the
+  // trader a control that still shows one row of a hundred.
+  const clearInstrumentQuery = () => { instrumentQuery = ''; instrumentSearchInput.value = ''; };
   const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
   off.push(() => instrumentControl?.dispose());
   /**
@@ -1694,7 +1706,7 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-head__market' },
         instrumentControl?.node || el('label', { class: 'chart-instrument' },
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
-          el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
+          el('span', { class: 'chart-instrument__control' }, instrumentSearchInput, instrumentSelect)),
         // Refresh lives beside the LIVE pill, not down in the toolbar: the
         // control that reloads the feed sits next to the feed's own status, in
         // Classic and in Bento (where the picker carries the pill and only the
@@ -1837,10 +1849,19 @@ export default async function marketsView(ctx, container, feature) {
 
   function renderPairs() {
     const current = focusedSnapshot();
-    const matching = pairs;
-    render(instrumentSelect, !matching.length
-      ? el('option', { text: 'No matching instrument', disabled: true })
-      : instrumentFamilies(matching).map(([kind, group]) => el('optgroup',
+    const query = instrumentQuery.trim().toLowerCase();
+    const matches = (pair) => !query
+      || `${pair.pair || ''} ${pair.symbol || ''} ${pair.kind || ''}`.toLowerCase().includes(query);
+    const matched = pairs.filter(matches);
+    // A filter must never drop the instrument that is open: losing its option
+    // would blank the control mid-search.
+    const active = pairs.find((pair) => pair.symbol === current.symbol);
+    const matching = active && !matched.some((pair) => pair.symbol === active.symbol)
+      ? [active, ...matched] : matched;
+    render(instrumentSelect,
+      // A dead end is said, and the open instrument stays reachable either way.
+      ...(matched.length ? [] : [el('option', { text: 'No matching instrument', disabled: true })]),
+      ...instrumentFamilies(matching).map(([kind, group]) => el('optgroup',
         { label: INSTRUMENT_FAMILY_LABELS[kind] || kind },
         ...group.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })))));
     instrumentSelect.disabled = !matching.length;

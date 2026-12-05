@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.bento.BentoGlyphPaths
+import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.i18n.Text
@@ -416,6 +418,11 @@ internal fun ChartMarketSelect(
 ) {
     val palette = Dossier.colors
     var open by remember { mutableStateOf(false) }
+    // The watchlist is ~100 markets now, so the menu carries its own search:
+    // name, symbol or family in one haystack (`sek` finds every SEK cross,
+    // `xauusd` finds OANDA:XAUUSD without its prefix), the same rule the web
+    // pickers and the replay picker use.
+    var query by remember { mutableStateOf("") }
     Box(modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -448,22 +455,48 @@ internal fun ChartMarketSelect(
             )
             LineIcon("chevron", size = 13.dp, tint = palette.muted, modifier = Modifier.rotate(90f))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val spotlight = remember { mutableStateOf(-1) }
-            TRACKED_PAIRS.forEachIndexed { index, meta ->
-                SpotlightDropdownMenuItem(
-                    index = index,
-                    spotlight = spotlight,
-                    text = {
-                        Text(
-                            meta.pair,
-                            fontFamily = Dossier.fonts.inter,
-                            fontSize = 13.sp,
-                            color = if (meta.pair == pair) palette.accent else palette.bone,
-                        )
-                    },
-                    onClick = { open = false; onPick(meta) },
+        DropdownMenu(expanded = open, onDismissRequest = { open = false; query = "" }) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                DossierTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = "SEARCH",
+                    placeholder = "Gold, XAUUSD, SEK…",
                 )
+            }
+            val wanted = query.trim().lowercase()
+            val shown = TRACKED_PAIRS.filter { meta ->
+                wanted.isEmpty() ||
+                    meta.pair.lowercase().contains(wanted) ||
+                    meta.symbol.lowercase().contains(wanted) ||
+                    meta.kind.name.lowercase().contains(wanted)
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 340.dp)) {
+                val spotlight = remember { mutableStateOf(-1) }
+                shown.forEachIndexed { index, meta ->
+                    SpotlightDropdownMenuItem(
+                        index = index,
+                        spotlight = spotlight,
+                        text = {
+                            Text(
+                                meta.pair,
+                                fontFamily = Dossier.fonts.inter,
+                                fontSize = 13.sp,
+                                color = if (meta.pair == pair) palette.accent else palette.bone,
+                            )
+                        },
+                        onClick = { open = false; query = ""; onPick(meta) },
+                    )
+                }
+                if (shown.isEmpty()) {
+                    Text(
+                        "No matching instrument",
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 12.sp,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
             }
         }
     }

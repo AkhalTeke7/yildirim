@@ -1814,10 +1814,35 @@ export default async function marketsView(ctx, container, feature) {
     return focusedPane > 0 ? (paneCharts.get(focusedPane)?.snapshot || {}) : snapshot;
   }
 
+  /**
+   * The instrument families, in the order the watchlist itself is written.
+   *
+   * The catalog grew from 47 markets to ~100 when the replay catalog and the
+   * live list were merged into one, and one flat `<select>` of a hundred rows is
+   * a scroll hunt. Both pickers therefore group by the `kind` the phone sends:
+   * a native `<optgroup>` here, a labelled section in the Bento sheet.
+   */
+  const INSTRUMENT_FAMILIES = ['metal', 'index', 'fx', 'energy', 'crypto'];
+  const INSTRUMENT_FAMILY_LABELS = { metal: 'Metals', index: 'Indices', fx: 'Forex', energy: 'Energy', crypto: 'Crypto' };
+  function instrumentFamilies(list) {
+    const byKind = new Map();
+    for (const pair of list) {
+      const kind = String(pair?.kind || 'fx');
+      if (!byKind.has(kind)) byKind.set(kind, []);
+      byKind.get(kind).push(pair);
+    }
+    const rank = (kind) => { const at = INSTRUMENT_FAMILIES.indexOf(kind); return at < 0 ? INSTRUMENT_FAMILIES.length : at; };
+    return [...byKind.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+  }
+
   function renderPairs() {
     const current = focusedSnapshot();
     const matching = pairs;
-    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })));
+    render(instrumentSelect, !matching.length
+      ? el('option', { text: 'No matching instrument', disabled: true })
+      : instrumentFamilies(matching).map(([kind, group]) => el('optgroup',
+        { label: INSTRUMENT_FAMILY_LABELS[kind] || kind },
+        ...group.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })))));
     instrumentSelect.disabled = !matching.length;
     instrumentControl?.update({ pairs: matching, quotes, current, replay: replaying && focusedPane === 0 });
   }

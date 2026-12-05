@@ -1812,7 +1812,13 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__ticker,
 .b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__feed { display: none; }
 .b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__details { display: flex; align-items: center; }
-.b-instrument-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+/* The instrument sheet is ~100 markets, so it reads as families: one section per
+   family, a small-caps label, then that family's own responsive card grid. The
+   list itself is a single column of those sections. */
+.b-instrument-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.b-instrument-group { display: grid; gap: 12px; min-width: 0; }
+.b-instrument-group__label { margin: 0; font: 700 10px/1 'Space Grotesk', sans-serif; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-dim); }
+.b-instrument-group__rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
 .b-instrument-option { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 20px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); color: var(--ink); text-align: start; cursor: pointer; }
 .b-instrument-option__mark { flex: 0 0 48px; display: grid; place-items: center; }
 .b-instrument-option__copy { display: grid; gap: 7px; min-width: 0; flex: 1; }

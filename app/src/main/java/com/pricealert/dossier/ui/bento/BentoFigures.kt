@@ -684,17 +684,32 @@ fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11"
                     )
                 }
             }
-            // The hand is a needle across the whole band of session rings, not a
-            // stub between two of them: 38–52 with a dot on its tip floated in the
-            // middle of the dial and read as a speck. The rings run 44–74 with a
-            // 7-unit stroke, so 41–77 spans the band, and the bead sits on the
-            // outer rim just inside the 00 / 06 / 12 / 18 labels.
-            val handTip = Offset(center.x + cos(angle) * px(77f), center.y + sin(angle) * px(77f))
-            val handStart = Offset(center.x + cos(angle) * px(41f), center.y + sin(angle) * px(41f))
-            // The halo lifts the needle off the arcs it crosses, in every theme.
-            drawLine(b.onViolet.copy(alpha = 0.28f), handStart, handTip, px(7f), cap = StrokeCap.Round)
-            drawLine(b.onViolet.copy(alpha = 0.95f), handStart, handTip, px(1.9f), cap = StrokeCap.Round)
-            drawCircle(b.onViolet, radius = px(2.6f), center = handTip)
+            // The hand is a needle from the dial's own hub out to the rim, tipped
+            // with an arrowhead — the approved reference shape: a shaft that
+            // starts at the centre and a point that aims at the hour it reads,
+            // instead of a bead that could read as a speck on the rim. The rings
+            // run 44–74 with a 7-unit stroke, so the shaft stops at 72 and the
+            // head carries the tip to 80: the outermost ring's outer edge is 79.5
+            // and the hour labels sit at 84, so the point crosses the whole band
+            // without touching the numeral it aims at.
+            val handStart = Offset(center.x + cos(angle) * px(20f), center.y + sin(angle) * px(20f))
+            val shaftEnd = Offset(center.x + cos(angle) * px(72f), center.y + sin(angle) * px(72f))
+            // The needle is the sketch's red hand: rose on the violet dial, with
+            // a soft halo lifting it off the arcs it crosses, in every theme.
+            drawLine(b.rose.copy(alpha = 0.25f), handStart, shaftEnd, px(7f), cap = StrokeCap.Round)
+            drawLine(b.rose, handStart, shaftEnd, px(2.2f), cap = StrokeCap.Round)
+            val tip = Offset(center.x + cos(angle) * px(80f), center.y + sin(angle) * px(80f))
+            val back = Offset(center.x + cos(angle) * px(68f), center.y + sin(angle) * px(68f))
+            val side = Offset(cos(angle + PI.toFloat() / 2f) * px(5.2f), sin(angle + PI.toFloat() / 2f) * px(5.2f))
+            drawPath(
+                Path().apply {
+                    moveTo(tip.x, tip.y)
+                    lineTo(back.x + side.x, back.y + side.y)
+                    lineTo(back.x - side.x, back.y - side.y)
+                    close()
+                },
+                b.rose,
+            )
         }
         Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)
         Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.onViolet)

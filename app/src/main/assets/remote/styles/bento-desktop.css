@@ -554,8 +554,11 @@ body { background: var(--page); }
 .b-replay-order-fields .b-input { padding: 9px; font-size: 12px; }
 .b-replay-inspector .b-label { color: inherit; opacity: .7; }
 .b-alert-mobile-card { display: none; }
-.b-alert-compact { display: flex; gap: 12px; align-items: center; padding: 15px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--surface); min-width: 0; }
-.b-alert-compact > .b-flower { flex: 0 0 40px; }
+/* The compact tile keeps its dealt tone (the mobile rule paints it); desktop
+   only tightens the padding and lays the body row out. */
+.b-alert-compact { padding: 15px; border-radius: 20px; min-width: 0; }
+.b-alert-compact__body { display: flex; gap: 12px; align-items: center; }
+.b-alert-compact__body > .b-flower { flex: 0 0 40px; }
 .b-alert-compact strong { font: 600 15px 'Space Grotesk', sans-serif; }
 .b-alert-compact .b-grow { min-width: 0; }
 .b-alert-compact .b-hint { font-size: 10px; }
@@ -569,7 +572,7 @@ body { background: var(--page); }
 .b-workspace--alerts .b-region--feed > .b-region--engine { display: none; }
 .b-alert-editor { display: grid; gap: 14px; }
 .b-alert-editor .b-label { color: inherit; opacity: .7; }
-@media (max-width: 900px) { .b-alert-compact { flex-wrap: wrap; } .b-alert-compact > .b-grow { flex: 1 1 60%; } }
+@media (max-width: 900px) { .b-alert-compact__body { flex-wrap: wrap; } .b-alert-compact__body > .b-grow { flex: 1 1 60%; } }
 .b-ai-provider-details { display: grid; gap: 12px; }
 .b-ai-provider-details > .b-tile { display: grid; gap: 12px; }
 .b-ai-provider-details h2 { font: 700 26px 'Space Grotesk', sans-serif; overflow-wrap: anywhere; }
@@ -800,7 +803,7 @@ body { background: var(--page); }
 .b-alert-document .b-alert-editor[hidden] { display: none; }
 .b-alert-document .b-alert-quick > .b-tile > strong, .b-alert-document .b-alert-quick > .b-tile > .b-hint { grid-column: auto; }
 .b-alert-document:not(.has-alert-editor) .b-alert-list { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
-.b-alert-document .b-alert-compact { flex-wrap: nowrap; }
+.b-alert-document .b-alert-compact__body { flex-wrap: nowrap; }
 .b-alert-document .b-armed-alerts .b-empty { padding-block: 36px; }
 .b-alert-document .b-alert-editor > .b-title-row { display: flex; }
 .b-alert-document .b-alert-editor .b-title { display: block; font-size: 28px; }

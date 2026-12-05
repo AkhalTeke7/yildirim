@@ -1361,6 +1361,10 @@ backtest capture can never leak bars the replay has not revealed. Captures
 share the five-extra-slot budget with attachments; the entry files
 snapshot → attachments → timeframe images, captioned with the timeframe's
 label (`REPLAY`-suffixed during a backtest), dense slots, six images max.
+A position that lies outside the bars being drawn is handled per case: a live
+capture refuses the picture rather than park a tool off-screen, while a replay
+drops it and still draws the tape — the session *is* the past, so a position
+from today's chart does not belong to it.
 The phone files the same with `JournalCaptureService` rendering each asked-for
 timeframe through `JournalChartRenderer` (all tool kinds, drawings included).
 

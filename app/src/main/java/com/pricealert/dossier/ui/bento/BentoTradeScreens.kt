@@ -54,6 +54,7 @@ import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.ui.alerts.AlertViewModel
+import com.pricealert.dossier.ui.common.DossierConfirmDialog
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.markets.BentoChartWorkspace
 import com.pricealert.dossier.ui.markets.ChartCommand
@@ -259,7 +260,11 @@ fun BentoAlertsScreen(
     val b = Dossier.bento
     var newSheet by remember { mutableStateOf(bentoRouteParts(route).contains("new")) }
     var editingAlert by remember { mutableStateOf<AlertEntity?>(null) }
-    var workspaceSheet by remember { mutableStateOf(false) }
+    // Deletion always asks first: one pending row, or the whole list. The
+    // "Alert history & tools" sheet is gone — the Bento document no longer
+    // offers the triggered list on either surface.
+    var pendingDeleteAlert by remember { mutableStateOf<AlertEntity?>(null) }
+    var pendingDeleteAll by remember { mutableStateOf(false) }
     var pair by remember { mutableStateOf(TRACKED_PAIRS.first()) }
     var target by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -358,8 +363,31 @@ fun BentoAlertsScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BentoLabel("Armed alerts")
                 Spacer(Modifier.weight(1f))
-                BentoChip("History", sm = true, onClick = { workspaceSheet = true })
-                Spacer(Modifier.width(8.dp))
+                // Delete-all sits where the History chip used to, in the kit's
+                // own rose voice; the confirm dialog carries out the wipe.
+                if (alerts.isNotEmpty()) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(b.rose)
+                            .clickable { pendingDeleteAll = true }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        BentoGlyph("trash", size = 13.dp, tint = b.onRose, decorated = false)
+                        Text(
+                            "Delete all",
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.6.sp,
+                            color = b.onRose,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 BentoCircleButton("plus", { openEditor(null) }, size = 40.dp, variant = BentoCircleVariant.ACCENT)
             }
             if (alerts.isEmpty()) {
@@ -369,19 +397,29 @@ fun BentoAlertsScreen(
                 ) { BentoPillButton("+ New alert", { openEditor(null) }) }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    alerts.forEach { alert ->
+                    // Armed alerts are colourful tiles: each seat in the list is
+                    // dealt the next tone of the palette (the web document deals
+                    // the same rotation), and a paused alert drops to slate.
+                    val alertTones = listOf(
+                        b.violet to b.onViolet, b.teal to b.onTeal, b.plum to b.onPlum,
+                        b.navyTile to b.onNavy, b.rose to b.onRose, b.rust to b.onRust,
+                        b.olive to b.onOlive, b.slate to b.onSlate,
+                    )
+                    alerts.forEachIndexed { index, alert ->
                         val meta = TRACKED_PAIRS.firstOrNull { it.pair == alert.pair || it.symbol == alert.symbol }
                         val live = quotes[alert.symbol]?.price ?: alert.currentPrice?.takeIf { it > 0.0 }
                         val dist = live?.let { abs(alert.target - it) }
                         val fixed = meta?.fixed ?: 2
                         val enabled = alert.enabled == 1
                         val dirLabel = if (alert.state.equals("down", ignoreCase = true)) "BELOW" else "ABOVE"
+                        val tileTone = if (enabled) alertTones[index % alertTones.size] else b.slate to b.onSlate
+                        val tileColor = tileTone.first
+                        val tileInk = tileTone.second
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(22.dp))
-                                .background(b.surface2)
-                                .border(1.dp, b.hairline, RoundedCornerShape(22.dp))
+                                .background(tileColor)
                                 .clickable { openEditor(alert) }
                                 .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -389,10 +427,15 @@ fun BentoAlertsScreen(
                         ) {
                             BentoFlowerMark(
                                 size = 46.dp,
-                                color = if (enabled) b.accent else b.rose.copy(alpha = 0.22f),
+                                color = if (enabled) tileInk else b.onSlate.copy(alpha = 0.35f),
                                 glyph = bentoPairGlyph(alert.symbol, alert.pair),
-                                glyphColor = if (enabled) b.onAccent else b.rose,
-                                shape = BentoBadgeShape.CLOUD,
+                                glyphColor = tileColor,
+                                // The silhouette rotates with the seat too, so
+                                // two cards on one pair still read differently.
+                                shape = listOf(
+                                    BentoBadgeShape.CLOUD, BentoBadgeShape.SQUIRCLE,
+                                    BentoBadgeShape.FLOWER, BentoBadgeShape.DIAMOND,
+                                )[index % 4],
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -400,7 +443,7 @@ fun BentoAlertsScreen(
                                     fontFamily = Dossier.fonts.spaceGrotesk,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
-                                    color = b.ink,
+                                    color = tileInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -410,14 +453,14 @@ fun BentoAlertsScreen(
                                         fontFamily = Dossier.fonts.jetbrainsMono,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
-                                        color = if (enabled) b.accent else b.inkDim,
+                                        color = if (enabled) b.accent else tileInk.copy(alpha = 0.6f),
                                     )
                                     Text(
                                         "%.${fixed}f".format(Locale.US, alert.target) +
                                             (dist?.let { " · %.${fixed}f away".format(Locale.US, it) } ?: ""),
                                         fontFamily = Dossier.fonts.jetbrainsMono,
                                         fontSize = 10.5.sp,
-                                        color = b.inkSoft,
+                                        color = tileInk.copy(alpha = 0.82f),
                                         maxLines = 1,
                                     )
                                 }
@@ -427,11 +470,20 @@ fun BentoAlertsScreen(
                                         alert.note,
                                         fontFamily = Dossier.fonts.inter,
                                         fontSize = 12.sp,
-                                        color = b.inkSoft,
+                                        color = tileInk.copy(alpha = 0.82f),
                                     )
                                 }
                             }
                             BentoToggle(enabled, { toggle(alert, it) })
+                            // Deletion asks first: the trash circle only parks
+                            // the row in `pendingDeleteAlert`; the shared
+                            // confirm dialog carries out the removal.
+                            BentoCircleButton(
+                                "trash",
+                                { pendingDeleteAlert = alert },
+                                size = 34.dp,
+                                variant = BentoCircleVariant.PLAIN,
+                            )
                         }
                     }
                 }
@@ -623,7 +675,9 @@ fun BentoAlertsScreen(
                 BentoPillButton(
                     "Delete alert",
                     {
-                        editingAlert?.let { viewModel.delete(it.id) }
+                        // Ask before the phone forgets the level: the editor
+                        // closes and the shared confirm dialog takes over.
+                        editingAlert?.let { pendingDeleteAlert = it }
                         newSheet = false
                         editingAlert = null
                     },
@@ -635,9 +689,28 @@ fun BentoAlertsScreen(
         }
     }
 
-    if (workspaceSheet) {
-        BentoSheet("Alert history & tools", "Alerts", { workspaceSheet = false }) {
-            BentoCapabilityWorkspace("alerts")
-        }
+    pendingDeleteAlert?.let { alert ->
+        DossierConfirmDialog(
+            title = "Delete alert",
+            message = "Delete the ${alert.pair.ifBlank { "alert" }} level? The phone forgets it right away. This cannot be undone.",
+            confirmLabel = "Delete alert",
+            onConfirm = {
+                viewModel.delete(alert.id)
+                pendingDeleteAlert = null
+            },
+            onDismiss = { pendingDeleteAlert = null },
+        )
+    }
+    if (pendingDeleteAll) {
+        DossierConfirmDialog(
+            title = "Delete all alerts",
+            message = "Every armed and paused level on the phone is removed at once. This cannot be undone.",
+            confirmLabel = "Delete all ${alerts.size}",
+            onConfirm = {
+                viewModel.deleteAll()
+                pendingDeleteAll = false
+            },
+            onDismiss = { pendingDeleteAll = false },
+        )
     }
 }

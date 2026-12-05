@@ -797,7 +797,6 @@ fun BentoNewsScreen(
     var pickedEvent by remember { mutableStateOf<EconEvent?>(null) }
     var impSheet by remember { mutableStateOf(false) }
     var countrySheet by remember { mutableStateOf(false) }
-    var workspaceSheet by remember { mutableStateOf(false) }
 
     val filtered = remember(events, importance, country) {
         events.filter { ev ->
@@ -821,12 +820,10 @@ fun BentoNewsScreen(
     }
 
     BentoPage {
-        // 17_P6 Header
+        // 17_P6 Header. The three-dot kebab is gone (the web calendar dropped
+        // its twin): refresh is the only header control, like the web heading.
         BentoTitleRow("Weekly events", fontSize = 32.sp, right = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BentoCircleButton("refresh", { viewModel.load() }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
-                BentoCircleButton("more", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
-            }
+            BentoCircleButton("refresh", { viewModel.load() }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
         })
         // 17_P6 Big Violet Week Card with 7 day pills
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
@@ -1089,12 +1086,6 @@ fun BentoNewsScreen(
                 cell { BentoTileCard(tone = BentoTone.VIOLET, pad = BentoPad.SMALL) { BentoLabel("Forecast"); BentoValue(event.forecast.ifBlank { "—" }, fontSize = 20.sp) } }
                 cell { BentoTileCard(tone = BentoTone.NAVY, pad = BentoPad.SMALL) { BentoLabel("Previous"); BentoValue(event.previous.ifBlank { "—" }, fontSize = 20.sp) } }
             }
-        }
-    }
-
-    if (workspaceSheet) {
-        BentoSheet("Calendar tools", "Weekly Economic Pulse", { workspaceSheet = false }) {
-            BentoCapabilityWorkspace("news")
         }
     }
 }
@@ -2049,9 +2040,10 @@ fun BentoIndicatorsScreen(
                 BentoMono("PINE PLATFORM", color = b.rose)
             }
         }
-        BentoTitleRow(if (settingsOpen) "Study settings" else "Indicators", fontSize = 34.sp, right = {
-            BentoCircleButton("more", { workspaceSheet = true }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
-        })
+        // The kebab is gone from this header too — the web Indicators heading
+        // never had one, and the Pine tools sheet stays reachable from the
+        // Import file pill below.
+        BentoTitleRow(if (settingsOpen) "Study settings" else "Indicators", fontSize = 34.sp)
         if (!settingsOpen) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 BentoMono("${chart?.symbol.orEmpty().ifBlank { "No chart" }} · ${chart?.interval.orEmpty()} · Pane ${paneIndex + 1} · ", color = b.inkDim)

@@ -183,7 +183,11 @@ internal fun ReplayStartDialog(
     // Keep the prompt's coroutine scope alive until opening succeeds. Closing it
     // immediately after launch cancels the open and also hides validation errors.
     LaunchedEffect(state.active) { if (state.active) onDismiss() }
-    LaunchedEffect(state.firstBarMs, state.lastBarMs) { state.boundChoice() }
+    // The same window the bento sheet offers: every day the provider has, with
+    // Start fetching whatever the chosen session is still missing. Bounding the
+    // fields by the phone's cache trapped a one-year store in that year, so older
+    // or newer history could never be picked for download.
+    LaunchedEffect(state.symbol, state.firstBarMs, state.lastBarMs) { state.boundArchive() }
     // Same rule as the bento sheet: a prompt may always be dismissed. The download
     // belongs to `ChartReplayState` and keeps going; refusing a dismiss is how the
     // sheet froze the screen behind Material's scrim.
@@ -294,7 +298,7 @@ internal fun ReplayStartDialog(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DossierButton("Start replay", { state.open(scope) },
+                DossierButton("Start replay", { state.openWithArchive(scope) },
                     enabled = state.available && !state.downloading && !state.busy)
                 DossierButton("Close", onDismiss, enabled = !state.downloading && !state.busy)
             }

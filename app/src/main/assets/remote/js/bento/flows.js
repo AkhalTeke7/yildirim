@@ -1251,6 +1251,8 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   // three surfaces computing a range three ways is how they drift apart.
   const picker = replayPicker(lastCompleteDay(), '00:00');
   const { date, time, endDate } = picker;
+  /** The first archive read seeds the start date; a later one only clamps it. */
+  let seededStart = false;
   const rangeNote = hint('');
   rangeNote.hidden = true;
   const indexWarning = hint('This index CFD is from a different provider than the live chart; quotes and contract details differ.');
@@ -1546,13 +1548,14 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     indexWarning.hidden = !info.differentFeed;
     if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start and end date.'
       : 'No history on this phone yet. Download periods below.');
+    // This is an archive downloader as well as a replay picker. Bound calendar
+    // choices by the provider's lifetime, not the phone's current cache: using
+    // `lastMs` here trapped a one-year cache in that year, so newer (or older)
+    // history could never be selected for download. The classic panel bounds the
+    // same two days, so a date means the same thing on every surface.
+    const earliest = providerSince || (oldestMs ? utcMinus5Day(oldestMs) : '2000-01-01');
+    const latest = lastCompleteDay();
     const applyWindow = () => {
-      // This is an archive downloader as well as a replay picker. Bound calendar
-      // choices by the provider's lifetime, not the phone's current cache: using
-      // `lastMs` here trapped a one-year cache in that year, so newer (or older)
-      // history could never be selected for download.
-      const earliest = providerSince || (oldestMs ? utcMinus5Day(oldestMs) : '2000-01-01');
-      const latest = lastCompleteDay();
       date.min = earliest;
       date.max = latest;
       if (date.value && date.value < earliest) date.value = earliest;
@@ -1566,6 +1569,20 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       syncControls();
     };
     applyWindow();
+    // An untouched sheet opens on the newest start that can be replayed right now:
+    // the day before the reserved day, or the newest complete day when nothing is
+    // stored. The picker's own `lastCompleteDay()` default made a fresh sheet
+    // refuse its default date — the final day stays on the live chart — and the
+    // phone's `boundArchive()` seeds this same day on both of its prompts.
+    if (!seededStart) {
+      seededStart = true;
+      const newest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : latest;
+      date.value = date.min && newest < date.min ? date.min : newest;
+      // A fresh sheet offers a one-day session at that moment, exactly as the
+      // classic panel does: an end date left at yesterday spans years the archive
+      // does not have, and the session is clamped to its reserved day regardless.
+      endDate.value = date.value;
+    }
     if (!date.value) date.value = date.min || lastCompleteDay();
     if (!endDate.value || endDate.value < date.value) endDate.value = date.value;
     syncControls();

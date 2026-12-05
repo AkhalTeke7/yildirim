@@ -226,7 +226,11 @@ marks never appeared in it, and the Orkhon ornaments it did get were pinned to o
 fixed bottom-right box at 84% × 90% with a fixed −6° tilt, which put every row's
 mark on the same invisible line down the page. The pool is shared, and each
 ornament takes its own corner, size and tilt from the seeded draw, so equal-height
-rows never line up. `tools/tests/bento-news-art.mjs` (run by
+rows never line up. A calendar card carries a **duet**: two different marks from
+that one pool — the badge silhouettes included, which `motif()` draws through the
+badge's own path builder — dealt to two different corners and both drawn fully
+inside the card (`contain`), so even the biggest botanical or Orkhon mark stays
+inside its own row. `tools/tests/bento-news-art.mjs` (run by
 `check-bento-news-art.py`) proves the coverage and the placement.
 
 ## The calendar is the phone's calendar
@@ -303,11 +307,19 @@ browser lists against one fixture and pins the rules above.
 The 24-hour clock is four session rings around a readout, and "now" is a needle
 across them:
 
-* the hand runs from the innermost ring's inner edge to the outer rim (43 → 79
-  in the dial's 200-unit box, where the rings sit at 46 / 56 / 66 / 76 with a
-  7-unit stroke), with a soft halo of the tile's own ink under it and a bead on
-  the rim. It used to be a 38 → 52 stub with a dot on its tip: too short to read
-  as a hand, and it floated between the second and third ring as a speck;
+* the hand is a **rose** shaft from the dial's own hub out to 72 (in the dial's
+  200-unit box, where the rings sit at 46 / 56 / 66 / 76 with a 7-unit stroke),
+  tipped with a solid arrowhead whose point reaches 80 — past the outer ring's
+  edge at 79.5 and short of the hour numerals at 84, so it aims at an hour
+  instead of hiding under it. A soft rose halo of the same colour lifts it off the
+  arcs it crosses. It used to be a 38 → 52 stub in the tile's own ink with a dot
+  on its tip: too short to read as a hand, and it floated between the second and
+  third ring as a speck. `BentoClock` draws the same figure on the phone
+  (20 → 72, head to 80, `b.rose`);
+* tapping an arc brightens it and nothing else: the arcs carry
+  `-webkit-tap-highlight-color: transparent`, which is what stopped the browser's
+  black tap flash over the whole dial, and the keyboard keeps the page's
+  `:focus-visible` outline;
 * a tapped session card **brightens** — it does not draw a box. The white inset
   rectangle the web put on the clicked tile (`box-shadow: inset 0 0 0 2px`) and
   the accent border the phone drew (`selected = true`) both read as a stray
@@ -696,8 +708,10 @@ over the page colour. Three things now hold, for both styles:
   browser and the failed module, with *Try again* and *Open Classic UI* — when
   the graph does not come up, so there is always something to press;
 * the document is scaled for the room: `js/ui-scale.js` applies a CSS `zoom`
-  on `<html>` (175 % on a television by default; Display scale in Settings →
-  Appearance for the steps 100–250 %), the viewport units in the stylesheets are
+  on `<html>` (175 % on a television by default; the 100–250 % steps live in
+  Classic's Settings → Appearance — Bento's Appearance pane offers the theme and
+  the interface style and does not repeat what is one browser-wide zoom), the
+  viewport units in the stylesheets are
   divided by `--ui-zoom`, and the chart's backing store carries the factor.
 
 `tools/tests/tv-screen-browser.cjs` proves the three in a real Chromium:
@@ -1386,3 +1400,66 @@ call already opened), and the toast names what was actually lost —
 `CandleSnapshotter` capture path retries once for the same reason.
 `tools/tests/bento-timeframe-capture.mjs` covers all three cases: a warm feed, a
 cold feed that recovers on the retry, and a timeframe that never arrives.
+
+## The third review round — the chart head, armed alerts, the dial's rose hand
+
+Eight things the reference frames and the phone did not agree on, fixed on every
+surface that carries them:
+
+* **The Alert button says how many alerts are armed.** `renderHead()` counts the
+  enabled levels on the chart's own symbol and puts that number in the button's
+  badge — hidden at zero — with the count in the title and `aria-label`, so the
+  control answers "is anything armed on *this* instrument?" without opening the
+  page.
+* **Deleting an alert asks, in Bento's hand.** The web list confirms through the
+  kit's `confirmSheet` (one tinted card, the mark, what will be destroyed,
+  *Delete* / *Keep it*) instead of `window.confirm`, and each armed-alert tile is
+  dealt a tone from the same rotation the rest of Bento uses, desaturating rather
+  than collapsing to grey when it is paused. On the phone `AlertViewModel` gained
+  `deleteAll()`, the rows carry the same tones, and both deletions go through
+  `DossierConfirmDialog`.
+* **The sessions dial points in rose.** See *The sessions dial*: a shaft from the
+  hub to 72 with an arrowhead reaching 80, in `--rose` / `b.rose`, plus
+  `-webkit-tap-highlight-color: transparent` on the arcs, which is what the black
+  flash on tap actually was.
+* **A calendar card carries a duet of marks.** See *The card's ground*: two
+  different motifs from the one shared pool, in two different corners, both
+  contained. `motif()` learned the three badge silhouettes so the duet could not
+  quietly drop them from the calendar.
+* **The chart head keeps the feed state and the reload together.** The head's
+  details column became `chartTicker` + `.chart-head__live` (`chartFeedStatus`,
+  `chartActions`), so the reload button sits beside the LIVE pill it explains;
+  inside the Bento frame the market picker carries the pair name and the pill
+  itself, and only the reload stays. The News and Indicators headings lost their
+  kebabs — News answers *This week* and a refresh circle, Indicators keeps its
+  *New script* plus the Import-file pill — and the phone's two Bento title rows
+  lost theirs with the sheets they opened.
+* **Bento's Appearance pane does not repeat the browser zoom.** Theme, custom hex
+  and Interface style; the 100–250 % Display scale steps stay in Classic's
+  Settings, where the one browser-wide `zoom` is written.
+* **A replay owns every pane.** Pane 0's rail drives the replay's timeframe, and
+  an extra pane of the replayed instrument re-points its interval and is
+  re-aggregated from the revealed tape (`paintReplayPanes()` on the web,
+  `FeedPane` + `replay.candlesAt` on the phone) instead of posting
+  `panes/open` — which pulled today's live chart beside a session from 2009 and
+  made several replay timeframes impossible to watch at once.
+* **The Bento chart card names its feed and reloads it.** `ChartFeedControls`
+  (`ChartModes.kt`) ends the card's timeframe row with the dashboard's own pair:
+  a pill reading LIVE / UPDATING / CACHED / FEED ISSUE / WAITING — or REPLAY while
+  a session owns the tape — and a refresh circle calling
+  `MarketsViewModel.reloadChart()`, which is `TradingViewChartFeed.reload()`:
+  `open()` ignores a call that changes nothing, so a deliberate reload detaches
+  first and reopens the same symbol, timeframe and bar count.
+* **A fresh replay prompt offers one day, on all four surfaces.** The start seeds
+  to the newest replayable moment and the end follows it (`historical-backtest.js`
+  and `flows.js` on the web, `ChartReplayState.boundArchive()` on the phone). An
+  end date left at yesterday spanned every month between the archive's last bar
+  and today: Start would download all of them before opening, and the session the
+  server clamped to the reserved day was not the one the prompt had asked for —
+  `open` and `next` posted different end boundaries.
+* **A replay capture keeps the tools that belong to the tape.** `renderTimeframeImage`
+  still refuses to draw an automatic ALSO CAPTURE picture when a position lies
+  outside a recent-only live feed, but a replay inverts that case: the tape *is*
+  the past, so a position drawn on today's live chart is dropped and the revealed
+  session is drawn anyway, instead of the pick silently costing the trader the
+  picture (`1H had nothing the chart could draw`).

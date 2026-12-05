@@ -1,17 +1,20 @@
 /**
  * The sessions clock's hand, and the marks a tapped session leaves.
  *
- * Two complaints from the screen:
+ * Three complaints from the screen:
  *
  *  1. the hand was a 38–52 stub with a 3-unit dot on its tip — it floated
  *     between the second and third session ring and read as a speck on the
  *     dial, not as a clock hand telling you where "now" is;
- *  2. tapping a session card drew a white inset rectangle on the tile.
+ *  2. tapping a session card drew a white inset rectangle on the tile;
+ *  3. the hand was the tile's own ink, so it never read as the reference's red
+ *     hand against the violet dial.
  *
- * The hand is now a needle across the whole band of rings (43 → 79, where the
- * rings run 46 / 56 / 66 / 76 with a 7-unit stroke), with a soft halo and a bead
- * on the outer rim. `check-sessions-clock.py` holds the stylesheet and the
- * phone's mirror to the same geometry and runs this file.
+ * The hand is now a rose needle from the dial's hub (20) out to 72, where the
+ * rings run 46 / 56 / 66 / 76 with a 7-unit stroke, tipped with a solid
+ * arrowhead whose point reaches 80 — past the outer ring's edge at 79.5, short
+ * of the hour numerals at 84. `check-sessions-clock.py` holds the stylesheet and
+ * the phone's mirror to the same geometry and runs this file.
  *
  * npm install --no-save --package-lock=false jsdom@24
  */
@@ -48,8 +51,8 @@ const radiusAt = (node, xName, yName) =>
 // ------------------------------------------------------------------- the hand
 const needle = clock.querySelector('.b-clock__hand');
 const halo = clock.querySelector('.b-clock__hand-halo');
-const bead = clock.querySelector('.b-clock__hand-tip');
-assert(needle && halo && bead, 'the dial draws a needle, its halo and a tip bead');
+const head = clock.querySelector('.b-clock__hand-tip');
+assert(needle && halo && head, 'the dial draws a needle, its halo and an arrowhead');
 
 const start = radiusAt(needle, 'x1', 'y1');
 const end = radiusAt(needle, 'x2', 'y2');
@@ -59,15 +62,24 @@ assert(end > start, 'the needle points outwards');
 
 const inner = Math.min(...RINGS) - STROKE / 2;
 const outer = Math.max(...RINGS) + STROKE / 2;
-assert(Math.abs(start - inner) <= 1,
-  `the needle starts on the innermost ring's inner edge (${start} vs ${inner})`);
-// The tip stops at the outer ring's outer edge: the bead caps the needle on the
-// rim instead of poking out into the ring of hour numerals.
-assert(Math.abs(end - outer) <= 1, `and ends on the outer rim (${end} vs ${outer})`);
-assert.equal(Math.round(end - start), 36, 'it spans the band as one stroke, not a stub between two rings');
+// The shaft leaves the hub, not the middle of the band: a hand that starts at the
+// centre is what reads as a clock hand, and the old mid-band stub read as a speck.
+assert(Math.abs(start - 20) <= 0.5, `the shaft starts at the dial's hub (${start})`);
+assert(Math.abs(end - 72) <= 0.5, `and runs out to 72, where the arrowhead takes over (${end})`);
+assert(start < inner && end > inner, 'it crosses the innermost ring instead of floating inside it');
+assert(end < outer, 'the shaft itself stops short of the outer rim');
 
-const beadRadius = radiusAt(bead, 'cx', 'cy');
-assert(Math.abs(beadRadius - end) < 0.5, 'the bead sits on the needle’s tip');
+// The head is one solid triangle on the shaft's own ray: its point reaches past
+// the outer ring's edge and stops short of the hour numerals at 84.
+const coords = (head.getAttribute('d').match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+assert.equal(coords.length, 6, 'the arrowhead is one triangle');
+const radii = [0, 1, 2].map((i) => Math.hypot(coords[i * 2] - CENTER, coords[i * 2 + 1] - CENTER));
+const point = Math.max(...radii);
+assert(Math.abs(point - 80) <= 0.5, `the point aims from 80 (${point})`);
+assert(point > outer, 'past the outer ring’s outer edge, so it aims at the hour');
+assert(point < 84, 'and never under the hour numerals, which sit at 84');
+assert(Math.max(radii[1], radii[2]) < end, 'the head straddles the shaft it tips');
+assert(Math.abs(radii[1] - radii[2]) < 0.5, 'symmetrically');
 
 // 18:23 is three quarters of the way round from 00 at the top, which is left.
 assert(Number(needle.getAttribute('x2')) < CENTER, 'the 18:23 tip points left of centre');
@@ -75,10 +87,14 @@ assert(Number(needle.getAttribute('y2')) < CENTER, 'and tips just below the hori
 assert(Number(needle.getAttribute('y2')) > CENTER - 12, 'close to it, because it is only 23 minutes past');
 
 // A hand at 00:00 must not hide under the numerals that sit at the four points.
-const midnight = radialClock(sessions, '00:00').querySelector('.b-clock__hand');
-assert.equal(Math.round(Number(midnight.getAttribute('y1'))), 57, 'a midnight needle starts above the centre');
-assert.equal(Math.round(Number(midnight.getAttribute('y2'))), 21, 'and stops below the "00" label');
-assert(Number(midnight.getAttribute('y2')) > 10 + 3, 'leaving the label clear');
+const midnightDial = radialClock(sessions, '00:00');
+const midnight = midnightDial.querySelector('.b-clock__hand');
+assert.equal(Math.round(Number(midnight.getAttribute('y1'))), 80, 'a midnight needle leaves the hub above the centre');
+assert.equal(Math.round(Number(midnight.getAttribute('y2'))), 28, 'and its shaft stops below the "00" label');
+const midnightPoint = Math.max(...(midnightDial.querySelector('.b-clock__hand-tip').getAttribute('d')
+  .match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((_, i) => i % 2 === 1).map((y) => CENTER - y));
+assert.equal(Math.round(midnightPoint), 80, 'only the arrowhead reaches up towards it');
+assert(midnightPoint < 84 - 3, 'leaving the label clear');
 
 // --------------------------------------------------------------- the dial
 const arcs = [...clock.querySelectorAll('.b-session-arc')];

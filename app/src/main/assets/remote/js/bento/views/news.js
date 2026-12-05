@@ -293,14 +293,9 @@ export default async function newsView(ctx) {
       }))) });
   }
 
-  function openToolsSheet() {
-    openSheet({ eyebrow: 'Weekly Economic Pulse', title: 'Calendar tools', body: el('div', { class: 'b-stack b-news-sheet' },
-      sheetRow('This week · live', followCalendar, () => {
-        followCalendar = true; week = null; selectedDay = null; selectedEvent = null;
-        closeSheet();
-        load();
-      }),
-      sheetRow('Refresh the feed', false, () => { closeSheet(); if (phase !== 'loading') load(true); })) });
+  function backToThisWeek() {
+    followCalendar = true; week = null; selectedDay = null; selectedEvent = null;
+    load();
   }
 
   /* --------------------------------------------------------------- the cards */
@@ -387,9 +382,12 @@ export default async function newsView(ctx) {
 
     renderWorkspace(page, 'news',
       region('heading', titleRow('Weekly events', {
+        // The three-dot "Calendar tools" kebab is gone: its refresh row was a
+        // twin of the refresh circle, and jumping back to the live week is a
+        // single honest button that only appears while another week is open.
         right: el('div', { class: 'b-row b-row--tight' },
-          circleBtn('refresh', { label: 'Refresh calendar', size: 'sm', onClick: () => { if (phase !== 'loading') load(true); } }),
-          circleBtn('more', { label: 'Calendar tools', size: 'sm', onClick: openToolsSheet })),
+          followCalendar ? null : btn('This week', { sm: true, variant: 'ghost', icon: 'refresh', onClick: backToThisWeek }),
+          circleBtn('refresh', { label: 'Refresh calendar', size: 'sm', onClick: () => { if (phase !== 'loading') load(true); } })),
       })),
       region('week', tile({ tone: 'violet', wide: true, art: 'news', pad: 'lg', class: 'b-news-week-card' },
         mono('01 // WEEK', 'b-news-week__kicker'),

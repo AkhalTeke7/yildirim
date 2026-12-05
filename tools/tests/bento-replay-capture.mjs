@@ -104,7 +104,14 @@ const openButton = await (async () => {
 })();
 // The Bento sheet picks a legal start date from the availability probe itself.
 await until(() => !openButton.disabled, 'Open replay to enable', 8000);
-assert(window.document.querySelector('[aria-label="Choose replay end date"]'), 'the archive offers an end date');
+const sheetStart = window.document.querySelector('[aria-label="Choose replay start date"]');
+const sheetEnd = window.document.querySelector('[aria-label="Choose replay end date"]');
+assert(sheetEnd, 'the archive offers an end date');
+// Bento's picker shows its two days as text, not as `<input type="date">`.
+const shown = (field) => (field.querySelector('strong')?.textContent || '').trim();
+assert(shown(sheetStart) && shown(sheetEnd), 'both seeded days are on screen');
+assert.equal(shown(sheetEnd), shown(sheetStart),
+  'a fresh sheet seeds a one-day session, as the classic panel and both phone prompts do');
 assert(!window.document.body.textContent.includes('Months of context'), 'context is fixed, not an editable field');
 openButton.click();
 // Bento's own replay panel, mounted into the shared chart's replay host.

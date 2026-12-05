@@ -81,7 +81,7 @@ assert "store.window(symbol, first.time, 5000)" not in routes, "the old tail-win
 
 # ------------------------------------------------------------------ phone UI
 for text in ("var context by mutableStateOf", "var speed by mutableStateOf", "var endDate by mutableStateOf",
-             "ReplayClock.LOOKBACK_MONTHS", "fun boundChoice",
+             "ReplayClock.LOOKBACK_MONTHS", "fun boundArchive",
              "setTimeframeFromInterval", "cycleSpeed", "store.range(symbol, from, until, timeframe)",
              "ReplayClock.bucketEnd(next.time, timeframe)", "sessionStart = startMs",
              "val chartCandles: List<Candle>", "val timeframeLabel: String"):

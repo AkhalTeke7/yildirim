@@ -199,13 +199,37 @@ function artSpots(count, random) {
 export function art(variant = 'ab') {
   const seat = artSeat();
   const newsCard = variant === 'news';
+  // The calendar's cards carry a duet: exactly two ornaments per card, always two
+  // different marks from the pool every other card deals from, each anchored to
+  // its own corner. The corners are
+  // dealt from the card's seat, so one card's pair sits top-right/bottom-left
+  // and the next card's pair lands somewhere else — never the same spot down
+  // the column. Both are drawn fully inside the card (`contain`), so even the
+  // biggest botanical or Orkhon mark cannot stick out of the tile.
+  if (newsCard) {
+    const random = artRandom(seat);
+    const corners = [0, 1, 2, 3];
+    for (let index = corners.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(random() * (index + 1));
+      [corners[index], corners[swap]] = [corners[swap], corners[index]];
+    }
+    // The whole pool, exactly as the single-mark cards deal it: a duet that drew
+    // only from MOTIF_POOL would quietly drop the circle/flower/cloud silhouettes
+    // from the calendar, which is the reduced pool this card once had.
+    const first = CARD_ART_POOL[Math.floor(random() * CARD_ART_POOL.length)];
+    const firstIndex = CARD_ART_POOL.indexOf(first);
+    const second = CARD_ART_POOL[(firstIndex + 1 + Math.floor(random() * (CARD_ART_POOL.length - 1))) % CARD_ART_POOL.length];
+    return el('div', { class: 'b-tile__art b-tile__art--duet', 'aria-hidden': 'true' },
+      motif(first, { seed: `tile-${ART_SEED}-${seat}-a`, corner: corners[0], contain: true }),
+      motif(second, { seed: `tile-${ART_SEED}-${seat}-b`, corner: corners[1], contain: true }));
+  }
   // One pool for every card, so the calendar draws the plants, the geometric
   // marks and the Orkhon line art exactly as often as the rest of Bento does.
   const pattern = CARD_ART_POOL[(ART_SEED + seat) % CARD_ART_POOL.length];
   if (!CARD_PATTERNS.includes(pattern)) {
     return motif(pattern, { seed: `tile-${ART_SEED}-${seat}` });
   }
-  const count = newsCard ? 3 : Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
+  const count = Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
   const shapes = artSpots(count, artRandom(seat)).map((spot) => {
     const shape = svgEl('svg', { class: 'b-card-pattern__shape', viewBox: '0 0 100 100',
       'data-motif': pattern, 'aria-hidden': 'true' });
@@ -361,7 +385,11 @@ function queueTileArtwork(tileNode) {
     const batch = [...pendingArtworkTiles];
     pendingArtworkTiles.clear();
     batch.forEach((tile) => {
-      if (tile.isConnected) tile.querySelectorAll('.b-motif[data-motif^="leaf-"]').forEach((ornament) => fitLeafCluster(tile, ornament));
+      // The news duet's two ornaments stay exactly two: a leaf inside a duet is
+      // never re-clustered across the tile (that would grow it to four marks).
+      if (tile.isConnected) tile.querySelectorAll('.b-motif[data-motif^="leaf-"]').forEach((ornament) => {
+        if (!ornament.closest('.b-tile__art--duet')) fitLeafCluster(tile, ornament);
+      });
     });
   });
 }
@@ -930,28 +958,44 @@ export function motif(name = 'random', options = {}) {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
   const selected = name === 'random' ? MOTIF_POOL[Math.floor(random() * MOTIF_POOL.length)] : name;
+  // The three badge silhouettes are part of the same pool every card deals from,
+  // so an ornament can be one of them: drawn by the badge's own path builder into
+  // its 100-unit box, then watermarked by the motif's own opacity like any other.
+  const isBadge = CARD_PATTERNS.includes(selected);
   const isLeaf = /^leaf-(?:0[1-9]|1\d|2[0-4])$/.test(selected);
   const leafIndex = isLeaf ? Number(selected.slice(5)) - 1 : -1;
   const orkhonMatch = selected.match(/^orkhon-(0[1-9]|1\d|2[0-4])$/);
   const orkhon = orkhonMatch ? ORKHON_MOTIFS[Number(orkhonMatch[1]) - 1] : null;
   const isOrkhon = Boolean(orkhon);
-  const [corner, rotation, mirror, scale] = [Math.floor(random() * 4), Math.round((random() * 28 - 14) * 10) / 10,
+  const drawnCorner = Math.floor(random() * 4);
+  const [rotation, mirror, scale] = [Math.round((random() * 28 - 14) * 10) / 10,
     random() > .52, .88 + random() * .3];
-  const width = Math.round(62 + random() * 26);
-  const height = Math.round(76 + random() * 28);
-  const anchors = [
-    { top: '-8%', right: '-7%', bottom: null, left: null },
-    { top: '-8%', right: null, bottom: null, left: '-7%' },
-    { top: null, right: '-7%', bottom: '-12%', left: null },
-    { top: null, right: null, bottom: '-12%', left: '-7%' },
-  ];
+  // `contain` keeps the whole ornament inside the card: no negative bleed and a
+  // size budget that leaves room for the seeded tilt, so a big motif can never
+  // stick out of the tile it decorates (the news duet relies on this).
+  const width = Math.round(options.contain ? 38 + random() * 18 : 62 + random() * 26);
+  const height = Math.round(options.contain ? 46 + random() * 20 : 76 + random() * 28);
+  const anchors = options.contain
+    ? [
+      { top: '4%', right: '4%', bottom: null, left: null },
+      { top: '4%', right: null, bottom: null, left: '4%' },
+      { top: null, right: '4%', bottom: '4%', left: null },
+      { top: null, right: null, bottom: '4%', left: '4%' },
+    ]
+    : [
+      { top: '-8%', right: '-7%', bottom: null, left: null },
+      { top: '-8%', right: null, bottom: null, left: '-7%' },
+      { top: null, right: '-7%', bottom: '-12%', left: null },
+      { top: null, right: null, bottom: '-12%', left: '-7%' },
+    ];
+  const corner = Number.isInteger(options.corner) ? ((options.corner % 4) + 4) % 4 : drawnCorner;
   // Every ornament is dealt a corner, a size and a rotation from the same seeded
   // draw. Orkhon used to be pinned (`right: -10%; bottom: -13%`, 84% × 90%) with a
   // fixed −6° tilt, so on a column of equal-height cards — the news calendar —
   // every mark landed on one fixed line.
   const ornamentStyle = isOrkhon
-    ? { ...anchors[corner], width: `${Math.round(44 + random() * 22)}%`,
-        height: `${Math.round(58 + random() * 26)}%`, opacity: (.09 + random() * .05).toFixed(3) }
+    ? { ...anchors[corner], width: `${Math.round(options.contain ? 36 + random() * 16 : 44 + random() * 22)}%`,
+        height: `${Math.round(options.contain ? 46 + random() * 18 : 58 + random() * 26)}%`, opacity: (.09 + random() * .05).toFixed(3) }
     : { ...anchors[corner], width: `${width}%`, height: `${height}%`, opacity: isLeaf ? '.18' : '.2' };
   const ornament = el('div', {
     class: `b-motif b-motif--${selected}${isOrkhon ? ' b-motif--orkhon' : ''}`,
@@ -960,8 +1004,8 @@ export function motif(name = 'random', options = {}) {
     style: ornamentStyle,
   });
   const svg = svgEl('svg', {
-    viewBox: isLeaf || isOrkhon ? '0 0 120 160' : '0 0 400 240',
-    preserveAspectRatio: isLeaf || isOrkhon ? 'xMidYMid meet' : 'xMidYMid slice',
+    viewBox: isLeaf || isOrkhon ? '0 0 120 160' : isBadge ? '0 0 100 100' : '0 0 400 240',
+    preserveAspectRatio: isLeaf || isOrkhon || isBadge ? 'xMidYMid meet' : 'xMidYMid slice',
     ...(isOrkhon ? {
       fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2,
       'stroke-linecap': 'round', 'stroke-linejoin': 'round',
@@ -977,6 +1021,7 @@ export function motif(name = 'random', options = {}) {
   }
   if (isLeaf) svg.innerHTML = LEAF_MOTIF_MARKUP[leafIndex];
   else if (isOrkhon) svg.innerHTML = orkhon.markup;
+  else if (isBadge) appendBadgeShape(svg, selected, ink);
   else (shapes[selected] || shapes.plain).forEach((shape) => svg.appendChild(shape));
   ornament.appendChild(svg);
   return ornament;
@@ -1110,12 +1155,22 @@ export function radialClock(sessions = [], clock = clockNow()) {
   const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
   const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
   // Radii of the drawn rings are 76 / 66 / 56 / 46 with a 7-unit stroke, so the
-  // band spans 42.5 to 79.5: the needle starts inside the innermost ring and its
-  // bead sits just outside the outermost one.
+  // band spans 42.5 to 79.5: the shaft starts at the hub and stops where the
+  // arrowhead takes over, just inside the outer rim and its hour labels.
   const hand = (radius) => ({
     x1: 100 + Math.cos(angle) * radius, y1: 100 + Math.sin(angle) * radius,
-    x2: 100 + Math.cos(angle) * 79, y2: 100 + Math.sin(angle) * 79,
+    x2: 100 + Math.cos(angle) * 72, y2: 100 + Math.sin(angle) * 72,
   });
+  // The point stops at 80: the outermost ring's outer edge is 79.5 and the hour
+  // numerals sit at 84, so the head still crosses the whole band without touching
+  // the "00" it aims at.
+  const arrowHead = (a) => {
+    const tip = 80, back = 68, half = 5.2;
+    const px = Math.cos(a + Math.PI / 2), py = Math.sin(a + Math.PI / 2);
+    const bx = 100 + Math.cos(a) * back, by = 100 + Math.sin(a) * back;
+    return `M ${100 + Math.cos(a) * tip} ${100 + Math.sin(a) * tip} `
+      + `L ${bx + px * half} ${by + py * half} L ${bx - px * half} ${by - py * half} Z`;
+  };
   // Stable city colors: the same palette is used by each city card and the
   // trading-hours strip, so an arc can always be traced back to its session.
   const sessionColors = {
@@ -1147,15 +1202,14 @@ export function radialClock(sessions = [], clock = clockNow()) {
       svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
       ...[76, 66, 56, 46].map((radius) => svgEl('circle', { cx: 100, cy: 100, r: radius, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 7 })),
       ...arcs,
-      // The hand is a needle across the whole band of session rings, not a stub
-      // between two of them: the old 38–52 segment with a dot on its tip floated
-      // in the middle of the dial and read as a speck. A soft halo lifts it off
-      // the coloured arcs it crosses, and the bead rests on the outer rim where
-      // the 00 / 06 / 12 / 18 labels are, so the tip cannot hide behind one.
-      svgEl('line', { ...hand(43), class: 'b-clock__hand-halo', 'pointer-events': 'none' }),
-      svgEl('line', { ...hand(43), class: 'b-clock__hand', 'pointer-events': 'none' }),
-      svgEl('circle', { cx: 100 + Math.cos(angle) * 79, cy: 100 + Math.sin(angle) * 79, r: 2.8,
-        class: 'b-clock__hand-tip', 'pointer-events': 'none' }),
+      // The hand is a needle from the dial's own centre out to the rim, tipped
+      // with an arrowhead — the shape drawn on the reference: a shaft that
+      // starts at the hub (not mid-band) and a point that aims at the hour it
+      // reads, instead of a bead that could be read as a speck on the rim.
+      // A soft halo lifts the shaft off the coloured arcs it crosses.
+      svgEl('line', { ...hand(20), class: 'b-clock__hand-halo', 'pointer-events': 'none' }),
+      svgEl('line', { ...hand(20), class: 'b-clock__hand', 'pointer-events': 'none' }),
+      svgEl('path', { d: arrowHead(angle), class: 'b-clock__hand-tip', 'pointer-events': 'none' }),
       svgEl('text', { x: 100, y: 16, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
       svgEl('text', { x: 188, y: 104, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
       svgEl('text', { x: 100, y: 194, fill: 'var(--on-violet)', 'font-size': 10, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),
@@ -1285,6 +1339,30 @@ export function closeSheet(target = activeSheet) {
   if (target.previousFocus?.isConnected) target.previousFocus.focus({ preventScroll: true });
 }
 export function closeAllSheets() { while (activeSheet) closeSheet(); }
+
+/**
+ * A destructive action's own sheet: one tinted card states exactly what will be
+ * destroyed, one rose button does it, one ghost button keeps everything. The
+ * browser's `window.confirm` is a grey system dialog in the middle of a Bento
+ * document — this asks the same question in the kit's own language.
+ */
+export function confirmSheet(opts = {}) {
+  const title = opts.title || 'Are you sure?';
+  const sheet = openSheet({
+    eyebrow: opts.eyebrow || 'Confirm',
+    title,
+    body: el('div', { class: 'b-stack b-confirm' },
+      tile({ wide: true, tone: opts.tone || 'rose', art: 'bc', pad: 'lg', class: 'b-confirm__card' },
+        el('div', { class: 'b-confirm__mark', 'aria-hidden': 'true' }, icon(opts.icon || 'alert', 30, { bare: true })),
+        el('div', { class: 'b-grow' },
+          el('strong', { class: 'b-confirm__title', text: title }),
+          hint(opts.text || 'This cannot be undone.'))),
+      btn(opts.confirmLabel || 'Delete', { wide: true, variant: 'danger', icon: opts.confirmIcon || 'trash',
+        onClick: () => { sheet.close(); opts.onConfirm?.(); } }),
+      btn(opts.cancelLabel || 'Keep it', { wide: true, variant: 'ghost', onClick: () => sheet.close() })),
+  });
+  return sheet;
+}
 
 let toastLayer = null;
 export function toast(message, opts = {}) {

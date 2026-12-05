@@ -17,9 +17,16 @@ import { isPosition } from './drawing/geometry.js';
 export async function renderTimeframeImage({ symbol, interval, intervalLabel, precision, replay = false, candles, drawings, style }) {
   const bars = Array.isArray(candles) ? candles.filter((c) => c && Number.isFinite(c.c) && c.c > 0) : [];
   if (bars.length < 2) return null;
-  const positions = (Array.isArray(drawings) ? drawings : []).filter((d) => isPosition(d.tool));
-  // A recent-only feed cannot honestly render a historical position elsewhere.
-  if (positions.some((d) => Math.max(d.t1, d.t2) < bars[0].t || Math.min(d.t1, d.t2) > bars[bars.length - 1].t)) return null;
+  const tools = Array.isArray(drawings) ? drawings : [];
+  const elsewhere = (d) => Math.max(d.t1, d.t2) < bars[0].t || Math.min(d.t1, d.t2) > bars[bars.length - 1].t;
+  const stranded = (d) => isPosition(d.tool) && elsewhere(d);
+  // A recent-only feed cannot honestly render a historical position elsewhere, so
+  // that picture is refused rather than drawn with a tool parked off-screen.
+  // A replay inverts the case: the tape *is* the past, and a position drawn on
+  // today's live feed does not belong to it. Dropping those tools keeps the
+  // revealed session drawable instead of costing the trader the capture.
+  if (replay !== true && tools.some(stranded)) return null;
+  const kept = tools.filter((d) => !stranded(d));
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:720px;pointer-events:none;overflow:hidden;';
@@ -32,7 +39,7 @@ export async function renderTimeframeImage({ symbol, interval, intervalLabel, pr
     });
     if (style) chart.setStyle(style);
     chart.setFitDrawings?.(true);
-    chart.setDrawings(Array.isArray(drawings) ? drawings.map((d) => ({ ...d })) : []);
+    chart.setDrawings(kept.map((d) => ({ ...d })));
     chart.focusPositionsForCapture?.();
     // Two frames: the first lays the canvas out and paints, the second catches
     // anything scheduled by the drawing pass.

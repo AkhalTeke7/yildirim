@@ -92,7 +92,12 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
   `PriceChart` already declares, so no new parameters are needed there;
 * each pane header carries its own instrument + timeframe selector, reusing the
   existing `InstrumentPicker`/interval rail composables;
-* the landscape full-screen dialog shows the same layout instead of one chart.
+* the landscape full-screen dialog shows the same layout instead of one chart;
+* a replay owns every pane: pane 0's timeframe rail drives the replay's own
+  timeframe (`railInterval`), and an extra pane of the replayed instrument only
+  re-points its interval — `FeedPane` re-aggregates the revealed tape through
+  `replay.candlesAt`. It never opens a live feed beside a historical one, so
+  several timeframes of one moment can be watched at once.
 
 ## Dashboard UI
 
@@ -108,6 +113,10 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
   and to panes created later;
 * `bus.on('panes.update')` feeds the extra charts, `chart.update` keeps feeding
   pane 0;
+* while a replay runs, `openChart` never posts `panes/open` for a pane of the
+  replayed instrument: it re-points that pane's interval and lets
+  `paintReplayPanes()` re-aggregate the same revealed moment to it, which is how
+  one session can be watched on several timeframes at once;
 * one sheet per instrument across the panes: a commit on any pane
   (`onDrawingsChange`) is replayed onto every chart of the same symbol — the
   main chart included, which used to miss a sibling's commit until something

@@ -190,7 +190,7 @@ for path, text in ((OVERLAY, overlay), (BENTO_PHONE, bento_phone), (PICKER_KT, p
         check(False, f"{path} uses state.{member}, which ChartReplayState does not declare")
 
 # What the prompts call on coroutines/state must exist as functions too.
-for name in ("chooseInstrument", "loadInstruments", "toggleDownload", "deleteHistory", "boundChoice",
+for name in ("chooseInstrument", "loadInstruments", "toggleDownload", "deleteHistory", "boundArchive",
              "open", "next", "togglePlay", "cycleSpeed", "exit", "setTimeframeFromInterval", "candlesAt"):
     check(f"fun {name}(" in state, f"ChartReplayState has no {name}()")
 

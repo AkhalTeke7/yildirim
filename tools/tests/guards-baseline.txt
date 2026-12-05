@@ -10,7 +10,4 @@ check-live-chart.py
 check-native-pane-indicators.py
 check-nav-icons.py
 check-persian-rtl.py
-check-remote-hostname.py
-check-responsive-sizing.py
 check-two-stage-alerts.py
-check-ui-and-pnl-polish.py

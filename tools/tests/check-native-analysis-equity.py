@@ -14,7 +14,10 @@ trades behind them could not be reached. This guard keeps the port honest:
      outcome, pair, rank, direction and realised percentage;
   4. a row of that panel opens the dossier the journal list opens;
   5. the Bento trade editor has exactly one scroll owner, so opening a trade
-     cannot leave the sheet unable to scroll.
+     cannot leave the sheet unable to scroll;
+  6. the Classic analysis screen builds the same hero from the same model — one
+     node per trade, tappable, that day's trades underneath, a row opening the
+     Classic dossier — while staying in Classic ink.
 
 Usage: python3 tools/tests/check-native-analysis-equity.py
 """
@@ -103,5 +106,40 @@ assert "(if (scrollable) Modifier.fillMaxWidth().heightIn(max = 720.dp).vertical
 assert "includeBentoFields = true," in journal
 # And the editor still saves through the shared ViewModel path.
 assert "onSave = { trade -> viewModel.saveTrade(trade); dismissEditor() }" in bento_journal
+
+# ------------------------------- the Classic analysis hero is the same object
+# Classic must build its curve out of the trades too — a node per record, a tap
+# that hands back that day's trades — but in Classic ink, not Bento's violet.
+assert "bentoEquityModel(filteredTrades, trades)" in journal, \
+    "Classic's overview reuses the one model, never a second implementation"
+assert "equity: BentoEquityModel," in journal and "onSelect: (Int) -> Unit" in journal
+assert "fun ClassicEquityNodes(" in journal
+assert "ClassicEquityNodes(equity, selectedIndex, onSelect)" in journal
+assert "detectTapGestures" in journal
+assert "classicNearestNode(points.size, offset.x, size.width.toFloat())" in journal
+assert "if (index >= 0) onSelect(index)" in journal
+classic_chart = journal.split("private fun ClassicEquityNodes(")[1].split("\nprivate fun classicNearestNode(")[0]
+# Same marker language as the web and Bento: squares for losses, circles for the rest.
+assert "if (point.lost) {" in classic_chart and "drawRect(color" in classic_chart and "drawCircle(color" in classic_chart
+assert "BentoTheme" not in classic_chart and "SpaceGrotesk" not in classic_chart, \
+    "the Classic hero is drawn with the Classic palette"
+assert "palette.featureUp" in classic_chart and "palette.featureDown" in classic_chart
+assert "drawLine(palette.onFeature.copy(alpha = .2f)" in classic_chart, "the zero line stays"
+assert "drawCircle(color.copy(alpha = .22f), radius = 11.dp.toPx()" in classic_chart, \
+    "the picked node keeps its halo"
+# The day panel lists that day's trades and opens the Classic dossier dialog.
+assert "fun ClassicEquityDayPanel(" in journal
+day_panel = journal.split("private fun ClassicEquityDayPanel(")[1].split("\n@Composable\nprivate fun StrategyAnalysis(")[0]
+for token in ('entry.trade.pair', 'journalRankLabel(entry.rank)', 'entry.trade.direction',
+              'bentoPercent(entry.value)', '"WIN"', '"LOSS"', '+${day.size - shown.size} MORE',
+              '"DAY ${bentoPercent(model.dayTotal(point))}"', '.clickable { onOpenTrade(entry.trade) }'):
+    assert token in day_panel, token
+assert "onOpenTrade = { detailTradeId = it.id }" in journal, \
+    "a row opens the dossier the Classic journal list opens"
+assert "TradeDossierDialog(" in journal
+# Nodes follow the analysis filters; ranks stay numbered from every record.
+assert "remember(filteredTrades, trades) { bentoEquityModel(filteredTrades, trades) }" in journal
+assert "EquityCurve(stats.equity, inverted = true)" not in journal, \
+    "the bare sparkline is gone from the Classic hero"
 
 print("OK — the phone's Analysis hero is the web's selectable equity curve, and the trade sheet scrolls")

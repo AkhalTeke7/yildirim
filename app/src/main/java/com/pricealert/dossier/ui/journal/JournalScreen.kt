@@ -3,6 +3,10 @@ import com.pricealert.dossier.ui.theme.corner
 import com.pricealert.dossier.data.TRACKED_PAIRS
 
 import com.pricealert.dossier.ui.components.BentoIcon
+import com.pricealert.dossier.ui.bento.bentoPercent
+import com.pricealert.dossier.ui.bento.bentoEquityModel
+import com.pricealert.dossier.ui.bento.BentoEquityPoint
+import com.pricealert.dossier.ui.bento.BentoEquityModel
 import com.pricealert.dossier.ui.bento.BentoCornerClose
 import com.pricealert.dossier.ui.bento.BentoChip
 import com.pricealert.dossier.ui.bento.BentoInput
@@ -99,6 +103,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +111,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -799,6 +805,12 @@ fun JournalAnalysisScreen(
             .toList()
     }
     val stats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
+    // The overview's curve is the journal itself: one node per record, so a tap on
+    // the curve can hand back the trades behind a point — the Bento analysis'
+    // behaviour, drawn in Classic ink. Ranks come from every trade so a filtered
+    // view still prints each dossier's own number.
+    var equityPick by remember { mutableIntStateOf(-1) }
+    val equity = remember(filteredTrades, trades) { bentoEquityModel(filteredTrades, trades) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -836,7 +848,14 @@ fun JournalAnalysisScreen(
         }
         item {
             when (page) {
-                JournalAnalyzePage.OVERVIEW -> OverviewAnalysis(filteredTrades, stats)
+                JournalAnalyzePage.OVERVIEW -> OverviewAnalysis(
+                    trades = filteredTrades,
+                    stats = stats,
+                    equity = equity,
+                    selectedIndex = equityPick.takeIf { it >= 0 },
+                    onSelect = { equityPick = it },
+                    onOpenTrade = { detailTradeId = it.id },
+                )
                 JournalAnalyzePage.STRATEGY -> StrategyAnalysis(filteredTrades, stats)
                 JournalAnalyzePage.CALENDAR -> CalendarAnalysis(
                     trades = filteredTrades,
@@ -1267,8 +1286,16 @@ private fun AnalysisPanel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
+private fun OverviewAnalysis(
+    trades: List<TradeEntity>,
+    stats: JournalStats,
+    equity: BentoEquityModel,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    onOpenTrade: (TradeEntity) -> Unit,
+) {
     val palette = Dossier.colors
+    val picked = selectedIndex?.takeIf { it in equity.points.indices }?.let { equity.points[it] }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(Modifier.fillMaxWidth().clip(Dossier.corner(24.dp)).background(palette.feature).padding(22.dp)) {
             MonoLabel("NET RESULT · ALL TIME", palette.onFeature.copy(alpha = .75f))
@@ -1276,9 +1303,14 @@ private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
             Text(String.format(Locale.US, "%+.2f", stats.net) + " %", fontFamily = Dossier.fonts.fraunces,
                 fontSize = 40.sp, fontWeight = FontWeight.Bold, color = if (stats.net < 0) palette.featureDown else palette.featureUp)
             Spacer(Modifier.height(14.dp))
-            EquityCurve(stats.equity, inverted = true)
+            ClassicEquityNodes(equity, selectedIndex, onSelect)
             Spacer(Modifier.height(8.dp))
-            MonoLabel("EQUITY CURVE · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
+            MonoLabel("EQUITY CURVE · ONE NODE PER TRADE · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
+        }
+        if (picked != null) {
+            ClassicEquityDayPanel(equity, picked, onOpenTrade)
+        } else if (equity.hasPoints) {
+            MonoLabel("TAP A NODE ON THE CURVE TO SEE THAT DAY'S TRADES", palette.muted)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AnalysisKpi("WIN RATE", journalWinRate(stats.wins, stats.losses)?.let { "$it%" } ?: "—", Modifier.weight(1f), "${stats.wins}W · ${stats.losses}L · ${stats.breakeven}BE")
@@ -1423,6 +1455,187 @@ private fun EquityCurve(values: List<Double>, inverted: Boolean = false) {
         val area = Path().apply { addPath(path); lineTo(size.width - pad, size.height - pad); lineTo(pad, size.height - pad); close() }
         drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(curveColor.copy(alpha = .25f), Color.Transparent)))
         drawPath(path, curveColor, style = Stroke(width = 2.2f))
+    }
+}
+
+/**
+ * The Classic take on the Bento equity hero: the curve is built from the trades
+ * themselves — one node per journal record, wins as circles and losses as
+ * squares, the web's marker language — and a tap picks the nearest node so the
+ * day panel under the hero can hand back the trades behind it. Same geometry as
+ * `BentoRealisedChart`, drawn in the Classic palette on the feature card.
+ */
+@Composable
+private fun ClassicEquityNodes(model: BentoEquityModel, selectedIndex: Int?, onSelect: (Int) -> Unit) {
+    val palette = Dossier.colors
+    val points = model.points
+    if (points.size < 2) {
+        Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+            Text("No PnL yet", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                color = palette.onFeature.copy(alpha = .75f))
+        }
+        return
+    }
+    val active = selectedIndex?.takeIf { it in points.indices }
+    val axisIndices = listOf(0, (points.size - 1) / 3, (points.size - 1) * 2 / 3, points.lastIndex).distinct()
+    val lineColor = if (points.last().cumulative >= points.first().cumulative) palette.featureUp else palette.featureDown
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            MonoLabel("CUMULATIVE REALISED P&L", palette.onFeature.copy(alpha = .75f), Modifier.weight(1f))
+            MonoLabel(if (active == null) "TAP A NODE" else "${active + 1} / ${points.size}",
+                palette.onFeature.copy(alpha = .6f))
+        }
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(150.dp)
+                .semantics {
+                    contentDescription =
+                        "Cumulative realised profit and loss in percentage points over ${points.size} journal records. " +
+                            "Tap a node to see that day's trades."
+                }
+                .pointerInput(points) {
+                    detectTapGestures { offset ->
+                        val index = classicNearestNode(points.size, offset.x, size.width.toFloat())
+                        if (index >= 0) onSelect(index)
+                    }
+                },
+        ) {
+            val pad = 10f
+            val values = points.map { it.cumulative }
+            val low = minOf(0.0, values.minOrNull() ?: 0.0)
+            val high = maxOf(0.0, values.maxOrNull() ?: 0.0)
+            val span = (high - low).takeIf { it > 0.0 } ?: 1.0
+            fun xOf(index: Int): Float = pad + index.toFloat() / (points.size - 1).toFloat() * (size.width - pad * 2)
+            fun yOf(value: Double): Float = pad + (1f - ((value - low) / span).toFloat()) * (size.height - pad * 2)
+            val zeroY = yOf(0.0)
+            drawLine(palette.onFeature.copy(alpha = .2f), Offset(pad, zeroY), Offset(size.width - pad, zeroY), 1f)
+            val line = Path()
+            points.forEachIndexed { index, point ->
+                if (index == 0) line.moveTo(xOf(index), yOf(point.cumulative)) else line.lineTo(xOf(index), yOf(point.cumulative))
+            }
+            val area = Path().apply {
+                addPath(line)
+                lineTo(size.width - pad, size.height - pad)
+                lineTo(pad, size.height - pad)
+                close()
+            }
+            drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(lineColor.copy(alpha = .25f), Color.Transparent)))
+            drawPath(line, lineColor, style = Stroke(width = 2.2f))
+            if (active != null) {
+                val guideX = xOf(active)
+                drawLine(palette.onFeature.copy(alpha = .35f), Offset(guideX, pad), Offset(guideX, size.height - pad), 1f)
+            }
+            points.forEachIndexed { index, point ->
+                val center = Offset(xOf(index), yOf(point.cumulative))
+                val isActive = index == active
+                val color = when {
+                    point.lost -> palette.featureDown
+                    point.won -> palette.featureUp
+                    else -> palette.onFeature.copy(alpha = .55f)
+                }
+                if (isActive) drawCircle(color.copy(alpha = .22f), radius = 11.dp.toPx(), center = center)
+                if (point.lost) {
+                    val side = (if (isActive) 8.dp else 6.dp).toPx()
+                    drawRect(color, topLeft = Offset(center.x - side / 2f, center.y - side / 2f), size = Size(side, side))
+                } else {
+                    drawCircle(color, radius = (if (isActive) 5.5.dp else 4.dp).toPx(), center = center)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            axisIndices.forEach { index ->
+                Text(points[index].date.takeLast(5), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp,
+                    color = palette.onFeature.copy(alpha = .6f))
+            }
+        }
+    }
+}
+
+/** Nearest node to a tap, in the same padded space the curve is drawn in. */
+private fun classicNearestNode(count: Int, tapX: Float, width: Float, paddingPx: Float = 10f): Int {
+    if (count <= 0) return -1
+    if (count == 1) return 0
+    if (width <= 0f) return -1
+    val usable = (width - paddingPx * 2f).coerceAtLeast(1f)
+    var best = -1
+    var bestDistance = Float.MAX_VALUE
+    for (index in 0 until count) {
+        val x = paddingPx + index.toFloat() / (count - 1).toFloat() * usable
+        val distance = abs(x - tapX)
+        if (distance < bestDistance) {
+            bestDistance = distance
+            best = index
+        }
+    }
+    return best
+}
+
+/**
+ * The day behind the selected node, in a Classic panel: every trade of that date
+ * with its outcome, pair, rank, direction and realised result, then the day and
+ * running totals. A row opens the same dossier the journal list opens.
+ */
+@Composable
+private fun ClassicEquityDayPanel(model: BentoEquityModel, point: BentoEquityPoint, onOpenTrade: (TradeEntity) -> Unit) {
+    val palette = Dossier.colors
+    val day = model.dayOf(point)
+    val shown = if (day.size <= 5) day else {
+        val firstFour = day.take(4)
+        if (point in firstFour) day.take(5) else firstFour + point
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(Dossier.corner(20.dp)).background(palette.panel)
+            .border(1.dp, palette.line, Dossier.corner(20.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            MonoLabel(point.date.ifBlank { "DATE UNAVAILABLE" }, palette.bone, Modifier.weight(1f))
+            MonoLabel("${day.size} ${if (day.size == 1) "TRADE" else "TRADES"}", palette.muted)
+        }
+        shown.forEach { entry ->
+            val resultColor = when {
+                entry.won -> palette.up
+                entry.lost -> palette.red
+                else -> palette.muted
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(Dossier.corner(12.dp))
+                    .background(if (entry.trade.id == point.trade.id) palette.panel2 else Color.Transparent)
+                    .clickable { onOpenTrade(entry.trade) }
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    when {
+                        entry.won -> "WIN"
+                        entry.lost -> "LOSS"
+                        else -> "—"
+                    },
+                    fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
+                    fontSize = 9.sp, letterSpacing = 1.sp, color = resultColor,
+                    modifier = Modifier.width(40.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(entry.trade.pair.ifBlank { "—" }, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp, color = palette.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${journalRankLabel(entry.rank)} · ${entry.trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT)}",
+                        fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(bentoPercent(entry.value), fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp, color = resultColor)
+            }
+        }
+        if (day.size > shown.size) {
+            MonoLabel("+${day.size - shown.size} MORE", palette.muted)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MonoLabel("DAY ${bentoPercent(model.dayTotal(point))}", palette.muted)
+            MonoLabel("TOTAL ${bentoPercent(day.lastOrNull()?.cumulative ?: point.cumulative)}", palette.muted)
+        }
     }
 }
 

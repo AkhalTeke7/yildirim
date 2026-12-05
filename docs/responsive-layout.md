@@ -35,7 +35,7 @@ button are absolute by design; nothing about them should follow a viewport.
 ```
 chartHeightDp(screenWidthDp, screenHeightDp, paneCount): Int
   landscape = width > height
-  share     = 0.62 landscape / 0.50 portrait
+  share     = 0.62 landscape / 0.55 portrait
   ceiling   = 360 landscape / 520 portrait
   base      = (height * share) bounded to [240, ceiling]
   panes     = base + 110 when the layout shows more than two panes
@@ -49,6 +49,14 @@ out of the composable so `kotlinc` can run it — see `run-native-chart-sizing.s
 The chart card lives in a `LazyColumn`, so a taller chart scrolls instead of
 compressing everything below it, and `SplitChartGrid` divides that height with
 `weight(1f)` per row, so the panes stay proportional inside it.
+
+The card itself is the screen on a phone: it runs edge to edge in both frames
+(the Classic list pads only its heading row, the Bento markets route pads only
+the tile and pills above the workspace), and a single Bento pane floors at
+380dp so the plot never reads as a stamp inside its own card. Full screen gives
+the plot the rest: the timeframe row stays compact in both orientations, its
+close tile is 38dp, and the floating pencil/bell pair sits above the time axis
+instead of over it.
 
 ## Web: the same rule in CSS
 

@@ -33,7 +33,7 @@ private const val MIN_DP = 240
 private const val MAX_DP = 620
 
 /** Share of the window height a single portrait chart takes. */
-private const val PORTRAIT_SHARE = 0.50f
+private const val PORTRAIT_SHARE = 0.55f
 
 /** A landscape window is short, so the chart takes more of it. */
 private const val LANDSCAPE_SHARE = 0.62f

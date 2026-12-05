@@ -473,13 +473,15 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     }
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
+    // The chart card is the screen: it runs edge to edge while the page's own
+    // lines keep the gutter, so the plot is never a stamp inside a margin.
     LazyColumn(
         modifier = Modifier.fillMaxSize()
-            .graphicsLayer { alpha = if (fullscreenChart) 0f else 1f }
-            .padding(horizontal = 16.dp),
+            .graphicsLayer { alpha = if (fullscreenChart) 0f else 1f },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
             SectionLabel(rune = "𐱅", text = "Markets")
             // The heading, the market select and the change line now live inside
             // the chart card — it is the screen. The page keeps only its section
@@ -510,6 +512,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         color = palette.bone,
                     )
                 }
+            }
             }
         }
 
@@ -856,7 +859,9 @@ private fun CardSurfaceShell(
     if (bentoFrame) {
         val b = Dossier.bento
         Column(Modifier.fillMaxWidth()) {
-            topControls()
+            // The card runs edge to edge on a phone, so the rows above the plot
+            // keep their own gutter while the plot reaches the card's corners.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { topControls() }
             Spacer(Modifier.height(10.dp))
             Column(
                 Modifier
@@ -1490,7 +1495,7 @@ private fun MarketCard(
     ImmersiveSystemBars(false)
 
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
-    val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(348f).dp else chartHeight
+    val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(380f).dp else chartHeight
 
     // The dashboard's chart head names the feed and reloads it beside the ticker;
     // the card's own equivalent sits at the end of the timeframe row, which is the
@@ -3390,7 +3395,7 @@ private fun FullscreenChartDialog(
         // Bento's own page colour, not Classic's palette: in Bento the two differ,
         // and the window was showing Classic's background where the dialog's own
         // colour did not reach.
-        val closeSize = if (landscape) 34.dp else 46.dp
+        val closeSize = if (landscape) 34.dp else 38.dp
         // The close tile is the window's corner control, not the last chip of the
         // timeframe pill: inside the pill it sat *within* the scrolling row, so it
         // drifted with the intervals and read as one more chip. It is drawn beside
@@ -3401,14 +3406,16 @@ private fun FullscreenChartDialog(
                 // Row 1: the timeframe row, with the close tile beside it.
                 Row(
                     Modifier.fillMaxWidth().then(sideInsets)
-                        .padding(horizontal = 10.dp, vertical = if (landscape) 2.dp else 6.dp),
+                        .padding(horizontal = 10.dp, vertical = if (landscape) 2.dp else 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ChartTimeframeRow(
                         interval = interval,
                         onInterval = onInterval,
                         modifier = Modifier.weight(1f),
-                        compact = landscape,
+                        // Full screen is the plot's window in both orientations:
+                        // the row stays compact so the candles keep the height.
+                        compact = true,
                     )
                     Spacer(Modifier.width(8.dp))
                     if (b != null) {
@@ -3546,11 +3553,13 @@ private fun FullscreenChartDialog(
                         // the rail, and the alert bell beside it. When the rail is
                         // open the pencil becomes the accent close tile in the same
                         // corner, matching Frame 3.
+                        // Above the time axis, not over it: the pair used to sit on
+                        // the bottom labels and read as a smudge on the chart's edge.
                         Row(
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .then(bottomInsets)
-                                .padding(start = 14.dp, bottom = 12.dp),
+                                .padding(start = 14.dp, bottom = 34.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (b != null) {
@@ -3560,6 +3569,7 @@ private fun FullscreenChartDialog(
                                     Box(
                                         Modifier
                                             .size(44.dp)
+                                            .shadow(9.dp, CircleShape)
                                             .clip(CircleShape)
                                             .background(b.accent)
                                             .clickable { toolsOpen = true }
@@ -3572,6 +3582,7 @@ private fun FullscreenChartDialog(
                                     Box(
                                         Modifier
                                             .size(44.dp)
+                                            .shadow(9.dp, CircleShape)
                                             .clip(CircleShape)
                                             .background(if (alertArmed) b.violet else b.surface)
                                             .border(1.dp, b.hairlineStrong, CircleShape)

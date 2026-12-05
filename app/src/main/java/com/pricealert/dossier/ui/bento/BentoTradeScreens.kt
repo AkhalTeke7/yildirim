@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -97,8 +99,24 @@ fun BentoMarketsScreen(
         }
     }
 
-    BentoPage {
+    // The chart card is this route's screen: it runs edge to edge while the tile
+    // and the two pills above it keep the page's gutter. BentoPage pads every
+    // child alike, so this route builds the same scrolling column itself and
+    // pads only what is not the chart.
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
         if (!fullscreen && !chromeHidden) {
+            Column(
+                Modifier.padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(13.dp),
+            ) {
             // Exact 01_N1_markets.png Violet Instrument Pill Card
             BentoTileCard(
                 wide = true,
@@ -184,6 +202,7 @@ fun BentoMarketsScreen(
                     BentoButtonVariant.ACTION,
                     "clock",
                 )
+            }
             }
         }
         // The chart owns the window while it is expanded, and the document behind

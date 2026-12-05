@@ -396,6 +396,15 @@ def main() -> int:
                     f"'{value}' is not declared in {name}()"
                 )
 
+    # A bare `abs(` without its kotlin.math import compiles nowhere, yet reads
+    # fine to every needle above (it is a call, not a named argument): pin the
+    # import for every unqualified math call the sources make.
+    for path, text in sources.items():
+        for fn in ("abs", "sqrt", "ceil", "floor", "pow", "sin", "cos", "tan",
+                   "exp", "ln", "log2", "log10", "hypot", "atan2"):
+            if re.search(rf"(?<![\w.]){fn}\(", text) and f"kotlin.math.{fn}" not in text:
+                problems.append(f"{path.name}: unqualified `{fn}(` without a kotlin.math import")
+
     if problems:
         print(f"FAILED - {len(problems)} reference(s) the compiler would reject:\n")
         for problem in sorted(set(problems)):

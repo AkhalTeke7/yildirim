@@ -1562,7 +1562,7 @@ private fun classicNearestNode(count: Int, tapX: Float, width: Float, paddingPx:
     var bestDistance = Float.MAX_VALUE
     for (index in 0 until count) {
         val x = paddingPx + index.toFloat() / (count - 1).toFloat() * usable
-        val distance = abs(x - tapX)
+        val distance = kotlin.math.abs(x - tapX)
         if (distance < bestDistance) {
             bestDistance = distance
             best = index

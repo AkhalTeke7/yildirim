@@ -53,6 +53,7 @@ import com.pricealert.dossier.data.PairMeta
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
+import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.bento.BentoGlyphPaths
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
@@ -769,6 +770,8 @@ internal fun ChartIconButton(
     active: Boolean = false,
     size: Dp = ChartModeSpec.iconSize,
     tint: Color? = null,
+    /** The drawing rail in Bento: its marks wear Bento's glyph set, not the mono bar's. */
+    bentoGlyph: Boolean = false,
 ) {
     val palette = Dossier.colors
     val bento = if (Dossier.bentoMode) Dossier.bento else null
@@ -788,16 +791,17 @@ internal fun ChartIconButton(
         // screen, appearance) are the bar's mono set in both modes; the bell and
         // the bin this composable also draws are not part of it and keep their
         // line glyphs.
-        ChartBarMark(
-            icon,
-            size = size * 0.55f,
-            tint = when {
-                active && badgeContainer -> chartActiveInk(bento!!)
-                active -> palette.onFilled
-                tint != null -> tint
-                else -> palette.muted
-            },
-        )
+        val ink = when {
+            active && badgeContainer -> chartActiveInk(bento!!)
+            active -> palette.onFilled
+            tint != null -> tint
+            else -> palette.muted
+        }
+        if (bentoGlyph && bento != null && BentoGlyphPaths.has(icon)) {
+            BentoGlyph(icon, plain = true, size = size * 0.55f, tint = ink)
+        } else {
+            ChartBarMark(icon, size = size * 0.55f, tint = ink)
+        }
     }
 }
 
@@ -886,9 +890,9 @@ internal fun ChartToolRail(
                 }
             }
             RailDivider()
-            ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile)
-            ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile)
-            ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red)
+            ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile, bentoGlyph = b != null)
+            ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile, bentoGlyph = b != null)
+            ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red, bentoGlyph = b != null)
             if (onColor != null || onWidth != null) {
                 RailDivider()
                 if (onColor != null) {
@@ -922,7 +926,7 @@ internal fun ChartToolRail(
             }
             if (onClose != null) {
                 RailDivider()
-                ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile)
+                ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile, bentoGlyph = b != null)
             }
         }
         val open = groups.firstOrNull { it.id == openGroup }
@@ -955,16 +959,21 @@ private fun RailToolButton(icon: String, label: String, active: Boolean, onClick
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(
-            icon,
-            size = ChartModeSpec.activeTile * 0.52f,
-            tint = when {
-                active && b != null -> b.ink
-                active -> palette.onFilled
-                b != null -> b.inkSoft
-                else -> palette.bone
-            },
-        )
+        val ink = when {
+            active && b != null -> b.ink
+            active -> palette.onFilled
+            b != null -> b.inkSoft
+            else -> palette.bone
+        }
+        // Bento's rail prints Bento's own glyph set — the same plain 2.3-stroke
+        // drawings the browser's Bento rail uses — because one mode being two
+        // picture sets on two surfaces is exactly the drift the classic set is
+        // guarded against. Classic mode keeps the classic lines.
+        if (b != null) {
+            BentoGlyph(icon, plain = true, size = ChartModeSpec.activeTile * 0.52f, tint = ink)
+        } else {
+            LineIcon(icon, size = ChartModeSpec.activeTile * 0.52f, tint = ink)
+        }
     }
 }
 
@@ -1005,15 +1014,17 @@ private fun RailFlyout(
                         .background(if (active) (b?.surface2 ?: palette.filled) else Color.Transparent),
                     contentAlignment = Alignment.Center,
                 ) {
-                    LineIcon(
-                        icon, size = 18.dp,
-                        tint = when {
-                            active && b != null -> b.ink
-                            active -> palette.onFilled
-                            b != null -> b.inkSoft
-                            else -> palette.bone
-                        },
-                    )
+                    val ink = when {
+                        active && b != null -> b.ink
+                        active -> palette.onFilled
+                        b != null -> b.inkSoft
+                        else -> palette.bone
+                    }
+                    if (b != null) {
+                        BentoGlyph(icon, plain = true, size = 18.dp, tint = ink)
+                    } else {
+                        LineIcon(icon, size = 18.dp, tint = ink)
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(

@@ -1741,6 +1741,13 @@ td.mono-cell {
 .analysis-curve__line { fill: none; stroke: var(--up); stroke-width: 2; stroke-linejoin: round; }
 .analysis-curve__dot { fill: var(--panel); stroke: var(--up); stroke-width: 2; }
 .analysis-equity__foot { display: flex; justify-content: space-between; gap: 12px; }
+.analysis-equity__foot > :nth-child(2) { color: var(--muted); }
+.analysis-curve__plot { position: relative; min-height: 230px; }
+.analysis-curve__plot .analysis-curve { position: absolute; inset: 0; height: 100%; min-height: 0; }
+.analysis-curve__node { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; padding: 0; border: 1px solid var(--panel); border-radius: 50%; background: var(--up); cursor: pointer; }
+.analysis-curve__node.is-loss { background: var(--red); border-radius: 2px; }
+.analysis-curve__node.is-none { background: var(--panel); border-color: var(--line-strong); }
+.analysis-curve__node.is-active, .analysis-curve__node:hover, .analysis-curve__node:focus-visible { width: 14px; height: 14px; margin: -7px 0 0 -7px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--bone) 28%, transparent); }
 
 /* -------------------------------------------------------- win / loss, sides */
 
@@ -1885,6 +1892,7 @@ td.mono-cell {
   .analysis-strategy { flex: 1 1 130px; min-width: min(130px, 100%); }
   .analysis-strategy select { width: 100%; min-width: min(130px, 100%); }
   .analysis-curve { height: 190px; }
+  .analysis-curve__plot { min-height: 190px; }
   .analysis-table__head, .analysis-table__row { grid-template-columns: minmax(0, 1.4fr) 44px 56px 64px; }
   .analysis-table__head span:nth-child(4), .analysis-table__row > span:nth-child(4) { display: none; }
   .analysis-table__head span:nth-child(6), .analysis-table__row > span:nth-child(6) { display: none; }

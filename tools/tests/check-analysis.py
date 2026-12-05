@@ -89,4 +89,18 @@ for chip in ("7D", "30D", "90D"):
     assert f"'{chip}'" in view, f"the {chip} range chip is missing"
 assert "@media (min-width: 1440px)" in stylesheet, "the six-figure strip needs room before it is used"
 
-print("OK — analysis is one page fed by analyzeJournal (R, drawdown, sessions, gross legs), routed with its own range filter")
+# 6. The Classic hero wears the same nodes as the Bento hero and both phone
+#    skins: one per trade, a tap hands back that day's trades. One model, four
+#    surfaces — the browser still computes nothing it should only draw.
+assert "from '../bento/journal-equity.js'" in view, "the Classic curve reuses the one model"
+assert "equityModel(matchingTrades(), trades)" in view
+assert "analysis-curve__node" in view and "openDayDossiers(point.date)" in view, \
+    "a node must open the day's dossier cards"
+assert "tap a node" in view, "the page says what a node does"
+for token in ("is-loss", "is-none", "is-active"):
+    assert f"analysis-curve__node.{token}" in stylesheet or f".analysis-curve__node.{token}" in stylesheet, \
+        f"the stylesheet misses the {token} node mark"
+assert "analysis-curve__plot" in view and "analysis-curve__plot" in stylesheet
+assert "points.map((point) => point.cumulative)" in view, "the curve is built from the trades"
+
+print("OK — analysis is one page fed by analyzeJournal (R, drawdown, sessions, gross legs), routed with its own range filter; the Classic hero wears the shared nodes")

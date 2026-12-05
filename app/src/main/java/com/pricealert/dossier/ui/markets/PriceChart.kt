@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -1019,7 +1020,7 @@ internal fun PriceChart(
                     // drawing is armed a stray finger must not deform it: an unselected
                     // drawing takes the tap only, and a drag on it pans the chart
                     // exactly like a drag on empty plot.
-                    suspend fun armDrawing(id: String) {
+                    suspend fun AwaitPointerEventScope.armDrawing(id: String) {
                         selectDrawingState(id)
                         crosshair = null
                         var panned = false

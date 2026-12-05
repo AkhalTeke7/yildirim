@@ -220,18 +220,19 @@ internal fun chartFeedState(snapshot: ChartSnapshot): ChartFeedState {
 }
 
 /**
- * The Bento chart card's feed pill and its reload control: the dashboard's
- * `.chart-head__live` pair (feed state, then Refresh) at the end of the timeframe
- * row, which is where the card names its instrument and its candle width.
+ * The Bento chart card's feed pill at the end of the timeframe row, which is
+ * where the card names its instrument and its candle width. It is a *state*
+ * lamp only: the reload circle that used to sit beside it is gone from every
+ * chart surface, phone and web — the feed re-fetches on instrument, timeframe
+ * and replay changes, and a manual reload only invited a tap that threw the
+ * tape away.
  *
- * A replay owns the tape while it runs, so the pill says REPLAY and reload waits —
- * re-asking the socket would paint today's candles over the session being stepped.
+ * A replay owns the tape while it runs, so the pill says REPLAY.
  */
 @Composable
 internal fun ChartFeedControls(
     snapshot: ChartSnapshot,
     replaying: Boolean,
-    onReload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val b = Dossier.bento
@@ -279,22 +280,6 @@ internal fun ChartFeedControls(
                 color = foreground,
                 maxLines = 1,
                 softWrap = false,
-            )
-        }
-        Box(
-            Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(b.surface2)
-                .border(1.dp, b.hairline, CircleShape)
-                .clickable(enabled = !replaying, onClick = onReload)
-                .semantics { contentDescription = if (replaying) "Replay owns the chart" else "Reload candles" },
-            contentAlignment = Alignment.Center,
-        ) {
-            LineIcon(
-                "refresh",
-                size = 15.dp,
-                tint = if (replaying) b.inkSoft.copy(alpha = 0.4f) else b.inkSoft,
             )
         }
     }
@@ -797,7 +782,10 @@ internal fun ChartIconButton(
             tint != null -> tint
             else -> palette.muted
         }
-        if (bentoGlyph && bento != null && BentoGlyphPaths.has(icon)) {
+        // The rail asks for the supplied glyph set in *both* skins now — one tool
+        // kit, two palettes — while the strip keeps the bar's mono marks unless a
+        // caller opts in.
+        if (bentoGlyph && BentoGlyphPaths.has(icon)) {
             BentoGlyph(icon, plain = true, size = size * 0.55f, tint = ink)
         } else {
             ChartBarMark(icon, size = size * 0.55f, tint = ink)
@@ -890,9 +878,9 @@ internal fun ChartToolRail(
                 }
             }
             RailDivider()
-            ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile, bentoGlyph = b != null)
-            ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile, bentoGlyph = b != null)
-            ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red, bentoGlyph = b != null)
+            ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile, bentoGlyph = true)
+            ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile, bentoGlyph = true)
+            ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red, bentoGlyph = true)
             if (onColor != null || onWidth != null) {
                 RailDivider()
                 if (onColor != null) {
@@ -926,7 +914,7 @@ internal fun ChartToolRail(
             }
             if (onClose != null) {
                 RailDivider()
-                ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile, bentoGlyph = b != null)
+                ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile, bentoGlyph = true)
             }
         }
         val open = groups.firstOrNull { it.id == openGroup }
@@ -965,15 +953,10 @@ private fun RailToolButton(icon: String, label: String, active: Boolean, onClick
             b != null -> b.inkSoft
             else -> palette.bone
         }
-        // Bento's rail prints Bento's own glyph set — the same plain 2.3-stroke
-        // drawings the browser's Bento rail uses — because one mode being two
-        // picture sets on two surfaces is exactly the drift the classic set is
-        // guarded against. Classic mode keeps the classic lines.
-        if (b != null) {
-            BentoGlyph(icon, plain = true, size = ChartModeSpec.activeTile * 0.52f, tint = ink)
-        } else {
-            LineIcon(icon, size = ChartModeSpec.activeTile * 0.52f, tint = ink)
-        }
+        // The rail prints the supplied glyph set — the same plain 2.3-stroke
+        // drawings the browser's rail uses — in *both* skins: one tool kit, two
+        // palettes. Only the ink and the tile colour follow the skin.
+        BentoGlyph(icon, plain = true, size = ChartModeSpec.activeTile * 0.52f, tint = ink)
     }
 }
 
@@ -1020,11 +1003,7 @@ private fun RailFlyout(
                         b != null -> b.inkSoft
                         else -> palette.bone
                     }
-                    if (b != null) {
-                        BentoGlyph(icon, plain = true, size = 18.dp, tint = ink)
-                    } else {
-                        LineIcon(icon, size = 18.dp, tint = ink)
-                    }
+                    BentoGlyph(icon, plain = true, size = 18.dp, tint = ink)
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(

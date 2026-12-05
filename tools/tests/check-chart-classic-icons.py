@@ -47,7 +47,8 @@ assert len(web_tools) >= 16 and web_tools <= web.keys(), 'Each web tool needs a 
 assert 'classicIcon as icon' in markets
 assert 'sharedIconButton(name, { ...options, iconFactory: chartBarIcon })' in markets
 reload_action = markets.split('function renderChartActions()', 1)[1].split('\n  }', 1)[0]
-assert "iconButton('refresh'," in reload_action, 'recreated reload uses the chart icon factory'
+assert "iconButton('refresh'," not in reload_action, 'the chart page keeps no reload button'
+assert 'onReload' not in (android / 'markets/ChartModes.kt').read_text(), 'the phone chart page keeps no reload control'
 for name in ('rewind', 'image', 'alert'):
     assert re.search(rf"icon: '{name}', iconFactory: chartBarIcon", markets), \
         f'{name} toolbar must draw through the strip factory'
@@ -69,24 +70,29 @@ assert "svg.setAttribute('stroke-width', '1.6')" in ui
 
 button = modes.split('internal fun ChartIconButton(', 1)[1].split('\n}\n', 1)[0]
 rail = modes.split('internal fun ChartToolRail(', 1)[1].split('\n}\n', 1)[0]
-row = modes.split('private fun ToolRow(', 1)[1].split('\n}\n', 1)[0]
-# The strip's own marks (appearance, undo, redo, the pencil, layout, journal,
-# full screen) are the handset's mono set in both modes — never Bento's badges.
-assert 'ChartBarMark(' in button and 'BentoGlyph(' not in button, 'the strip must draw the bar\'s mono marks'
-for name, section in [('rail', rail), ('tool row', row)]:
-    assert 'LineIcon(' in section and 'BentoGlyph(' not in section, f'{name} must use Classic glyphs'
-assert 'chartActiveInk(' in button and 'chartActiveInk(' in rail and 'chartActiveInk(' in row
-assert 'size = size * 0.55f' in button and 'size = ChartModeSpec.activeTile * 0.55f' in rail
-assert 'size = ChartModeSpec.activeTile * 0.52f' in row
-assert 'combinedClickable(onClick = { onTool(kind) }, onLongClick = onLongClick)' in row
-assert 'onTogglePin(kind)' in rail and 'pinnedTools' in rail
+tool_button = modes.split('private fun RailToolButton(', 1)[1].split('\n}\n', 1)[0]
+flyout = modes.split('private fun RailFlyout(', 1)[1].split('\n}\n', 1)[0]
+# The strip's own marks (appearance, the pencil, layout, journal, full screen)
+# stay the handset's mono set; a caller opts into the supplied glyphs per button.
+assert 'ChartBarMark(' in button and 'BentoGlyph(icon, plain = true, size = size * 0.55f' in button
+# The rail and its flyouts wear the supplied glyph set in BOTH skins: one tool
+# kit, two palettes — the skin may change ink and tile colour, never the picture.
+for name, section in [('rail tool button', tool_button), ('rail flyout', flyout)]:
+    assert 'BentoGlyph(icon, plain = true' in section, f'{name} must draw the supplied glyphs'
+    assert 'LineIcon(icon' not in section, f'{name} keeps no second picture set'
+    # The glyph call itself is unconditional; only ink and tile colour read the skin.
+    assert re.search(r'if \(b != null\) \{[^}]*BentoGlyph', section) is None, \
+        f'{name} must not wrap the glyph in a skin branch'
+assert 'bentoGlyph = true' in rail and 'bentoGlyph = b != null' not in rail, \
+    'the rail opts every command button into the supplied glyphs'
+assert 'chartActiveInk(' in button
+assert 'size = ChartModeSpec.activeTile * 0.52f' in tool_button and 'size = 18.dp' in flyout
 assert 'import androidx.compose.material3.Icon' in screen
 for name in ('QuickIndicatorList', 'DrawingMenuCard', 'DrawingMenuItem'):
     section = screen.split(f'private fun {name}(', 1)[1].split('\n}\n', 1)[0]
     assert 'Icon(' in section and 'BentoIcon(' not in section, f'{name} must use Classic icons'
 appearance = screen.split('private fun ChartLookDialog(', 1)[1].split('\n}\n', 1)[0]
 assert 'BentoIcon(' in appearance, 'the Bento appearance dialog keeps its own icon style'
-assert 'BentoGlyph(' not in modes
 
 # The selected glyph replaces the old filled badge, so its color must remain
 # legible on both chart surfaces in each bundled Bento palette.

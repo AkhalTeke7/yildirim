@@ -227,3 +227,23 @@ edits the focused pane's view model, and a `DisposableEffect` calls `unbind()`
 when a layout change removes a pane so a hidden pane cannot keep a Room
 collector alive. The dashboard keeps its existing per-pane lists and hidden
 state while running the primary chart's attachments against each pane's feed.
+
+## Full screen is the same grid, and the page behind always comes back
+
+`FullscreenChartDialog` used to paint one `PriceChart`, so a trader who opened
+the window over a multi-chart lost every pane but the first. The dialog now
+takes the card's `paneLayout`, `paneFeeds`, `paneUi`, `focusedPane` and
+`onFocusPane` and draws the same `SplitChartGrid` inside its capture area: pane 0
+keeps the rail and the alert line, the extra panes keep their own feeds and
+their own indicator state, and a replay still owns every cell. One chart in the
+layout still means one chart in the window.
+
+The page behind the window hides while the window owns the screen
+(`graphicsLayer { alpha = 0 }` on the page list). That flag used to be a mirror
+the card only wrote on the way in and out through `setFullscreen`, and the
+card's `fullscreen` state is keyed on the instrument — so a reset could leave
+the mirror stuck and the chart page blank and untouchable until the trader left
+it. The card now resyncs the mirror from the value itself
+(`LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }`), and the hidden
+list consumes every touch while it is hidden, so a lingering flag can read as a
+blank page but never as a ghost scroll.

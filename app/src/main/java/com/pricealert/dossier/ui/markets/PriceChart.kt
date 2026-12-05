@@ -1013,6 +1013,30 @@ internal fun PriceChart(
                             drawingMenuRequestState(id)
                         } else lastDrawingTap = Triple(id, time, at)
                     }
+                    // One tap ARMS a drawing — selection plus handles, so the very
+                    // next drag on a handle resizes it — and a second tap inside the
+                    // double-tap window opens the menu for colour and style. Until a
+                    // drawing is armed a stray finger must not deform it: an unselected
+                    // drawing takes the tap only, and a drag on it pans the chart
+                    // exactly like a drag on empty plot.
+                    suspend fun armDrawing(id: String) {
+                        selectDrawingState(id)
+                        crosshair = null
+                        var panned = false
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) panned = true
+                            if (panned) {
+                                val dx = change.position.x - change.previousPosition.x
+                                val dy = change.position.y - change.previousPosition.y
+                                if (dx != 0f || dy != 0f) pan(dx, dy, box)
+                            }
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                        if (!panned) recordDrawingTap(id, down.position, down.uptimeMillis)
+                        else lastDrawingTap = null
+                    }
                     // Tap a drawing to select it; dragging its handles resizes it,
                     // dragging its body moves it. Empty plot gestures still pan.
                     if (placeAlertState == null && down.position.x < box.plotRight && down.position.y < box.plotBottom) {
@@ -1046,6 +1070,10 @@ internal fun PriceChart(
                             else drawingUnitIds(drawingsState, it.id)
                         } ?: emptySet()
                         val groupMembers = drawingsState.filter { it.id in groupIds }
+                        if (groupHit != null && groupMembers.size > 1 && groupHit.id != selectedIdState) {
+                            armDrawing(groupHit.id)
+                            return@awaitEachGesture
+                        }
                         if (groupHit != null && groupMembers.size > 1) {
                             selectDrawingState(groupHit.id)
                             crosshair = null
@@ -1077,6 +1105,10 @@ internal fun PriceChart(
                             return@awaitEachGesture
                         }
                         val hit = if (handle != null) selected else lineHit?.first ?: hitTest(down.position, box)
+                        if (hit != null && hit.id != selectedIdState) {
+                            armDrawing(hit.id)
+                            return@awaitEachGesture
+                        }
                         if (hit != null) {
                             selectDrawingState(hit.id)
                             crosshair = null

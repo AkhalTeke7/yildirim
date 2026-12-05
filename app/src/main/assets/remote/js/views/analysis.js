@@ -25,6 +25,7 @@ import {
   button, download, el, field, fmt, iconButton, mono, render, renderKeepingPlace, state, toast,
 } from '../ui.js';
 import { openCalendarDayModal } from './calendar-day-modal.js';
+import { equityModel } from '../bento/journal-equity.js';
 
 /** The ranges the header offers; `0` means all time. */
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [0, 'ALL']];
@@ -276,18 +277,26 @@ export default async function analysisView(ctx, container, feature) {
 
   function equityCard() {
     const values = Array.isArray(stats.equity) ? stats.equity : [];
+    // The hero is the journal itself here too: one node per record, drawn from
+    // the one model every other surface uses (Bento web, both phone skins), so
+    // the curve can answer "which trades is this day?" on the Classic page as
+    // well. The server's `stats.equity` remains the fallback for an empty cut.
+    const model = equityModel(matchingTrades(), trades);
+    const points = model.points;
+    const data = points.length ? [0, ...points.map((point) => point.cumulative)] : values;
     return el('section', { class: 'analysis-card analysis-equity' },
       el('div', { class: 'analysis-card__head' },
         el('span', { class: 'analysis-card__label', text: 'EQUITY CURVE' }),
         el('span', { class: 'analysis-card__aside', text: 'Cumulative PnL, %' })),
-      curve(values),
+      curve(data, points),
       el('div', { class: 'analysis-equity__foot' },
-        mono(`${values.length ? values.length - 1 : 0} trades · closed in order`),
+        mono(`${points.length || Math.max(values.length - 1, 0)} trades · closed in order`),
+        points.length ? mono('tap a node · the day opens as dossier cards') : null,
         mono(`now ${pct(stats.net)}`)));
   }
 
   /** The curve as an area, with the zero line dashed so below-zero is visible. */
-  function curve(values) {
+  function curve(values, points = []) {
     const NS = 'http://www.w3.org/2000/svg';
     const width = 1000;
     const height = 300;
@@ -333,9 +342,37 @@ export default async function analysisView(ctx, container, feature) {
       d: line, class: 'analysis-curve__line', 'vector-effect': 'non-scaling-stroke',
     });
     const last = data[data.length - 1];
-    const dot = add('circle', { cx: width, cy: y(last), r: 5, class: 'analysis-curve__dot' });
-    dot.setAttribute('vector-effect', 'non-scaling-stroke');
-    return svg;
+    if (!points.length) {
+      const dot = add('circle', { cx: width, cy: y(last), r: 5, class: 'analysis-curve__dot' });
+      dot.setAttribute('vector-effect', 'non-scaling-stroke');
+      return svg;
+    }
+    // The nodes live in an HTML layer over the stretched svg: a circle inside a
+    // preserveAspectRatio="none" viewBox scales into an ellipse, while a
+    // positioned button stays round, stays a click target and stays reachable
+    // by keyboard. Squares are losses, circles wins and undecided records —
+    // the marker language the Bento hero and the phone already speak.
+    const plot = el('div', { class: 'analysis-curve__plot' }, svg);
+    const nodes = points.map((point, index) => {
+      const datum = index + 1; // datum 0 is the leading zero
+      const result = point.outcome === 'WIN' || point.outcome === 'LOSS' ? point.outcome : 'no result';
+      const node = el('button', {
+        type: 'button',
+        class: `analysis-curve__node ${point.outcome === 'LOSS' ? 'is-loss' : point.outcome === 'WIN' ? 'is-win' : 'is-none'}`,
+        title: `${point.date || 'date unavailable'} · ${result} · ${pct(point.value)} · #${point.rank ?? '—'}`,
+        'aria-label': `Trade ${index + 1} of ${points.length}, ${point.date || 'date unavailable'}, `
+          + `${result}, ${pct(point.value)}. Open that day's trades.`,
+        onClick: () => {
+          nodes.forEach((other) => other.classList.toggle('is-active', other === node));
+          openDayDossiers(point.date);
+        },
+      });
+      node.style.left = `${(x(datum) / width) * 100}%`;
+      node.style.top = `${(y(point.cumulative) / height) * 100}%`;
+      return node;
+    });
+    plot.append(...nodes);
+    return plot;
   }
 
   function donutCard() {

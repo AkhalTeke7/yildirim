@@ -1388,6 +1388,15 @@ journal list opens. The nodes follow the analysis filters
 every record, so a filtered view still prints each dossier's own number. One
 model, one percent formatter, two skins.
 
+The Classic web page wears the same nodes now: `views/analysis.js` builds its
+hero from `equityModel(matchingTrades(), trades)` and paints one HTML button per
+record over the stretched svg (a circle inside a `preserveAspectRatio="none"`
+viewBox would scale into an ellipse) — squares for losses, circles for wins and
+undecided records, a ring on the picked node. A tap opens the day's dossier
+cards through the page's existing `openCalendarDayModal` wiring, so the Classic
+surface reaches the same trades with the same actions, in its own ink. Four
+surfaces, one model, one percent formatter.
+
 `tools/tests/check-native-analysis-equity.py` guards the port: the model fields,
 the ordering, the summary rows, the tap handler, the day-panel fields, the
 dossier wiring, and that `BentoRealisedCurve` is no longer the hero. Its last

@@ -1979,11 +1979,22 @@ td.mono-cell {
 .chart-card.chart-card { gap: 10px; }
 .chart-card__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap; }
 .chart-head__market { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 auto; }
-.chart-instrument { display: grid; gap: 5px; flex: 0 1 220px; min-width: 110px; }
+.chart-instrument { display: grid; gap: 5px; flex: 0 1 320px; min-width: 150px; }
 .chart-instrument__label { color: var(--muted); font: 10px 'JetBrains Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
-.chart-instrument__control { position: relative; display: block; min-width: 0; }
+/* The control is a row: the search field narrows the ~100 grouped markets, the
+   select shows the narrowed families. On a narrow card the row stacks instead
+   of squeezing both controls into unreadable widths. */
+.chart-instrument__control { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.chart-instrument__search {
+  flex: 0 1 116px; min-width: 72px; height: 42px; padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-2);
+  color: var(--bone); font: 600 12px 'Inter', sans-serif; text-overflow: ellipsis;
+}
+.chart-instrument__search::placeholder { color: var(--muted); }
+.chart-instrument__search:hover:not(:disabled) { border-color: var(--bone); }
+.chart-instrument__search:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 .chart-instrument__control::after { content: ''; position: absolute; right: 16px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
-.chart-instrument select { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 42px; padding: 0 36px 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-2); color: var(--bone); font: 600 13px 'Inter', sans-serif; text-overflow: ellipsis; cursor: pointer; }
+.chart-instrument select { appearance: none; -webkit-appearance: none; display: block; flex: 1 1 auto; width: auto; min-width: 0; height: 42px; padding: 0 36px 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-2); color: var(--bone); font: 600 13px 'Inter', sans-serif; text-overflow: ellipsis; cursor: pointer; }
 .chart-instrument select:hover:not(:disabled) { border-color: var(--bone); }
 .chart-instrument select:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 .chart-instrument select:disabled { cursor: not-allowed; opacity: .6; }
@@ -2001,7 +2012,12 @@ td.mono-cell {
 .chart-error-note { color: var(--red); font-size: 12px; }
 @media (max-width: 480px) {
   .chart-head__market { gap: 8px; }
-  .chart-instrument { flex-basis: 160px; }
+  .chart-instrument { flex-basis: 100%; }
+  .chart-instrument__control { flex-direction: column; align-items: stretch; gap: 5px; }
+  .chart-instrument__search { flex: none; width: 100%; height: 36px; }
+  /* Stacked, the chevron's `top: 50%` would land in the gap between the two
+     controls: park it on the select's own centre line instead (36 + 5 + 18). */
+  .chart-instrument__control::after { top: auto; bottom: 18px; transform: translateY(50%) rotate(45deg); }
   .chart-head__ticker { font-size: 9px; letter-spacing: 0; }
 }
 /* Pair and price on one baseline, so the chart gets the height they used to take. */
@@ -2924,6 +2940,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-card .chart-toolbar__tools > .button:not(.button--icon) { height: 34px; padding: 0 9px; border-radius: 9px; font-size: 10px; letter-spacing: .06em; }
 .chart-card:not(.chart-card--full) .chart-instrument__label { display: none; }
 .chart-card:not(.chart-card--full) .chart-instrument select { height: 36px; border-radius: 10px; }
+.chart-card:not(.chart-card--full) .chart-instrument__search { height: 36px; border-radius: 10px; }
 .chart-drawing-settings__summary { border-bottom: 1px solid transparent; }
 .chart-drawing-settings[open] .chart-drawing-settings__summary { border-bottom-color: var(--line); }
 .chart-drawing-style .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }

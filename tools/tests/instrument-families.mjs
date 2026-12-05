@@ -42,7 +42,7 @@ const payloadFor = (path) => {
   const url = String(path);
   if (url.includes('/markets/pairs')) return { pairs: PAIRS };
   if (url.includes('/markets/chart')) {
-    return { symbol: 'XAUUSD', liveSymbol: 'OANDA:XAUUSD', interval: '5', status: 'Live', candles, drawings: [], requestedBars: 300 };
+    return { symbol: 'OANDA:XAUUSD', liveSymbol: 'XAUUSD', interval: '5', status: 'Live', candles, drawings: [], requestedBars: 300 };
   }
   if (url.includes('/markets/panes')) return { layout: 'single', count: 1, panes: [] };
   if (url.includes('/markets/skins')) return { skins: [], backgrounds: [] };
@@ -92,4 +92,61 @@ assert.equal(document.querySelectorAll('.b-instrument-option').length, PAIRS.len
 const metals = sections[0].querySelectorAll('.b-instrument-option');
 assert.equal(metals.length, 2, 'the metals family holds the two metals');
 
-console.log('OK — one merged catalog, two grouped pickers: metals · indices · forex · energy · crypto in both skins');
+// --- search: the classic field narrows the grouped select --------------------
+const searchBox = container.querySelector('.chart-instrument__search');
+assert.ok(searchBox, 'the classic instrument control carries its own search field');
+const type = (node, value) => {
+  node.value = value;
+  node.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+};
+type(searchBox, 'sek');
+let options = [...select.querySelectorAll('option:not([disabled])')];
+assert.deepEqual(options.map((node) => node.value), ['OANDA:XAUUSD', 'FX_IDC:USDSEK'],
+  'a query keeps the open instrument and the matches, nothing else');
+assert.deepEqual([...select.querySelectorAll('optgroup')].map((node) => node.getAttribute('label')),
+  ['Metals', 'Forex'], 'empty families disappear while filtering');
+type(searchBox, 'oanda');
+options = [...select.querySelectorAll('option:not([disabled])')];
+assert.deepEqual([...options.map((node) => node.value)].sort(),
+  ['OANDA:DE30EUR', 'OANDA:NAS100USD', 'OANDA:XAGUSD', 'OANDA:XAUUSD'],
+  'the provider prefix is searchable too');
+// Each part of the haystack has to answer on its own, or the field is only a
+// name filter wearing a symbol's placeholder.
+type(searchBox, 'brent');
+assert.deepEqual([...select.querySelectorAll('option:not([disabled])')].map((node) => node.value),
+  ['OANDA:XAUUSD', 'TVC:UKOIL'], 'the display name alone finds a market');
+type(searchBox, 'ukoil');
+assert.deepEqual([...select.querySelectorAll('option:not([disabled])')].map((node) => node.value),
+  ['OANDA:XAUUSD', 'TVC:UKOIL'], 'the symbol alone finds it, prefix and all');
+type(searchBox, 'energy');
+assert.deepEqual([...select.querySelectorAll('optgroup')].map((node) => node.getAttribute('label')),
+  ['Metals', 'Energy'], 'and so does the family');
+type(searchBox, 'zzz');
+assert.equal(select.querySelector('option[disabled]')?.textContent, 'No matching instrument',
+  'a dead end says so instead of showing a blank control');
+assert.equal([...select.querySelectorAll('option:not([disabled])')].length, 1, 'and the open instrument stays reachable');
+type(searchBox, '');
+assert.equal(select.querySelectorAll('option:not([disabled])').length, PAIRS.length, 'clearing brings every market back');
+
+// --- search: the Bento sheet narrows its sections ----------------------------
+type(document.querySelector('.b-instrument-search'), 'sek');
+let sheetSections = [...document.querySelectorAll('.b-instrument-group')];
+assert.equal(sheetSections.length, 1, 'the sheet keeps only the families with a match');
+assert.equal(sheetSections[0].querySelector('.b-instrument-group__label').textContent, 'Forex', 'the surviving family is the right one');
+assert.equal(document.querySelectorAll('.b-instrument-option').length, 1, 'and holds exactly its match');
+type(document.querySelector('.b-instrument-search'), 'xau');
+assert.deepEqual([...document.querySelectorAll('.b-instrument-option strong')].map((node) => node.textContent),
+  ['Gold / USD'], 'a code finds its market without typing the provider prefix');
+type(document.querySelector('.b-instrument-search'), 'brent');
+assert.deepEqual([...document.querySelectorAll('.b-instrument-option strong')].map((node) => node.textContent),
+  ['Brent crude / USD'], 'the name alone finds it in the sheet too');
+type(document.querySelector('.b-instrument-search'), 'crypto');
+assert.deepEqual([...document.querySelectorAll('.b-instrument-group__label')].map((node) => node.textContent),
+  ['Crypto'], 'and so does the family');
+type(document.querySelector('.b-instrument-search'), 'zzz');
+assert.equal(document.querySelector('.b-instrument-empty')?.textContent, 'No matching instruments.',
+  'the sheet answers a dead end in words');
+type(document.querySelector('.b-instrument-search'), '');
+assert.equal(document.querySelectorAll('.b-instrument-group').length, EXPECTED.length, 'clearing restores every family');
+
+console.log('OK — one merged catalog, two grouped pickers, one search each: name, symbol or family narrows both skins');

@@ -982,11 +982,42 @@ stack them. Rows show pair/provider symbol, available price and selected state.
 Prices update without replacing focused row nodes. Cached, syncing, live and
 replay states are distinguished; missing prices are not fabricated.
 
+The sheet carries its own **search**. A hundred grouped markets are still a long
+scroll, so the field sits between the hint and the list — drawn like the replay
+picker's pill (glyph left, chrome-less input, the focus ring on the wrapper
+because the input itself has none) — and `paintRows()` filters `state.pairs`
+*before* it groups them. One rule decides a match, and it is the rule
+`flows.js`'s replay-instrument search already used: the display name, the full
+symbol and the family are one lowercase haystack compared as a substring, so
+`xauusd` finds `OANDA:XAUUSD` without typing its prefix (the prefix is part of
+the symbol, so it is searchable for free and never hides the code behind it),
+`sek` finds every SEK cross and `crypto` finds the crypto family.
+A family with no match disappears instead of rendering an empty heading; a query
+that matches nothing says `No matching instruments.` in words rather than
+showing a blank list; clearing the field restores every family. `open()` resets
+the query and focuses the field (`preventScroll`, so the sheet does not jump to
+it), because the reason for opening the sheet is to find a market. The row-rebuild
+key carries the query alongside each row's `kind:symbol` — that is what stops a
+filtered repaint from reusing a row that now belongs to another family, and what
+still leaves a quote tick from replacing the focused row.
+
 Selection delegates to the canonical chart controller (`chart/open` for the main
 chart, `panes/open` for the focused extra pane). The sheet closes only on success;
 failed writes retain the actual symbol and permit retry. Route disposal removes
 the sheet. Chart notifications use Bento toasts rather than leaking Classic UI.
 The card resolves its theme accent outside the scoped Classic chart palette.
+
+Classic web keeps its `<select>` (it is the grouped family list) but the
+instrument control now carries a search field beside it, in the same row: a
+narrow card cannot hold a sheet, and scrolling 100 `<option>`s is not finding a
+market. The filter narrows the `<optgroup>`s to the families that still have a
+match, and it never drops the instrument that is currently open — a filtered
+list without it would blank the control mid-search — so an unmatched query shows
+the open market plus a disabled `No matching instrument` row. On a phone-width
+card the two controls stack instead of squeezing to unreadable widths
+(`≤480px` in `dossier.css`). The phone's `ChartMarketSelect` gets the same
+field inside its dropdown (`DossierTextField` above a scrollable, height-capped
+list, the query cleared on dismiss) so all three surfaces answer to `xauusd`.
 
 On Android, the instrument sheet is now instrument-only: Tools, Fullscreen,
 Journal, Style and More shortcuts were removed. These chart actions remain on

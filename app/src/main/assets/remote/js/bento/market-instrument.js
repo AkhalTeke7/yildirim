@@ -53,6 +53,13 @@ export function createMarketInstrument({ onSelect }) {
   let state = { pairs: [], quotes: new Map(), current: {}, replay: false };
   let sheet = null, list = null, rows = new Map(), keys = '', busy = false, disposed = false;
   let selectedSymbol = null;
+  // The sheet holds ~100 markets, so it carries its own search: typing narrows
+  // the families to whatever matches a name, a symbol or a bare code, without
+  // leaving the sheet or losing the family sections.
+  let query = '';
+  const search = el('input', { type: 'search', class: 'b-instrument-search',
+    placeholder: 'Search name or symbol (Gold, XAUUSD, SEK)…', 'aria-label': 'Search instruments',
+    onInput: (event) => { query = event.target.value || ''; paintRows(); } });
   const badge = el('span', { class: 'b-market-picker__status', 'aria-live': 'polite' });
   const name = el('strong', { class: 'b-market-picker__name', text: 'Choose an instrument' });
   const art = el('span', { class: 'b-market-picker__mark' });
@@ -83,17 +90,33 @@ export function createMarketInstrument({ onSelect }) {
     return button;
   }
 
+  /** Name, symbol or family — one haystack, one rule. The symbol keeps its
+   * provider prefix, and a prefix never hides the code behind it, so `xauusd`
+   * still finds `OANDA:XAUUSD` and `bitstamp` finds only the crypto rows. */
+  function matchesQuery(pair, q) {
+    if (!q) return true;
+    return `${pair.pair || ''} ${pair.symbol || ''} ${pair.kind || ''}`.toLowerCase().includes(q);
+  }
+
   function paintRows() {
     if (!list) return;
-    // The key carries the family too: a row that moves family must rebuild.
-    const nextKeys = state.pairs.map((pair) => `${pair.kind || 'fx'}:${pair.symbol}`).join('|');
+    const q = query.trim().toLowerCase();
+    const shown = state.pairs.filter((pair) => matchesQuery(pair, q));
+    // The key carries the query and the family: a row that moves family, or a
+    // query that changes the set, must rebuild.
+    const nextKeys = `${q}|` + shown.map((pair) => `${pair.kind || 'fx'}:${pair.symbol}`).join('|');
     if (keys !== nextKeys) {
       keys = nextKeys; rows = new Map();
-      render(list, ...familiesOf(state.pairs).map(([kind, group]) => el('section', { class: 'b-instrument-group' },
-        el('h3', { class: 'b-instrument-group__label', text: FAMILY_LABELS[kind] || kind }),
-        el('div', { class: 'b-instrument-group__rows' }, ...group.map(rowFor)))));
+      if (!shown.length) {
+        render(list, el('div', { class: 'b-instrument-empty', role: 'status',
+          text: state.pairs.length ? 'No matching instruments.' : 'Loading instruments…' }));
+      } else {
+        render(list, ...familiesOf(shown).map(([kind, group]) => el('section', { class: 'b-instrument-group' },
+          el('h3', { class: 'b-instrument-group__label', text: FAMILY_LABELS[kind] || kind }),
+          el('div', { class: 'b-instrument-group__rows' }, ...group.map(rowFor)))));
+      }
     }
-    for (const pair of state.pairs) {
+    for (const pair of shown) {
       const row = rows.get(pair.symbol), selected = pair.symbol === state.current.symbol;
       row.button.disabled = busy || state.replay;
       row.button.setAttribute('aria-current', String(selected));
@@ -103,12 +126,16 @@ export function createMarketInstrument({ onSelect }) {
   }
   function open() {
     if (disposed || sheet || !state.pairs.length || state.replay) return;
-    keys = ''; list = el('div', { class: 'b-instrument-list' });
+    keys = ''; query = ''; search.value = ''; list = el('div', { class: 'b-instrument-list' });
     sheet = openSheet({ chart: true, title: 'Instrument', eyebrow: 'Markets · watchlist',
-      body: el('div', { class: 'b-stack' }, hint('Choose a market for the focused chart.'), list),
+      body: el('div', { class: 'b-stack' }, hint('Choose a market for the focused chart.'),
+        el('div', { class: 'b-instrument-search__wrap' }, icon('search', 18), search), list),
       onClose: () => { sheet = null; list = null; rows.clear(); node.setAttribute('aria-expanded', 'false'); } });
     sheet.panel.classList.add('b-instrument-sheet');
     node.setAttribute('aria-expanded', 'true'); paintRows();
+    // The whole point of opening the sheet is to find a market, so the cursor
+    // starts in the search box instead of at the top of a hundred rows.
+    search.focus({ preventScroll: true });
   }
   function update(next) {
     if (disposed) return;

@@ -1819,6 +1819,15 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-instrument-group { display: grid; gap: 12px; min-width: 0; }
 .b-instrument-group__label { margin: 0; font: 700 10px/1 'Space Grotesk', sans-serif; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-dim); }
 .b-instrument-group__rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+/* The sheet's own search, drawn like the replay picker's pill so the two
+   pickers read as one family of controls: glyph left, borderless field, focus
+   ring on the wrapper because the field itself is chrome-less. */
+.b-instrument-search__wrap { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 18px; border: 1px solid var(--hairline-strong); background: var(--surface-2); }
+.b-instrument-search__wrap:focus-within { border-color: var(--accent); }
+.b-instrument-search__wrap > svg { flex: none; width: 22px; height: 22px; color: var(--ink-dim); }
+.b-instrument-search { border: 0; background: transparent; padding: 4px 0; width: 100%; min-width: 0; font: 600 14px 'Inter', sans-serif; color: var(--ink); outline: none; }
+.b-instrument-search::placeholder { color: var(--ink-dim); font-weight: 600; }
+.b-instrument-empty { padding: 20px 10px; text-align: center; color: var(--ink-dim); font-size: 13px; }
 .b-instrument-option { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 20px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); color: var(--ink); text-align: start; cursor: pointer; }
 .b-instrument-option__mark { flex: 0 0 48px; display: grid; place-items: center; }
 .b-instrument-option__copy { display: grid; gap: 7px; min-width: 0; flex: 1; }

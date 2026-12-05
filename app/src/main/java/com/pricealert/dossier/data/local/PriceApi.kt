@@ -62,6 +62,11 @@ class PriceApi(private val http: OkHttpClient) {
             exchange == "BITSTAMP" || exchange == "COINBASE" || exchange == "BINANCE" ||
                 exchange == "KRAKEN" || exchange == "BITFINEX" -> "crypto"
             exchange == "NASDAQ" || exchange == "NYSE" || exchange == "AMEX" -> "america"
+            // Continuous futures (natural gas and friends). A segment the scanner
+            // does not serve simply comes back empty and the per-symbol retry
+            // picks the quote up, so mapping these is never worse than dropping them.
+            exchange == "NYMEX" || exchange == "COMEX" || exchange == "CBOT" ||
+                exchange == "CME" || exchange.startsWith("ICE") -> "futures"
             else -> null
         }
     }

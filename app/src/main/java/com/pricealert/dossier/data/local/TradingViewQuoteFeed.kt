@@ -207,12 +207,14 @@ class TradingViewQuoteFeed(
                 listOf("lp", "ch", "chp", "lp_time", "current_session", "exchange", "short_name", "pro_name")
                     .forEach { fields.put(it) }
                 send("quote_set_fields", fields)
-                TRACKED_PAIRS.forEach { pair ->
-                    send(
-                        "quote_add_symbols",
-                        JSONArray().put(quoteSession).put(pair.symbol),
-                    )
-                }
+                // One message for the whole watchlist. Sending `quote_add_symbols`
+                // once per symbol was fine at 47 markets; the catalog now lists
+                // ~100, and a hundred frames on connect is a hundred chances to be
+                // throttled before the first quote lands. The server accepts the
+                // symbols as a list, the way `quote_fast_symbols` below already does.
+                val addSymbols = JSONArray().put(quoteSession)
+                TRACKED_PAIRS.forEach { addSymbols.put(it.symbol) }
+                send("quote_add_symbols", addSymbols)
                 val fastSymbols = JSONArray().put(quoteSession)
                 TRACKED_PAIRS.forEach { fastSymbols.put(it.symbol) }
                 send("quote_fast_symbols", fastSymbols)

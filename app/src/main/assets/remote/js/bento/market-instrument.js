@@ -24,6 +24,23 @@ function priceFor(pair, quotes) {
   if (raw == null || !Number.isFinite(Number(raw))) return '—';
   return quote?.display || Number(raw).toFixed(pair.fixed ?? 5);
 }
+/** The catalog's families, in the order the watchlist is written. Merging the
+ * replay catalog into the live list took it from 47 markets to ~100, so the
+ * sheet reads as labelled families instead of one long scroll. */
+const FAMILIES = ['metal', 'index', 'fx', 'energy', 'crypto'];
+const FAMILY_LABELS = { metal: 'Metals', index: 'Indices', fx: 'Forex', energy: 'Energy', crypto: 'Crypto' };
+
+function familiesOf(pairs) {
+  const byKind = new Map();
+  for (const pair of pairs) {
+    const kind = String(pair?.kind || 'fx');
+    if (!byKind.has(kind)) byKind.set(kind, []);
+    byKind.get(kind).push(pair);
+  }
+  const rank = (kind) => { const at = FAMILIES.indexOf(kind); return at < 0 ? FAMILIES.length : at; };
+  return [...byKind.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+}
+
 function feedState(current, replay) {
   if (replay) return { text: 'Replay', id: 'replay' };
   if (current.failed) return { text: 'Feed issue', id: 'issue' };
@@ -45,30 +62,36 @@ export function createMarketInstrument({ onSelect }) {
     el('span', { class: 'b-market-picker__copy' }, label('Market'), name), badge,
     el('span', { class: 'b-market-picker__arrow', 'aria-hidden': 'true' }, classicIcon('chevron', 20)));
 
+  function rowFor(pair) {
+    const marker = el('span', { class: 'b-instrument-option__mark' });
+    const price = mono(''); price.classList.add('b-instrument-option__price');
+    const button = el('button', { class: 'b-instrument-option', type: 'button', 'data-symbol': pair.symbol,
+      'aria-label': `Select ${pair.pair || pair.symbol}`, onClick: async () => {
+        if (busy || disposed) return;
+        if (pair.symbol === state.current.symbol) { sheet?.close(); return; }
+        const owner = sheet;
+        busy = true; paintRows();
+        try {
+          const saved = await onSelect(pair.symbol);
+          if (!disposed && saved === true && sheet === owner) owner?.close();
+        } finally { busy = false; if (!disposed) paintRows(); }
+      } }, marker,
+      el('span', { class: 'b-instrument-option__copy' },
+        el('strong', { text: pair.pair || pair.symbol }), mono(pair.symbol)), price,
+      el('span', { class: 'b-instrument-option__check', 'aria-hidden': 'true' }, tickSvg(36)));
+    rows.set(pair.symbol, { button, marker, price, selected: null });
+    return button;
+  }
+
   function paintRows() {
     if (!list) return;
-    const nextKeys = state.pairs.map((pair) => pair.symbol).join('|');
+    // The key carries the family too: a row that moves family must rebuild.
+    const nextKeys = state.pairs.map((pair) => `${pair.kind || 'fx'}:${pair.symbol}`).join('|');
     if (keys !== nextKeys) {
       keys = nextKeys; rows = new Map();
-      render(list, ...state.pairs.map((pair) => {
-        const marker = el('span', { class: 'b-instrument-option__mark' });
-        const price = mono(''); price.classList.add('b-instrument-option__price');
-        const button = el('button', { class: 'b-instrument-option', type: 'button', 'data-symbol': pair.symbol,
-          'aria-label': `Select ${pair.pair || pair.symbol}`, onClick: async () => {
-            if (busy || disposed) return;
-            if (pair.symbol === state.current.symbol) { sheet?.close(); return; }
-            const owner = sheet;
-            busy = true; paintRows();
-            try {
-              const saved = await onSelect(pair.symbol);
-              if (!disposed && saved === true && sheet === owner) owner?.close();
-            } finally { busy = false; if (!disposed) paintRows(); }
-          } }, marker,
-          el('span', { class: 'b-instrument-option__copy' },
-            el('strong', { text: pair.pair || pair.symbol }), mono(pair.symbol)), price,
-          el('span', { class: 'b-instrument-option__check', 'aria-hidden': 'true' }, tickSvg(36)));
-        rows.set(pair.symbol, { button, marker, price, selected: null }); return button;
-      }));
+      render(list, ...familiesOf(state.pairs).map(([kind, group]) => el('section', { class: 'b-instrument-group' },
+        el('h3', { class: 'b-instrument-group__label', text: FAMILY_LABELS[kind] || kind }),
+        el('div', { class: 'b-instrument-group__rows' }, ...group.map(rowFor)))));
     }
     for (const pair of state.pairs) {
       const row = rows.get(pair.symbol), selected = pair.symbol === state.current.symbol;

@@ -1387,9 +1387,11 @@ td.mono-cell {
   .chart-card:not(.chart-card--full) .chart-grid[data-layout='six'] { height: max(clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px), 586px); }
   .chart-card:not(.chart-card--full) .chart-grid[data-layout='nine'] { height: max(clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px), 982px); }
 }
-/* A slim, independently scrollable drawing rail sits beside all chart panes. */
-.chart-body { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: stretch; min-width: 0; min-height: 0; direction: ltr; }
-.chart-body > .chart-grid { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; }
+/* The chart body: one column — the drawing toolbar lives in the command row now. */
+.chart-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-width: 0; min-height: 0; direction: ltr; }
+/* The drawing toolbar moved up into the command row, so the body has no rail
+   column left: the pane grid is the only child and takes the full width. */
+.chart-body > .chart-grid { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; }
 /* A pane lives inside its row, not at the single chart's 74vh. */
 .chart-grid:not([data-layout='single']) > .chart { height: 100%; }
 .chart-card:not(.chart-card--full) > .chart-body { grid-column: 1 / -1; }
@@ -1412,6 +1414,19 @@ td.mono-cell {
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 9px;
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
+/* Indicators belong to every pane, not just the shared chart: each cell carries
+   its own button, parked to the left of its own label, opening a dialog scoped
+   to that pane alone. */
+.chart-pane__indicators {
+  /* The pane's own label width is measured into --pane-label-w (a ResizeObserver
+     in ensurePane), so the button parks exactly left of it at any zoom or font. */
+  position: absolute; top: 4px; right: calc(14px + var(--pane-label-w, 96px)); z-index: 4;
+  display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid var(--toolbar-border); border-radius: 8px;
+  background: var(--toolbar-bg); color: var(--muted); cursor: pointer;
+}
+.chart-pane__indicators svg { width: 14px; height: 14px; }
+.chart-pane__indicators:hover { color: var(--bone); border-color: var(--line-strong); }
 .chart-head__actions { display: flex; align-items: center; gap: 6px; }
 /* The layout menu: the shape is drawn, so the list is read at a glance. */
 .chart-layout-list { display: grid; gap: 4px; padding: 4px 0; min-width: min(250px, 100%); }
@@ -2011,6 +2026,39 @@ td.mono-cell {
 .chart-commandbar .chart-topbar { flex: 1 1 auto; min-width: 0; }
 .chart-commandbar .chart-controls { flex: 0 0 auto; max-width: 100%; overflow: visible; }
 .chart-commandbar .chart-toolbar__tools { flex: 0 0 auto; flex-wrap: nowrap; margin: 0; gap: 3px; }
+/* ==================================================== drawing toolbar (top row)
+   The drawing tools sit in the top command row — between the bars-count select
+   and the chart-settings icon — in both web skins, on the live chart and on
+   every split layout. The slot is the anchor; the toolbar itself floats over
+   the top-left of the plot (where no price action hides) exactly like the
+   replay strip floats over it, so the command row keeps its height and the
+   candles keep the 50px the side rail used to eat. */
+.chart-drawing-toolbar { position: relative; flex: 0 0 auto; align-self: center; width: 40px; height: 40px; }
+.chart-drawing-toolbar > .chart-tool-sidebar {
+  /* 70px over: the starred-tools palette floats at the plot's top-left corner
+     (10px in), and two strips on the same pixels hide each other. */
+  position: absolute; top: calc(100% + 8px); left: 70px;
+  z-index: 40; height: 46px; width: max-content; max-width: min(94vw, 760px);
+  display: flex; align-items: stretch;
+}
+.chart-drawing-toolbar > .chart-tool-sidebar > .chart-tool-sidebar__scroll {
+  position: relative; inset: auto; flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: row; align-items: center; gap: 4px;
+  overflow-x: auto; overflow-y: visible; padding: 5px 7px;
+}
+.chart-drawing-toolbar .chart-drawing-rail { flex-direction: row; align-items: center; }
+.chart-drawing-toolbar .chart-drawing-group { flex-direction: row; align-items: center; width: auto; padding: 0 4px; }
+.chart-drawing-toolbar .chart-drawing-group + .chart-drawing-group { border-top: 0; border-inline-start: 1px solid var(--line); }
+.chart-drawing-toolbar .chart-drawing-group__tools { flex-direction: row; align-items: center; }
+.chart-drawing-toolbar .chart-tool-sidebar__actions {
+  flex-direction: row; align-items: center; gap: 4px;
+  padding-top: 0; padding-inline-start: 6px; border-top: 0; border-inline-start: 1px solid var(--line);
+}
+.chart-drawing-toolbar .chart-tool-sidebar__style {
+  flex-direction: row; align-items: center; gap: 4px;
+  padding-top: 0; padding-inline-start: 6px; border-top: 0; border-inline-start: 1px solid var(--line);
+}
+/* The slot is a 40px anchor in the row; the strip below it is the toolbar. */
 .chart-intervals { display: flex; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-2); }
 .chart-interval-select { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: transparent; color: var(--bone); font-size: 12px; font-weight: 600; cursor: pointer; min-width: 90px; justify-content: space-between; }
 .chart-interval-select:hover { border-color: var(--bone); background: var(--panel); }
@@ -3083,8 +3131,9 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart--pane .chart-active-indicators { top: 7px; left: min(calc(var(--chart-legend-right, 90px) + 8px), 46%); }
 .chart--pane .chart-active-indicators.is-collapsed { max-width: calc(100% - 24px); }
 
-/* Drawing rail shares the chart body in normal, split and fullscreen layouts. */
-.chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); box-shadow: var(--toolbar-shadow); }
+/* Base skin of the toolbar strip. Layout (side rail vs top row) is decided by
+   the container: `.chart-drawing-toolbar` floats it under the command row. */
+.chart-tool-sidebar { position: relative; min-width: 0; min-height: 0; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); box-shadow: var(--toolbar-shadow); }
 .chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 6px 5px; }
 .chart-tool-sidebar__scroll::-webkit-scrollbar { display: none; }
 .chart-tool-sidebar .chart-drawing-rail { display: flex; flex-direction: column; align-items: center; gap: 0; }

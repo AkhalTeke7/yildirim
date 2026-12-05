@@ -198,11 +198,24 @@ function aggregateReplayContext(from, until, minutes) {
 const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];
 const paneIntervals = ['5', '15', '1H', '4H'];
 
+// A sample of every family the real catalog serves (~100 markets on the phone),
+// so the preview shows the grouped pickers the merged list needs: metals,
+// indices, forex, energy, crypto — in the order `TRACKED_PAIRS` is written.
 const PAIRS = [
-  { pair: 'Gold / USD', symbol: 'XAUUSD', fixed: 2, price: 4152.4, change: 0.42, step: 0.1, rangePct: 0.4 },
-  { pair: 'EUR / USD', symbol: 'EURUSD', fixed: 5, price: 1.0842, change: -0.11, step: 0.00001, rangePct: 0.3 },
-  { pair: 'GBP / USD', symbol: 'GBPUSD', fixed: 5, price: 1.2681, change: 0.07, step: 0.00001, rangePct: 0.3 },
-  { pair: 'Bitcoin / USD', symbol: 'BTCUSD', fixed: 1, price: 68420, change: 1.35, step: 1, rangePct: 1.2 },
+  { pair: 'Gold / USD', symbol: 'XAUUSD', fixed: 2, price: 4152.4, change: 0.42, step: 0.1, rangePct: 0.4, kind: 'metal' },
+  { pair: 'Silver / USD', symbol: 'XAGUSD', fixed: 3, price: 51.28, change: 0.86, step: 0.001, rangePct: 0.5, kind: 'metal' },
+  { pair: 'Platinum / USD', symbol: 'XPTUSD', fixed: 2, price: 1631.4, change: -0.31, step: 0.01, rangePct: 0.5, kind: 'metal' },
+  { pair: 'NASDAQ / USD', symbol: 'NAS100USD', fixed: 2, price: 25318.5, change: 0.54, step: 0.01, rangePct: 0.4, kind: 'index' },
+  { pair: 'S&P 500 / USD', symbol: 'SPX500USD', fixed: 2, price: 6812.4, change: 0.19, step: 0.01, rangePct: 0.3, kind: 'index' },
+  { pair: 'DAX / EUR', symbol: 'DE30EUR', fixed: 1, price: 23527.1, change: -0.42, step: 0.1, rangePct: 0.3, kind: 'index' },
+  { pair: 'EUR / USD', symbol: 'EURUSD', fixed: 5, price: 1.0842, change: -0.11, step: 0.00001, rangePct: 0.3, kind: 'fx' },
+  { pair: 'GBP / USD', symbol: 'GBPUSD', fixed: 5, price: 1.2681, change: 0.07, step: 0.00001, rangePct: 0.3, kind: 'fx' },
+  { pair: 'USD / SEK', symbol: 'USDSEK', fixed: 5, price: 9.4312, change: 0.22, step: 0.00001, rangePct: 0.3, kind: 'fx' },
+  { pair: 'USD / ZAR', symbol: 'USDZAR', fixed: 5, price: 17.284, change: -0.64, step: 0.00001, rangePct: 0.3, kind: 'fx' },
+  { pair: 'Brent crude / USD', symbol: 'UKOIL', fixed: 2, price: 62.18, change: 1.04, step: 0.01, rangePct: 0.6, kind: 'energy' },
+  { pair: 'Natural gas / USD', symbol: 'NG1!', fixed: 3, price: 4.212, change: -2.31, step: 0.001, rangePct: 0.8, kind: 'energy' },
+  { pair: 'Bitcoin / USD', symbol: 'BTCUSD', fixed: 1, price: 68420, change: 1.35, step: 1, rangePct: 1.2, kind: 'crypto' },
+  { pair: 'Ethereum / USD', symbol: 'ETHUSD', fixed: 2, price: 3284.1, change: 0.92, step: 0.01, rangePct: 1.2, kind: 'crypto' },
 ];
 
 // A deterministic walk, so the same shape greets every reload.

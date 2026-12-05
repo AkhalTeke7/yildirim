@@ -118,8 +118,15 @@ internal object DukascopyProtocol {
     private fun metal(code: String, label: String, live: String?): ReplayInstrument =
         ReplayInstrument(code, label, live, 3, Kind.METAL, FIRST)
 
-    private fun energy(code: String, label: String): ReplayInstrument =
-        ReplayInstrument(code, label, null, 3, Kind.ENERGY, FIRST)
+    /**
+     * Energy, with the TradingView contract that quotes the same market when one
+     * exists: `TVC:` for the two crude CFDs and the `NYMEX:` continuous future for
+     * gas. Diesel is deliberately left without one — the nearest TradingView
+     * contract is heating oil, a different price series, and a wrong contract
+     * behind a familiar name is worse than a replay-only instrument.
+     */
+    private fun energy(code: String, label: String, live: String? = null): ReplayInstrument =
+        ReplayInstrument(code, label, live, 3, Kind.ENERGY, FIRST)
 
     private fun index(code: String, label: String, live: String?): ReplayInstrument =
         ReplayInstrument(code, label, live, 2, Kind.INDEX, INDEX_FIRST)
@@ -132,6 +139,12 @@ internal object DukascopyProtocol {
      * from M1 candles. Stock CFDs are the one family left out: they are
      * thousands of tickers whose M1 files start at their listing day, and the
      * live rail already covers the ones this app tracks.
+     *
+     * This catalog and the live watchlist (`data.TRACKED_PAIRS`) are two halves
+     * of one market list: an instrument with a [liveSymbol] is watched *and*
+     * replayable, and one without it is replay-only. The pairing is guarded by
+     * `tools/tests/check-tracked-catalog-parity.py`, so a new market is added to
+     * both lists or to neither.
      */
     val INSTRUMENTS: List<ReplayInstrument> = listOf(
         // ---- majors -------------------------------------------------------
@@ -159,9 +172,9 @@ internal object DukascopyProtocol {
         metal("XPTUSD", "Platinum / USD", "OANDA:XPTUSD"),
         metal("XPDUSD", "Palladium / USD", "OANDA:XPDUSD"),
         // ---- energy -------------------------------------------------------
-        energy("BRENTCMDUSD", "Brent crude / USD"),
-        energy("LIGHTCMDUSD", "WTI crude / USD"),
-        energy("GASCMDUSD", "Natural gas / USD"),
+        energy("BRENTCMDUSD", "Brent crude / USD", "TVC:UKOIL"),
+        energy("LIGHTCMDUSD", "WTI crude / USD", "TVC:USOIL"),
+        energy("GASCMDUSD", "Natural gas / USD", "NYMEX:NG1!"),
         energy("DIESELCMDUSD", "Diesel / USD"),
         // ---- indices ------------------------------------------------------
         index("USA500IDXUSD", "S&P 500 / USD", "OANDA:SPX500USD"),
@@ -171,7 +184,8 @@ internal object DukascopyProtocol {
         index("DEUIDXEUR", "DAX / EUR", "OANDA:DE30EUR"),
         index("FRAIDXEUR", "CAC 40 / EUR", "OANDA:FR40EUR"),
         index("GBRIDXGBP", "FTSE 100 / GBP", "OANDA:UK100GBP"),
-        index("EUSIDXEUR", "Euro Stoxx 50 / EUR", null),
+        index("EUSIDXEUR", "Euro Stoxx 50 / EUR", "OANDA:EU50EUR"),
+        // Dukascopy-only indices: no TradingView market, so replay-only.
         index("ESPIDXEUR", "IBEX 35 / EUR", null),
         index("ITAIDXEUR", "FTSE MIB / EUR", null),
         index("CHEIDXCHF", "Swiss 20 / CHF", null),
@@ -195,6 +209,7 @@ internal object DukascopyProtocol {
         crypto("UNIUSD", "UNI / USD", "COINBASE:UNIUSD"),
         crypto("ATOMUSD", "ATOM / USD", "COINBASE:ATOMUSD"),
         crypto("ETCUSD", "ETC / USD", "COINBASE:ETCUSD"),
+        // Delisted on the exchanges this app quotes: replay-only.
         crypto("EOSUSD", "EOS / USD", null, LocalDate.of(2018, 6, 1)),
         crypto("SHIBUSD", "SHIB / USD", "COINBASE:SHIBUSD", LocalDate.of(2021, 10, 1)),
     )

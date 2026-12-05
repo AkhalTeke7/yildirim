@@ -2,6 +2,15 @@ package com.pricealert.dossier.data
 
 import org.json.JSONObject
 
+/**
+ * The family an instrument belongs to.
+ *
+ * The watchlist and every instrument picker group by it, and the replay catalog
+ * (`DukascopyProtocol.Kind`) uses the same five names — one market reads the
+ * same whether it is live or being replayed.
+ */
+enum class PairKind { FX, METAL, INDEX, ENERGY, CRYPTO }
+
 /** Markets exposed by the TradingView quote stream and the pair selector. */
 data class PairMeta(
     val pair: String,
@@ -10,43 +19,99 @@ data class PairMeta(
     val step: Double = 0.01,
     /** Half-range for the chart's draggable alert line. */
     val rangePct: Double = 0.015,
+    val kind: PairKind = PairKind.FX,
 )
 
 private fun fx(base: String, quote: String, fixed: Int = if (quote == "JPY") 3 else 5) =
     PairMeta("$base / $quote", "FX_IDC:$base$quote", fixed, step = if (fixed == 3) 0.001 else 0.00001, rangePct = 0.008)
 
-private fun crypto(pair: String, symbol: String, fixed: Int = 2) =
-    PairMeta(pair, symbol, fixed, step = if (fixed <= 2) 0.01 else 0.0001, rangePct = 0.02)
+/** A precious metal on the same Oanda CFD feed gold has always used. */
+private fun metal(code: String, label: String, fixed: Int, step: Double, rangePct: Double = 0.02) =
+    PairMeta(label, "OANDA:$code", fixed, step = step, rangePct = rangePct, kind = PairKind.METAL)
 
+/** An index CFD, quoted to the contract's own convention rather than a currency's. */
+private fun index(code: String, label: String, fixed: Int = 1, rangePct: Double = 0.012) =
+    PairMeta(label, "OANDA:$code", fixed, step = if (fixed <= 1) 0.1 else 0.01, rangePct = rangePct, kind = PairKind.INDEX)
+
+/** Energy: TradingView's own continuous contracts (a `TVC:` CFD or a `NYMEX:` future). */
+private fun energy(symbol: String, label: String, fixed: Int, rangePct: Double = 0.025) =
+    PairMeta(label, symbol, fixed, step = if (fixed >= 3) 0.001 else 0.01, rangePct = rangePct, kind = PairKind.ENERGY)
+
+private fun crypto(pair: String, symbol: String, fixed: Int = 2) =
+    PairMeta(pair, symbol, fixed, step = if (fixed <= 2) 0.01 else 0.0001, rangePct = 0.02, kind = PairKind.CRYPTO)
+
+/**
+ * The live market list — and it is now the *same* list the backtest catalog serves.
+ *
+ * The rule: every instrument `DukascopyProtocol.INSTRUMENTS` serves that
+ * TradingView also quotes appears here, so the watchlist, the chart picker and
+ * the replay archive offer one set of markets instead of three overlapping
+ * subsets (a pair that could be backtested but not watched, or watched but not
+ * replayed). `tools/tests/check-tracked-catalog-parity.py` fails when the two
+ * lists drift.
+ *
+ * The catalog entries with no honest live symbol stay replay-only on purpose —
+ * IBEX 35, FTSE MIB, Swiss 20 and EOS are Dukascopy markets TradingView does not
+ * carry, and diesel's nearest TradingView contract is heating oil, which is a
+ * different price series; a wrong contract behind a familiar name is worse than
+ * a missing live price. They are still one click away in the replay's own
+ * instrument picker, marked "replay only".
+ *
+ * `fixed` is each market's own quoting convention (3 decimals for a JPY pair, 1
+ * for an index CFD, 8 for SHIB), and the order below is the order every picker
+ * shows: metals, indices, forex, energy, crypto. Gold stays first because it is
+ * the default instrument of the alert form and the chart.
+ */
 val TRACKED_PAIRS = listOf(
-    PairMeta("Gold / USD", "OANDA:XAUUSD", 2, step = 0.01, rangePct = 0.015),
-    PairMeta("NASDAQ / USD", "OANDA:NAS100USD", 2, step = 0.01, rangePct = 0.015),
-    PairMeta("S&P 500 / USD", "OANDA:SPX500USD", 2, step = 0.01, rangePct = 0.012),
-    // Major and common cross forex pairs (all symbols are TradingView market IDs).
+    // ---- metals -----------------------------------------------------------
+    metal("XAUUSD", "Gold / USD", 2, 0.01, 0.015),
+    metal("XAGUSD", "Silver / USD", 3, 0.001),
+    metal("XPTUSD", "Platinum / USD", 2, 0.01),
+    metal("XPDUSD", "Palladium / USD", 2, 0.01),
+    // ---- indices ----------------------------------------------------------
+    index("NAS100USD", "NASDAQ / USD", 2, 0.015),
+    index("SPX500USD", "S&P 500 / USD", 2, 0.012),
+    index("US30USD", "Dow 30 / USD"),
+    index("US2000USD", "Russell 2000 / USD"),
+    index("DE30EUR", "DAX / EUR"),
+    index("FR40EUR", "CAC 40 / EUR"),
+    index("UK100GBP", "FTSE 100 / GBP"),
+    index("EU50EUR", "Euro Stoxx 50 / EUR"),
+    index("JP225USD", "Nikkei 225 / JPY"),
+    index("HK33HKD", "Hang Seng / HKD"),
+    index("AU200AUD", "ASX 200 / AUD"),
+    // ---- forex: majors, crosses and exotics, the catalog's own list --------
     fx("EUR", "USD"), fx("GBP", "USD"), fx("USD", "JPY"), fx("USD", "CHF"),
     fx("USD", "CAD"), fx("AUD", "USD"), fx("NZD", "USD"), fx("EUR", "GBP"),
     fx("EUR", "JPY"), fx("EUR", "CHF"), fx("EUR", "CAD"), fx("EUR", "AUD"),
-    fx("EUR", "NZD"), fx("GBP", "JPY"), fx("GBP", "CHF"), fx("GBP", "CAD"),
-    fx("GBP", "AUD"), fx("GBP", "NZD"), fx("AUD", "JPY"), fx("AUD", "CHF"),
-    fx("AUD", "CAD"), fx("AUD", "NZD"), fx("NZD", "JPY"), fx("NZD", "CHF"),
-    fx("NZD", "CAD"), fx("CAD", "JPY"), fx("CAD", "CHF"), fx("CHF", "JPY"),
-    // Spot quotes from TradingView symbols on Coinbase or Bitstamp (no Binance feed).
-    crypto("BTC / USD", "BITSTAMP:BTCUSD"),
-    crypto("ETH / USD", "BITSTAMP:ETHUSD"),
-    crypto("SOL / USD", "COINBASE:SOLUSD"),
-    crypto("XRP / USD", "BITSTAMP:XRPUSD"),
-    crypto("ADA / USD", "COINBASE:ADAUSD"),
-    crypto("DOGE / USD", "COINBASE:DOGEUSD"),
-    crypto("AVAX / USD", "COINBASE:AVAXUSD"),
-    crypto("LINK / USD", "COINBASE:LINKUSD"),
-    crypto("DOT / USD", "COINBASE:DOTUSD"),
-    crypto("LTC / USD", "BITSTAMP:LTCUSD"),
-    crypto("BCH / USD", "BITSTAMP:BCHUSD"),
-    crypto("XLM / USD", "COINBASE:XLMUSD"),
+    fx("EUR", "NZD"), fx("EUR", "SEK"), fx("EUR", "NOK"), fx("EUR", "DKK"),
+    fx("EUR", "PLN"), fx("EUR", "CZK"), fx("EUR", "HUF"), fx("EUR", "TRY"),
+    fx("GBP", "JPY"), fx("GBP", "CHF"), fx("GBP", "CAD"), fx("GBP", "AUD"),
+    fx("GBP", "NZD"), fx("GBP", "SEK"), fx("GBP", "NOK"), fx("AUD", "JPY"),
+    fx("AUD", "CHF"), fx("AUD", "CAD"), fx("AUD", "NZD"), fx("AUD", "SGD"),
+    fx("CAD", "JPY"), fx("CAD", "CHF"), fx("CAD", "HKD"), fx("CHF", "JPY"),
+    fx("CHF", "SEK"), fx("CHF", "NOK"), fx("NZD", "JPY"), fx("NZD", "CHF"),
+    fx("NZD", "CAD"), fx("NZD", "SGD"), fx("SGD", "JPY"), fx("TRY", "JPY"),
+    fx("USD", "SEK"), fx("USD", "NOK"), fx("USD", "DKK"), fx("USD", "HKD"),
+    fx("USD", "SGD"), fx("USD", "MXN"), fx("USD", "ZAR"), fx("USD", "TRY"),
+    fx("USD", "PLN"), fx("USD", "HUF"), fx("USD", "CZK"), fx("USD", "ILS"),
+    fx("USD", "CNH"), fx("USD", "THB"), fx("ZAR", "JPY"), fx("MXN", "JPY"),
+    fx("TRY", "ZAR"), fx("SEK", "NOK"), fx("NOK", "SEK"), fx("HKD", "JPY"),
+    fx("SGD", "HKD"), fx("USD", "RUB"),
+    // ---- energy -----------------------------------------------------------
+    energy("TVC:UKOIL", "Brent crude / USD", 2),
+    energy("TVC:USOIL", "WTI crude / USD", 2),
+    energy("NYMEX:NG1!", "Natural gas / USD", 3, 0.03),
+    // ---- crypto: spot quotes on Coinbase or Bitstamp (no Binance feed) -----
+    crypto("BTC / USD", "BITSTAMP:BTCUSD"), crypto("ETH / USD", "BITSTAMP:ETHUSD"),
+    crypto("LTC / USD", "BITSTAMP:LTCUSD"), crypto("XRP / USD", "BITSTAMP:XRPUSD"),
+    crypto("BCH / USD", "BITSTAMP:BCHUSD"), crypto("ADA / USD", "COINBASE:ADAUSD"),
+    crypto("DOT / USD", "COINBASE:DOTUSD"), crypto("SOL / USD", "COINBASE:SOLUSD"),
+    crypto("DOGE / USD", "COINBASE:DOGEUSD"), crypto("LINK / USD", "COINBASE:LINKUSD"),
+    crypto("XLM / USD", "COINBASE:XLMUSD"), crypto("TRX / USD", "COINBASE:TRXUSD", 4),
+    crypto("AVAX / USD", "COINBASE:AVAXUSD"), crypto("UNI / USD", "COINBASE:UNIUSD"),
+    crypto("ATOM / USD", "COINBASE:ATOMUSD"), crypto("ETC / USD", "COINBASE:ETCUSD"),
     crypto("SHIB / USD", "COINBASE:SHIBUSD", 8),
-    crypto("ATOM / USD", "COINBASE:ATOMUSD"),
-    crypto("UNI / USD", "COINBASE:UNIUSD"),
-    crypto("ETC / USD", "COINBASE:ETCUSD"),
 )
 
 data class PriceQuote(val symbol: String, val price: Double, val change: Double, val display: String)

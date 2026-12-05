@@ -96,6 +96,8 @@ object RemoteJson {
         .put("pair", meta.pair)
         .put("symbol", meta.symbol)
         .put("fixed", meta.fixed)
+        // The family the instrument belongs to; both web pickers group ~100 rows by it.
+        .put("kind", meta.kind.name.lowercase(java.util.Locale.US))
         .num("step", meta.step)
         .num("rangePct", meta.rangePct)
 

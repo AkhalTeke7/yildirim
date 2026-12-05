@@ -58,9 +58,11 @@ for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'
 assert "undo: undoDrawings" in chart and "redo: redoDrawings" in chart and "clearDrawings()" in chart
 assert "onDrawingsChange" in chart and "persistDrawings" in markets
 assert "DRAWING_TOOLS" in markets and "chart-drawing-rail" in css
-assert "class: 'chart-tool-sidebar'" in markets and "drawingSidebar, paneGrid" in markets
+assert "class: 'chart-tool-sidebar'" in markets and "class: 'chart-body' }, paneGrid" in markets
 assert "chart-tool-sidebar__scroll" in css
-assert ".chart-body > .chart-grid { grid-column: 2;" in css
+# The toolbar sits in the top command row, not in a rail beside the candles.
+assert "chart-drawing-toolbar" in markets and "intervalRow, historyWrap, drawingToolbarSlot" in markets
+assert ".chart-body > .chart-grid { grid-column: 1;" in css
 assert ".chart-card--full .chart-body" in css
 # The floating palette is icon-only, left-glued and drags on the Y axis only.
 assert "function updatePinnedTools()" in markets and "toolIcon(entry.icon, 18)" in markets

@@ -279,7 +279,28 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   noteButton.setAttribute('aria-label', 'Add or edit drawing note');
   noteButton.hidden = true;
   root.append(noteButton);
-  let noteTarget = null, noteTimer = null, attachedEditor = null, attachedTarget = null;
+  // Separate from the transparent hover target: selection must reveal the
+  // note anchor even when the pointer is nowhere near it.
+  const noteMarker = document.createElement('button');
+  noteMarker.type = 'button'; noteMarker.className = 'chart-note-marker';
+  noteMarker.textContent = '+'; noteMarker.hidden = true;
+  noteMarker.setAttribute('aria-label', 'Edit note on selected drawing');
+  noteMarker.addEventListener('pointerdown', e => e.stopPropagation());
+  noteMarker.addEventListener('click', e => { e.stopPropagation(); if (selectedId) editAttachedNote(selectedId); });
+  root.append(noteMarker);
+  function syncNoteMarker() {
+    const d = selectedIds.size === 1 && tool === 'none' && !attachedTarget && selectedDrawing();
+    const anchor = d && noteLayout(d);
+    noteMarker.hidden = !anchor;
+    if (!anchor) return;
+    const { hit } = anchor, { plot } = geometry;
+    // Don't cover an existing label: sit at its trailing edge instead.
+    const x = d.note ? (hit.right + 24 <= plot.right ? hit.right + 12 : hit.left - 12) : anchor.x;
+    noteMarker.style.left = `${clamp(x, plot.left + 11, plot.right - 11)}px`;
+    noteMarker.style.top = `${clamp(anchor.y, plot.top + 11, plot.bottom - 11)}px`;
+  }
+  let noteTarget = null, noteTimer = null, attachedTarget = null;
+  const attachedStyle = d => textStyle({ fontSize: 13, fontWeight: 400, ...d.noteStyle });
   function hideNote() { window.clearTimeout(noteTimer); noteButton.hidden = true; noteTarget = null; }
   function delayHideNote() { window.clearTimeout(noteTimer); noteTimer = window.setTimeout(hideNote, 300); }
   // One layout for both painted text and its interaction area. Bounds are in
@@ -296,9 +317,10 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     const top = d.tool === 'v' ? y1 : Math.min(y1, y2);
     const bottom = d.tool === 'v' ? y1 : Math.max(y1, y2);
     const lines = String(d.note || '').split(/\r?\n/);
-    const lineHeight = 17, height = lines.length * lineHeight;
+    const face = attachedStyle(d);
+    const lineHeight = face.fontSize + 4, height = lines.length * lineHeight;
     ctx.save();
-    ctx.font = '13px "Vazirmatn", "Inter", sans-serif';
+    ctx.font = textFont(face);
     const widths = lines.map(line => ctx.measureText(line).width);
     ctx.restore();
     const width = d.note ? Math.max(1, ...widths) : 28;
@@ -307,10 +329,10 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
       : horizontal === 'right' ? right - width - 4 : left + 4;
     if (d.tool === 'v' || d.tool === 'h') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
     const noteY = box
-      ? (vertical === 'top' ? top + 15 : vertical === 'bottom' ? bottom - height + 12 : (top + bottom - height) / 2 + 12)
+      ? (vertical === 'top' ? top + face.fontSize + 2 : vertical === 'bottom' ? bottom - height + 12 : (top + bottom - height) / 2 + 12)
       : (vertical === 'top' ? top - 6 - (height - lineHeight) : vertical === 'bottom' ? bottom + 14 : (top + bottom - height) / 2 + 12);
     const hit = { left: Math.max(plot.left, noteX - 2), right: Math.min(plot.right, noteX + width + 2),
-      top: Math.max(plot.top, noteY - 13), bottom: Math.min(plot.bottom, noteY + height - lineHeight + 4) };
+      top: Math.max(plot.top, noteY - face.fontSize), bottom: Math.min(plot.bottom, noteY + height - lineHeight + 4) };
     if (hit.right <= hit.left || hit.bottom <= hit.top) return null;
     return { noteX, noteY, width, lines, widths, lineHeight, horizontal, hit,
       x: (hit.left + hit.right) / 2, y: (hit.top + hit.bottom) / 2 };
@@ -335,7 +357,7 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     return null;
   }
   function showNote(d) {
-    if (!d || !noteTools.has(d.tool) || attachedEditor || !positionNoteButton(d)) { delayHideNote(); return; }
+    if (!d || !noteTools.has(d.tool) || attachedTarget || !positionNoteButton(d)) { delayHideNote(); return; }
     window.clearTimeout(noteTimer); noteTarget = d.id;
     noteButton.hidden = false;
   }
@@ -343,51 +365,23 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   noteButton.addEventListener('pointerdown', (event) => event.stopPropagation());
   noteButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    const target = drawings.find((item) => item.id === noteTarget);
-    if (!target || !noteTools.has(target.tool)) return;
-    const editor = document.createElement('form'); editor.className = 'chart-attached-note';
-    editor.setAttribute('aria-label', 'Drawing note');
-    const input = document.createElement('textarea'); input.maxLength = 160; input.value = target.note || '';
-    input.placeholder = 'Add a note…'; input.setAttribute('aria-label', 'Drawing note text'); input.dir = 'auto';
-    const position = document.createElement('div'); position.className = 'chart-attached-note__position';
-    const [currentVertical = 'top', currentHorizontal = 'left'] = String(target.notePosition || 'top-left').split('-');
-    const makeChoice = (name, values, value) => {
-      const label = document.createElement('label'); label.textContent = name;
-      const select = document.createElement('select'); select.setAttribute('aria-label', `${name} text position`);
-      for (const item of values) { const option = document.createElement('option'); option.value = item; option.textContent = item[0].toUpperCase() + item.slice(1); select.append(option); }
-      select.value = value; label.append(select); position.append(label); return select;
-    };
-    const vertical = makeChoice('Vertical', ['top', 'middle', 'bottom'], currentVertical);
-    const horizontal = makeChoice('Horizontal', ['left', 'center', 'right'], currentHorizontal);
-    const actions = document.createElement('div'); actions.className = 'chart-attached-note__actions';
-    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
-    const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Save';
-    actions.append(cancel, save); editor.append(input, position, actions);
-    root.append(editor); attachedEditor = editor; attachedTarget = target.id; noteButton.hidden = true;
-    moveAttachedEditor();
-    const close = () => { editor.remove(); attachedEditor = null; attachedTarget = null; hideNote(); canvas.focus({ preventScroll: true }); };
-    editor.addEventListener('pointerdown', (e) => e.stopPropagation());
-    editor.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } });
-    cancel.addEventListener('click', close);
-    editor.addEventListener('submit', (e) => {
-      e.preventDefault(); const current = drawings.find(item => item.id === target.id);
-      const note = input.value.trim().slice(0, 160);
-      const notePosition = `${vertical.value}-${horizontal.value}`;
-      if (current && (current.note !== note || (current.notePosition || 'top-left') !== notePosition)) { pushHistory(); drawings = drawings.map(item => item.id === target.id ? { ...item, note, notePosition } : item); notifySelection(); emitDrawings(); }
-      close();
-    });
-    input.focus();
+    editAttachedNote(noteTarget);
   });
-  function moveAttachedEditor() {
-    if (!attachedEditor) return;
-    const target = drawings.find(item => item.id === attachedTarget);
-    const anchor = target && noteAnchor(target);
-    if (!anchor) return;
-    const width = attachedEditor.offsetWidth || Math.min(260, root.clientWidth - 16);
-    const height = attachedEditor.offsetHeight || 200;
-    attachedEditor.style.left = `${clamp(anchor.x + 12, 8, Math.max(8, root.clientWidth - width - 8))}px`;
-    attachedEditor.style.top = `${clamp(anchor.y + 12, 8, Math.max(8, root.clientHeight - height - 8))}px`;
+  function attachedPoint(target) {
+    const anchor = noteAnchor(target) || { x: root.clientWidth / 2, y: root.clientHeight / 2 };
+    return hostPoint(anchor.x, anchor.y);
   }
+  function editAttachedNote(id) {
+    const target = drawings.find(d => d.id === id);
+    if (!target || !noteTools.has(target.tool)) return false;
+    finishText();
+    attachedTarget = id; attachedPreview = null; noteMarker.hidden = true;
+    hideNote();
+    attachedEditor.open({ ...attachedPoint(target), mode: 'edit', text: target.note,
+      notePosition: target.notePosition || 'top-left', ...attachedStyle(target), color: noteInk(target) });
+    return true;
+  }
+  const noteInk = d => hexColor(d.noteStyle?.color) || hexColor(d.color) || hexColor(style.axisText) || '#444444';
   root.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') delayHideNote(); });
   let selectedIds = new Set();
   let multiSelectMode = false;
@@ -430,6 +424,26 @@ function saveDrawingStyles() {
     onCommit: (value) => commitText(value),
     onCancel: () => { textSession = null; schedule(); },
   });
+  let attachedPreview = null;
+  const attachedEditor = createTextEditor(textHost, {
+    attached: true, fonts: TEXT_FONTS, sizes: TEXT_SIZES, focusTarget: canvas,
+    iconFactory: chartIcon, colorPickerFactory: createColorPicker,
+    onInput: value => { attachedPreview = value; schedule(); },
+    onCancel: () => { attachedTarget = null; attachedPreview = null; schedule(); },
+    onCommit: value => {
+      const d = drawings.find(item => item.id === attachedTarget);
+      attachedTarget = null; attachedPreview = null; schedule();
+      if (!d) return;
+      const next = textStyle(value), original = attachedStyle(d);
+      const changed = Object.keys(next).some(k => original[k] !== next[k]) || value.color !== noteInk(d);
+      if (!changed && value.text === (d.note || '') && value.notePosition === (d.notePosition || 'top-left')) return;
+      if (value.color !== noteInk(d) || d.noteStyle?.color) next.color = value.color;
+      pushHistory();
+      drawings = drawings.map(item => item !== d ? item : { ...d, note: value.text, notePosition: value.notePosition,
+        ...(changed ? { noteStyle: next } : {}) });
+      notifySelection(); emitDrawings();
+    },
+  });
   let cursor = null;
   // The crosshair of whichever sibling pane the pointer is on: a timestamp and
   // a price, repainted on this chart's own scale while the pointer is away.
@@ -450,7 +464,6 @@ function saveDrawingStyles() {
   // price anchors too, so a journal picture never crops the tools the trader
   // asked to keep. The visible chart never sets it.
   let fitDrawings = false;
-  let capturePositionCenter = null;
   let alertMode = false;
   let draftPrice = null;
   let alerts = [];
@@ -554,8 +567,11 @@ function saveDrawingStyles() {
     let low = Infinity;
     let high = -Infinity;
     for (const d of drawings) {
-      if (!d || d.tool === 'v' || (capturePositionCenter != null && !isPosition(d.tool))) continue;
-      for (const price of [d.p1, d.p2, d.stopPrice]) {
+      if (!d || d.tool === 'v') continue;
+      const prices = [d.p1, d.p2, d.stopPrice];
+      if (Array.isArray(d.points)) for (const pt of d.points) prices.push(pt.p);
+      if (d.tool === 'channel' && Number.isFinite(d.channelWidth)) prices.push(d.p1 - d.channelWidth, d.p2 - d.channelWidth);
+      for (const price of prices) {
         if (Number.isFinite(price)) { low = Math.min(low, price); high = Math.max(high, price); }
       }
     }
@@ -578,11 +594,6 @@ function saveDrawingStyles() {
         }
         fitted.low = low; fitted.high = high;
       }
-    }
-    if (capturePositionCenter != null) {
-      const half = Math.max(Math.abs(fitted.high - capturePositionCenter), Math.abs(capturePositionCenter - fitted.low), 1e-9);
-      fitted.low = capturePositionCenter - half;
-      fitted.high = capturePositionCenter + half;
     }
     const span = userSpan ?? Math.max(1e-9, fitted.high - fitted.low);
     const mid = userMid ?? (fitted.low + fitted.high) / 2;
@@ -790,6 +801,9 @@ function buildDrawing(kind, a, b) {
     if (!geometry) return null;
     const x = geometry.xOfTime(d.t1), y = geometry.yAt(d.p1);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return hostPoint(x, y);
+  }
+  function hostPoint(x, y) {
     // Both rects in layout px, so the anchor lands on the note under any UI scale.
     const box = layoutRect(canvas), frame = layoutRect(textHost);
     return {
@@ -1324,7 +1338,7 @@ function buildDrawing(kind, a, b) {
       schedule();
       return;
     }
-    const noteHit = event.pointerType === 'touch' && !event.shiftKey && !multiSelectMode && !alertMode && !attachedEditor ? noteTargetAt(p) : null;
+    const noteHit = event.pointerType === 'touch' && !event.shiftKey && !multiSelectMode && !alertMode && !attachedTarget ? noteTargetAt(p) : null;
     if (noteHit) {
       gesture = { mode: 'note-anchor', x: p.x, y: p.y, moved: false, pressed: noteHit.id };
       return;
@@ -1593,34 +1607,19 @@ function buildDrawing(kind, a, b) {
       notifySelection('edit');
       emitDrawings();
     }
-    // A tap that selected a box or a level (but never moved it) opens that
-    // object's menu: dragging still moves the drawing, a click asks what to do
-    // with it. This is the whole replacement for the old "box alert" mode.
-    if (gesture?.mode === 'edit' && !gesture.moved && gesture.start) {
+    // A selected handle or position area also accepts a stationary tap. Use
+    // the gesture's original selection, not a fresh hit-test through it.
+    if (gesture?.mode === 'edit' && !gesture.moved && !multiSelectMode) {
+      const pressed = gesture.originals?.length === 1 ? gesture.originals[0] : null;
       const at = localPoint(event);
-      // The menu belongs to the drawing that was pressed. A note or a line that
-      // lies over a rectangle used to open the rectangle's menu here (and hand
-      // it the selection), so its own menu could not be reached.
-      const pressed = gesture.pressed ? drawings.find(d => d.id === gesture.pressed) : null;
-      const ownsObjectMenu = !pressed || pressed.tool === 'rect' || pressed.tool === 'h' || pressed.tool === 'v';
-      const box = ownsObjectMenu ? boxAtPoint(at.x, at.y) : null;
-      const level = !ownsObjectMenu || box ? null : levelAtPoint(at.x, at.y);
-      if (level || box) {
-        gesture = null;
-        canvas.style.cursor = 'grab';
-        if (level) onLevel?.(level);
-        else onBoxAlert?.(box);
-        schedule();
-        return;
-      }
-    }
-    // A click that never moved is the deliberate "what can I do with this tool"
-    // tap: only now does the floating drawing menu appear. Selecting on the way
-    // down (which is what lets a drag start) stays silent.
-    if (gesture?.mode === 'edit' && !gesture.moved && gesture.reopen && gesture.part === 'move' && !multiSelectMode) {
+      const tapped = Math.hypot(at.x - gesture.x, at.y - gesture.y) < gesture.threshold;
       gesture = null;
       canvas.style.cursor = 'grab';
-      notifySelection('tap');
+      if (tapped) {
+        if (pressed?.tool === 'rect' && onBoxAlert) onBoxAlert(boxOf(pressed));
+        else if (['h', 'v'].includes(pressed?.tool) && onLevel) onLevel(levelOf(pressed));
+        else notifySelection('tap');
+      }
       schedule();
       return;
     }
@@ -2083,13 +2082,19 @@ function buildDrawing(kind, a, b) {
     ctx.fillStyle = style.background;
     ctx.fillRect(0, 0, width, height);
     if (!total()) {
+      noteMarker.hidden = true;
       geometry = null;
       watermark(width, height, snapshot.status || 'Waiting for candles…');
       return;
     }
     clampOffset();
     geometry = makeGeometry(width, height);
-    if (attachedEditor && !forcedRatio) moveAttachedEditor();
+    if (!forcedRatio) syncNoteMarker();
+    if (attachedTarget && !forcedRatio) {
+      const target = drawings.find(d => d.id === attachedTarget);
+      if (!target) attachedEditor.cancel();
+      else { const { x, y } = attachedPoint(target); attachedEditor.moveTo(x, y); }
+    }
     if (!forcedRatio && noteTarget && !noteButton.hidden &&
         !positionNoteButton(drawings.find(item => item.id === noteTarget))) hideNote();
     // The note's editor stays beside its anchor through a zoom or a resize.
@@ -2361,6 +2366,11 @@ function buildDrawing(kind, a, b) {
     if (typing && textSession.mode === 'edit') {
       base = base.map(d => (d.id === typing.id ? { ...d, text: typing.text, ...textStyle(typing), color: typing.color } : d));
     } else if (typing && typing.text.trim()) base = [...base, typing];
+    if (attachedPreview && attachedTarget && !forcedRatio) {
+      const v = attachedPreview;
+      base = base.map(d => d.id === attachedTarget ? { ...d, note: v.text, notePosition: v.notePosition,
+        noteStyle: { ...textStyle(v), color: v.color } } : d);
+    }
     const all = draft ? [...base, draft] : base;
     if (!all.length && !typing) return;
     const { plot, xOfTime, yAt } = geometry;
@@ -2619,8 +2629,8 @@ function buildDrawing(kind, a, b) {
       ctx.setLineDash([]);
       if (d.note && noteTools.has(d.tool)) {
         ctx.save();
-        ctx.font = '13px "Vazirmatn", "Inter", sans-serif';
-        ctx.fillStyle = d.color || style.axisText;
+        ctx.font = textFont(attachedStyle(d));
+        ctx.fillStyle = d.noteStyle?.color || d.color || style.axisText;
         ctx.globalAlpha = 1;
         ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
         const layout = noteLayout(d);
@@ -2807,12 +2817,17 @@ function buildDrawing(kind, a, b) {
   function drawMirroredCrosshair(width) {
     if (!mirrorCross || !geometry) return;
     const { plot, band, low, span, xOfTime, yAt } = geometry;
-    const x = xOfTime(mirrorCross.t);
+    const rawX = xOfTime(mirrorCross.t);
     const price = mirrorCross.p;
     const hasPrice = Number.isFinite(price);
-    const y = hasPrice ? yAt(price) : null;
-    const showX = Number.isFinite(x) && x >= plot.left && x <= plot.right;
-    const showY = hasPrice && Number.isFinite(y) && y >= plot.top && y <= plot.bottom;
+    const rawY = hasPrice ? yAt(price) : null;
+    // A narrower/zoomed sibling may not contain the source coordinate. Keep
+    // its guide at the nearest edge and mark the chip as off-screen rather
+    // than dropping one axis (or suggesting the edge is the actual value).
+    const showX = Number.isFinite(rawX);
+    const showY = Number.isFinite(rawY);
+    const x = clamp(rawX, plot.left, plot.right - 1);
+    const y = clamp(rawY, plot.top, plot.bottom - 1);
     if (!showX && !showY) return;
     ctx.save();
     ctx.strokeStyle = style.crosshair;
@@ -2828,13 +2843,16 @@ function buildDrawing(kind, a, b) {
     if (showY) {
       const { decimals } = priceTicks(low, low + span, band.height);
       ctx.fillStyle = style.crosshairChip;
-      crosshairChipRect(width - AXIS_WIDTH, y - 10, AXIS_WIDTH - 2, 20, 3);
+      const chipY = clamp(y, plot.top + 10, plot.bottom - 10);
+      crosshairChipRect(width - AXIS_WIDTH, chipY - 10, AXIS_WIDTH - 2, 20, 3);
       ctx.fillStyle = style.chipText;
       ctx.textAlign = 'left';
-      ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y + 0.5);
+      const arrow = rawY < plot.top ? '↑' : rawY > plot.bottom ? '↓' : '';
+      ctx.fillText(arrow + price.toFixed(decimals), width - AXIS_WIDTH + 5, chipY + 0.5, AXIS_WIDTH - 10);
     }
     if (showX) {
-      const stamp = new Date(mirrorCross.t).toLocaleString('en-GB', {
+      const arrow = rawX < plot.left ? '← ' : rawX > plot.right ? '→ ' : '';
+      const stamp = arrow + new Date(mirrorCross.t).toLocaleString('en-GB', {
         weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
       }).replace(',', '');
       const chipW = ctx.measureText(stamp).width + 16;
@@ -2856,9 +2874,10 @@ function buildDrawing(kind, a, b) {
       onHover?.(null);
       return;
     }
-    const index = Math.round(start + (cursor.x - plot.left) / slot - 0.5 - geometry.shift);
+    const cursorIndex = start + (cursor.x - plot.left) / slot - 0.5 - geometry.shift;
+    const index = Math.round(cursorIndex);
     const candle = index >= start && index < geometry.end ? snapshot.candles[index] : null;
-    const cursorTime = candle?.t ?? timeForIndex(index);
+    const cursorTime = Math.round(timeForIndex(cursorIndex));
     const price = low + ((band.bottom - clamp(cursor.y, plot.top, plot.bottom)) / band.height) * span;
     const x = crisp(cursor.x);
     const y = crisp(cursor.y);
@@ -2896,7 +2915,7 @@ function buildDrawing(kind, a, b) {
     ctx.textAlign = 'center';
     ctx.fillText(stamp, chipX + chipW / 2, plot.bottom + TIME_HEIGHT / 2 + 1);
     ctx.restore();
-    onHover?.(candle ? { candle, price, index } : null);
+    onHover?.({ time: cursorTime, candle, price, index });
   }
 
   function watermark(width, height, text) {
@@ -2931,6 +2950,7 @@ function buildDrawing(kind, a, b) {
         selectDrawing(null);
         cursor = null;
         // A mirrored guide belongs to one instrument; never carry it across.
+        if (attachedTarget) attachedEditor.cancel();
         if (symbolChanged) mirrorCross = null;
         onHover?.(null);
       }
@@ -2964,26 +2984,33 @@ function buildDrawing(kind, a, b) {
     getStyle() { return { ...style }; },
     /** Offscreen captures: fit the price window to the drawings as well. */
     setFitDrawings(next) { fitDrawings = next === true; schedule(); },
-    // Journal-only offscreen chart: center the mean of all position boxes and
-    // leave sufficient context around their combined time and price extents.
-    focusPositionsForCapture() {
-      const boxes = drawings.filter((d) => isPosition(d.tool) && Number.isFinite(d.t1) && Number.isFinite(d.t2) && Number.isFinite(d.p1) && Number.isFinite(d.p2));
-      if (!boxes.length || !total()) return;
+    captureViewSize() {
+      const { width, height } = rootContentSize();
+      return { bars: timeSlots(), width, height };
+    },
+    // Frame the target timeframe at the source chart's scale. Expand the
+    // window for drawings; never crop everything but the position box.
+    fitJournalView(view) {
+      if (!total()) return;
       const g = makeGeometry(1280, 720);
-      const centers = boxes.map((d) => (g.indexForTime(d.t1) + g.indexForTime(d.t2)) / 2);
-      const center = centers.reduce((a, b) => a + b, 0) / centers.length;
-      const edges = boxes.flatMap((d) => [g.indexForTime(d.t1), g.indexForTime(d.t2)]);
-      barsVisible = Math.max(total() === 1 ? 8 : 70, Math.ceil(Math.max(...edges.map((v) => Math.abs(v - center))) * 2.8));
+      const right = total() - 1;
+      const count = Math.max(1, view?.bars || Math.min(total(), 300));
+      let lo = Math.max(0, right - count + 1), hi = right;
+      for (const drawing of drawings) {
+        const times = [drawing.t1, drawing.t2];
+        if (Array.isArray(drawing.points)) for (const pt of drawing.points) times.push(pt.t);
+        for (const t of times) if (Number.isFinite(t)) {
+          const index = g.indexForTime(t);
+          lo = Math.min(lo, index); hi = Math.max(hi, index);
+        }
+      }
+      barsVisible = Math.max(total() === 1 ? 8 : count, Math.ceil((hi - lo + 1) * 1.06));
       manualTimeScale = true;
+      const center = (lo + hi) / 2;
       const base = total() - Math.ceil(barsVisible) / 2 - 0.5 - center;
       if (base + 0.5 * RIGHT_GAP_BARS <= 0) offsetBars = base + 0.5 * RIGHT_GAP_BARS;
       else if (base >= RIGHT_GAP_BARS) offsetBars = base;
       else offsetBars = (base + 0.5 * RIGHT_GAP_BARS) / 1.5;
-      const mids = boxes.map((d) => {
-        const prices = [d.p1, d.p2, d.stopPrice].filter(Number.isFinite);
-        return (Math.min(...prices) + Math.max(...prices)) / 2;
-      });
-      capturePositionCenter = mids.reduce((a, b) => a + b, 0) / mids.length;
       userSpan = null; userMid = null;
       schedule();
     },
@@ -3010,6 +3037,7 @@ function buildDrawing(kind, a, b) {
       return true;
     },
     /** Replace the note on one drawing by id. */
+    editAttachedNote,
     setNoteById(id, note) {
       const target = drawings.find(d => d.id === id);
       if (!target || !noteTools.has(target.tool)) return false;
@@ -3081,7 +3109,10 @@ function buildDrawing(kind, a, b) {
         : null;
       const unchanged = (next === null && mirrorCross === null)
         || (next && mirrorCross && next.t === mirrorCross.t && next.p === mirrorCross.p);
-      if (unchanged) return;
+      // Touch panes need not receive a mouseleave. A sibling taking ownership
+      // supersedes any leftover local cursor, including on the next chart tick.
+      if (unchanged && !(next && cursor)) return;
+      if (next) cursor = null;
       mirrorCross = next;
       schedule();
     },
@@ -3308,7 +3339,7 @@ function buildDrawing(kind, a, b) {
     destroy() {
       textSession = null;
       textEditor.destroy();
-      window.clearTimeout(noteTimer); attachedEditor?.remove(); noteButton.remove();
+      window.clearTimeout(noteTimer); attachedEditor.destroy(); noteButton.remove(); noteMarker.remove();
       root.removeEventListener('pointerleave', delayHideNote);
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);

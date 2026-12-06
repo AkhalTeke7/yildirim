@@ -122,5 +122,29 @@ assert(entry.images.every((img) => String(img.src).startsWith('data:image/png'))
 assert.equal(entry.images[0].slot, 0, 'snapshot keeps slot 0');
 assert.deepEqual(entry.images.map((i) => i.slot), [0, 1, 2], 'slots are dense');
 console.log('OK — ALSO CAPTURE: chips offer other timeframes, both feeds requested at send time, snapshot + 15M + 30M filed with tools');
+// Manual mode freezes each primary chart when Add is tapped. Change the
+// chart between adds, then again before Finish; the latter must not recapture.
+const viewButton = (prefix) => all('.journal-view-tools button').find(b => b.textContent.startsWith(prefix));
+viewButton('Capture views').click();
+assert(viewButton('Finish').disabled);
+let pixel = 'AA==';
+window.HTMLCanvasElement.prototype.toDataURL = () => `data:image/png;base64,${pixel}`;
+viewButton('Add').click();
+assert(viewButton('Add').textContent.includes('1/6'));
+const next = await (await nodeFetch(`${BASE}/api/markets/chart`)).json();
+bus.emit('chart.update', { ...next, interval:'1D', loading:false });
+await wait();
+pixel = 'AQ=='; viewButton('Add').click();
+pixel = 'Ag=='; viewButton('Finish').click();
+await wait(100);
+const manualSheet = docAll('.modal').at(-1);
+assert(manualSheet.textContent.includes('Captured views: 5M · 1D'));
+[...manualSheet.querySelectorAll('button')].find(b=>b.textContent.trim()==='Pin to journal').click();
+await until(() => posted.length === 2, 'the frozen view collection');
+assert.deepEqual(posted[1].images.map(({src,caption,slot})=>[src.split(',')[1],caption,slot]),
+  [['AA==','5M',0], ['AQ==','1D',1]]);
+viewButton('Capture views').click(); viewButton('Cancel').click();
+assert(viewButton('Capture views'));
+console.log('OK — Add freezes separate timeframes and Finish files exactly those views');
 await cleanup?.();
 process.exit(0);

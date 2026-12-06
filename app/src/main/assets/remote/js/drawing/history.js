@@ -23,7 +23,9 @@ export class DrawingHistory {
 export function sameDrawings(a, b) {
   const canonical = list => list.map(d => ({
     id: d.id, tool: d.tool, t1: d.t1, p1: d.p1, t2: d.t2, p2: d.p2,
-    note: d.note || '', color: d.color?.toLowerCase() || null,
+    note: d.note || '', notePosition: d.notePosition || 'top-left',
+    noteStyle: d.noteStyle ? [d.noteStyle.fontFamily, d.noteStyle.fontSize, d.noteStyle.fontWeight, d.noteStyle.fontStyle, d.noteStyle.color || null] : null,
+    color: d.color?.toLowerCase() || null,
     width: d.width ?? null, fillColor: d.fillColor?.toLowerCase() || null,
     fillOpacity: d.fillOpacity ?? null, stopPrice: d.stopPrice ?? null, locked: !!d.locked, groupId: d.groupId || '', points: d.points || null,
   }));

@@ -69,6 +69,7 @@ export function createTextEditor(host, {
   fonts = ['Vazirmatn'],
   sizes = [16],
   limit = TEXT_NOTE_LIMIT,
+  attached = false,
   focusTarget = null,
   iconFactory = null,
   colorPickerFactory = null,
@@ -99,10 +100,10 @@ export function createTextEditor(host, {
     // The host supplies the chart's Classic glyphs without coupling the editor
     // to a dashboard. Standalone callers also keep plain glyphs.
     const mark = (name, ...paths) => iconFactory ? iconFactory(name, paths, 14, false, 1.8) : glyph(...paths);
-    const input = tag('input', {
-      class: 'chart-text-editor__input', type: 'text', dir: 'auto', maxlength: limit,
-      placeholder: 'Type a note…', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done',
-      'aria-label': 'Note text',
+    const input = tag(attached ? 'textarea' : 'input', {
+      class: 'chart-text-editor__input', type: attached ? null : 'text', rows: attached ? 2 : null, dir: 'auto', maxlength: limit,
+      placeholder: 'Type a note…', autocomplete: 'off', spellcheck: 'false', enterkeyhint: attached ? 'enter' : 'done',
+      'aria-label': attached ? 'Drawing note text' : 'Note text',
     });
     const title = tag('span', { class: 'chart-text-editor__title' });
     const close = tag('button', { class: 'chart-text-editor__close', type: 'button', 'aria-label': 'Cancel', 'data-tip': 'Cancel' },
@@ -137,7 +138,14 @@ export function createTextEditor(host, {
     const hint = tag('span', { class: 'chart-text-editor__hint', 'aria-hidden': 'true' });
     const submit = tag('button', { class: 'chart-text-editor__submit', type: 'button' });
 
-    card = tag('div', { class: 'chart-text-editor', role: 'dialog', dir: 'ltr' },
+    const choice = (name, options) => tag('select', { 'aria-label': `${name} text position` },
+      ...options.map(v => tag('option', { value: v, text: v[0].toUpperCase() + v.slice(1) })));
+    const vertical = attached ? choice('Vertical', ['top', 'middle', 'bottom']) : null;
+    const horizontal = attached ? choice('Horizontal', ['left', 'center', 'right']) : null;
+    for (const select of [vertical, horizontal]) select?.addEventListener('change', () => change({ notePosition: `${vertical.value}-${horizontal.value}` }));
+    const alignment = attached ? tag('div', { class: 'chart-attached-note__position' },
+      tag('label', {}, 'Vertical', vertical), tag('label', {}, 'Horizontal', horizontal)) : null;
+    card = tag('div', { class: attached ? 'chart-text-editor chart-attached-note' : 'chart-text-editor', role: 'dialog', dir: 'ltr' },
       head,
       tag('div', { class: 'chart-text-editor__body' },
         input,
@@ -146,8 +154,9 @@ export function createTextEditor(host, {
           tag('div', { class: 'chart-text-editor__stepper', role: 'group', 'aria-label': 'Font size' }, smaller, size, larger),
           tag('div', { class: 'chart-text-editor__toggles' }, bold, italic),
           color),
+        alignment,
         tag('div', { class: 'chart-text-editor__foot' }, count, hint, submit)));
-    parts = { input, title, head, family, smaller, size, larger, bold, italic, color, colorPicker, count, hint, submit };
+    parts = { input, title, head, vertical, horizontal, family, smaller, size, larger, bold, italic, color, colorPicker, count, hint, submit };
 
     input.addEventListener('input', () => {
       if (input.value.length > limit) input.value = input.value.slice(0, limit);
@@ -159,14 +168,14 @@ export function createTextEditor(host, {
     bold.addEventListener('click', () => change({ fontWeight: value.fontWeight >= 600 ? weights.regular : weights.bold }));
     italic.addEventListener('click', () => change({ fontStyle: value.fontStyle === 'italic' ? 'normal' : 'italic' }));
     close.addEventListener('click', () => cancel());
-    submit.addEventListener('click', () => { if (value.text.trim()) commit(); });
+    submit.addEventListener('click', () => { if (attached || value.text.trim()) commit(); });
 
     card.addEventListener('keydown', onKeyDown);
     // Pressing a button, the header or the card's padding must not take the
     // caret out of the note: the user keeps typing, and on a phone the keyboard
     // stays up. The native controls (text, list, colour) keep their defaults.
     card.addEventListener('mousedown', (event) => {
-      if (!event.target.closest?.('input, select')) event.preventDefault();
+      if (!event.target.closest?.('input, textarea, select')) event.preventDefault();
     });
     card.addEventListener('pointerdown', (event) => {
       pointerPick = event.target === family || event.target === color;
@@ -204,17 +213,17 @@ export function createTextEditor(host, {
       // reports the key while its list is open is closing that list).
       if (event.target === parts.family) { focus(); return; }
       cancel();
-    } else if (event.key === 'Enter' && event.target === parts.input) {
+    } else if (event.key === 'Enter' && event.target === parts.input && (!attached || event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       // Like the Place button: Enter on an empty note waits for some text.
-      if (value.text.trim()) commit();
+      if (attached || value.text.trim()) commit();
     }
   }
 
   // A press anywhere else means the user has moved on: keep what was typed.
   const onOutsidePress = (event) => {
     if (!opened || card.contains(event.target) || event.target.closest?.('.color-picker-layer')) return;
-    finish();
+    if (attached) cancel(); else finish();
   };
 
   function returnCaret() {
@@ -258,7 +267,7 @@ export function createTextEditor(host, {
     input.style.fontStyle = value.fontStyle;
     count.textContent = `${value.text.length}/${limit}`;
     if (value.text.length >= limit) count.setAttribute('data-full', 'true'); else count.removeAttribute('data-full');
-    submit.setAttribute('aria-disabled', String(!value.text.trim()));
+    submit.setAttribute('aria-disabled', String(!attached && !value.text.trim()));
   }
 
   /**
@@ -337,7 +346,7 @@ export function createTextEditor(host, {
    * Opens the card for a note anchored at `x`/`y` (the text baseline's start, in
    * the host's coordinates). `mode: 'edit'` relabels it for an existing note.
    */
-  function open({ x = 0, y = 0, mode = 'new', autofocus = true, text = '', fontFamily, fontSize, fontWeight, fontStyle, color } = {}) {
+  function open({ x = 0, y = 0, mode = 'new', autofocus = true, text = '', notePosition = 'top-left', fontFamily, fontSize, fontWeight, fontStyle, color } = {}) {
     if (!card) build();
     if (opened) dismiss();
     const editing = mode === 'edit';
@@ -351,10 +360,14 @@ export function createTextEditor(host, {
     };
     weights = { regular: value.fontWeight < 600 ? value.fontWeight : 500, bold: value.fontWeight >= 600 ? value.fontWeight : 700 };
     card.dataset.mode = editing ? 'edit' : 'new';
-    card.setAttribute('aria-label', editing ? 'Edit text' : 'Text note');
-    parts.title.textContent = editing ? 'Edit text' : 'Text note';
+    parts.title.textContent = attached ? 'Drawing note' : editing ? 'Edit text' : 'Text note';
+    card.setAttribute('aria-label', parts.title.textContent);
+    if (attached) {
+      value.notePosition = notePosition;
+      [parts.vertical.value, parts.horizontal.value] = notePosition.split('-');
+    }
     parts.submit.textContent = editing ? 'Save' : 'Place';
-    parts.hint.replaceChildren(tag('kbd', { text: 'Enter' }), editing ? ' save · ' : ' place · ', tag('kbd', { text: 'Esc' }), ' cancel');
+    parts.hint.replaceChildren(tag('kbd', { text: attached ? 'Ctrl+Enter' : 'Enter' }), editing ? ' save · ' : ' place · ', tag('kbd', { text: 'Esc' }), ' cancel');
     parts.input.value = value.text;
     anchor = { x, y };
     detached = false;
@@ -384,8 +397,9 @@ export function createTextEditor(host, {
   function commit() {
     if (!opened) return false;
     const text = value.text.trim();
-    if (!text) { cancel(); return false; }
+    if (!text && !attached) { cancel(); return false; }
     const result = { ...value, text };
+    if (attached) result.notePosition = `${parts.vertical.value}-${parts.horizontal.value}`;
     dismiss();
     onCommit?.(result);
     return true;

@@ -85,6 +85,11 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -324,6 +329,11 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     /** The layout menu writes the arrangement the user picked. */
     fun setPaneLayout(layout: ChartPaneLayout) = container.chartPanes.setLayout(layout)
 
+    internal fun restoreLayout(item: SavedChartLayout) {
+        setPaneLayout(item.layout)
+        item.panes.forEachIndexed { index, p -> container.chartPanes.open(index, p.symbol, p.interval, p.bars) }
+    }
+
     /** Points an extra pane at an instrument; pane 0 keeps [selectChart]. */
     fun selectPane(index: Int, symbol: String, interval: String) {
         container.chartPanes.open(index, symbol, interval)
@@ -531,6 +541,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         },
                         paneLayout = paneLayout,
                         paneFeeds = paneFeeds,
+                        onRestoreLayout = viewModel::restoreLayout,
                         focusedPane = focusedPane,
                         onFocusPane = { focusedPane = it },
                         onChooseLayout = { layout ->
@@ -668,6 +679,7 @@ fun BentoChartWorkspace(
                 onBars = viewModel::setRequestedBars,
                 paneLayout = paneLayout,
                 paneFeeds = paneFeeds,
+                onRestoreLayout = viewModel::restoreLayout,
                 focusedPane = focusedPane,
                 onFocusPane = { focusedPane = it },
                 onChooseLayout = { layout -> viewModel.setPaneLayout(layout); focusedPane = 0 },
@@ -888,6 +900,7 @@ private fun MarketCard(
     paneFeeds: List<TradingViewChartFeed> = emptyList(),
     focusedPane: Int = 0,
     onFocusPane: (Int) -> Unit = {},
+    onRestoreLayout: (SavedChartLayout) -> Unit,
     onChooseLayout: (ChartPaneLayout) -> Unit = {},
     /** Drawing tools the trader starred; shared by the strip, the rail and the web. */
     pinnedTools: List<String> = emptyList(),
@@ -1030,6 +1043,24 @@ private fun MarketCard(
     // the journal action reads them and the action is needed by the full-screen
     // dialog as well as by the rail in the card.
     val replaying = replay?.active == true
+    val layoutStore = remember(context) { SavedChartLayouts(context.getSharedPreferences("chart-layout-presets", 0)) }
+    var presets by remember { mutableStateOf(layoutStore.read()) }
+    var layoutName by remember { mutableStateOf<String?>(null) }
+    if (layoutName != null && !replaying && paneLayout.count > 1) {
+        AlertDialog(onDismissRequest = { layoutName = null }, title = { Text("Save layout") },
+            text = { OutlinedTextField(value = layoutName.orEmpty(), onValueChange = { layoutName = it.take(80) },
+                singleLine = true, label = { Text("Layout name") }) },
+            dismissButton = { TextButton(onClick = { layoutName = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = {
+                val panes = (listOf(chart) + paneFeeds.map { it.state.value }).map { SavedChartPane(it.symbol, it.interval, it.requestedBars) }
+                if (panes.size == paneLayout.count && panes.all { it.symbol.isNotBlank() && it.interval.isNotBlank() }) {
+                    val item = SavedChartLayout(layoutName.orEmpty().trim().ifBlank { paneLayout.label }, paneLayout, focusedPane, panes)
+                    presets = listOf(item) + layoutStore.read()
+                    layoutStore.write(presets)
+                    layoutName = null
+                } else android.widget.Toast.makeText(context, "Wait for all chart feeds", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Save") } })
+    }
     // The card's own timeframe rail is also the replay selector: no second row.
     val railInterval = if (replaying && replay != null) replay.intervalValue else interval
     val replayCandles = replay?.chartCandles.orEmpty()
@@ -1054,6 +1085,52 @@ private fun MarketCard(
     // confirmed SEND writes to the journal (silent-save was the old behavior).
     var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
     val timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval)
+    // Keep compressed pixels, not six full-resolution bitmaps, while switching timeframes.
+    val capturedViews = remember(market.symbol, replaying, replay?.symbol) {
+        androidx.compose.runtime.mutableStateListOf<Pair<String, ByteArray>>()
+    }
+    var collectingViews by remember(market.symbol, replaying, replay?.symbol) { mutableStateOf(false) }
+    var cardSlots by remember { mutableStateOf(0) }
+    var fullscreenSlots by remember { mutableStateOf(0) }
+    val captureStyle = journalChartStyle.copy(
+        viewportSlots = if (fullscreen) fullscreenSlots else cardSlots,
+        viewportAspect = journalChartSnapshot?.let { it.width.toFloat() / it.height },
+    )
+    val captureViewControls: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!collectingViews) {
+                DossierButton("Capture views", { collectingViews = true }, variant = ButtonVariant.GHOST)
+            } else {
+                DossierButton("Add view (${capturedViews.size}/6)", {
+                    journalOpening = true
+                    val controller = if (fullscreen) fullscreenJournalChartCapture else journalChartCapture
+                    journalScope.launch {
+                        try {
+                            val png = controller.capturePng()
+                            if (png != null) capturedViews.add(timeframeLabel to png)
+                            else Toast.makeText(context, "Could not capture this view", Toast.LENGTH_SHORT).show()
+                        } finally { journalOpening = false }
+                    }
+                }, enabled = !journalOpening && capturedViews.size < 6 &&
+                    (if (replaying) replayCandles.isNotEmpty() else !chart.loading && chart.candles.isNotEmpty()))
+                DossierButton("Finish", {
+                    val bytes = capturedViews.first().second
+                    journalOpening = true
+                    journalScope.launch {
+                        try {
+                            journalChartSnapshot = withContext(Dispatchers.IO) {
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            }
+                            if (journalChartSnapshot != null) journalSheetOpen = true
+                            else Toast.makeText(context, "Could not open captured view", Toast.LENGTH_SHORT).show()
+                        } finally { journalOpening = false }
+                    }
+                }, enabled = !journalOpening && capturedViews.isNotEmpty())
+                DossierButton("Cancel", { capturedViews.clear(); collectingViews = false },
+                    variant = ButtonVariant.GHOST, enabled = !journalOpening)
+            }
+        }
+    }
     // The automatic timeframe captures offered by the send sheet: every chart
     // timeframe but the one on screen. A backtest only offers the bars M1
     // history can honestly aggregate.
@@ -1081,38 +1158,44 @@ private fun MarketCard(
             journalBusy = true
             journalScope.launch {
                 val repository = (context.applicationContext as PriceAlertApp).journal
-                val extras = withContext(Dispatchers.IO) {
-                    extraUris.mapIndexedNotNull { index, uri ->
-                        runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
-                            ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
-                    }
-                }
-                // The pictures for the asked-for timeframes: the replay's own
-                // aggregated bars during a backtest (never the live tape), else
-                // a one-shot feed for the timeframe — the tools ride along.
-                val tfCaptures = withContext(Dispatchers.IO) {
-                    selectedTimeframes.mapNotNull { option ->
-                        val timeframe = ChartTimeframe.of(option.interval) ?: return@mapNotNull null
-                        var candles = if (replaying && replay != null) {
-                            replay.candlesAt(ReplayClock.minutesForInterval(option.interval))
-                        } else {
-                            CandleSnapshotter.recent(context, market.symbol, timeframe)
-                        }
-                        // A feed that was only just opened can come back with the
-                        // series still filling in, and one missing picture became
-                        // the "N could not be rendered" toast. One retry reads the
-                        // feed the first call already opened.
-                        if (!replaying && candles.none { it.close.isFinite() && it.close > 0.0 }) {
-                            candles = CandleSnapshotter.recent(context, market.symbol, timeframe)
-                        }
-                        if (candles.none { it.close.isFinite() && it.close > 0.0 }) return@mapNotNull null
-                        JournalTimeframeImage(
-                            label = option.label + if (replaying) " REPLAY" else "",
-                            candles = candles,
-                        )
-                    }
-                }
+                val newFiles = mutableListOf<java.io.File>()
                 val result = runCatching {
+                    val extras = withContext(Dispatchers.IO) {
+                        capturedViews.drop(1).mapIndexed { index, (label, png) ->
+                            val file = java.io.File.createTempFile("view_", ".png", repository.imageDir().apply { mkdirs() })
+                            newFiles += file
+                            file.writeBytes(png)
+                            JournalImageRef(src = file.absolutePath, caption = label, slot = index + 1)
+                        } + extraUris.mapIndexedNotNull { index, uri ->
+                            runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
+                                ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
+                        }
+                    }
+                    // The pictures for the asked-for timeframes: the replay's own
+                    // aggregated bars during a backtest (never the live tape), else
+                    // a one-shot feed for the timeframe — the tools ride along.
+                    val tfCaptures = withContext(Dispatchers.IO) {
+                        selectedTimeframes.mapNotNull { option ->
+                            val timeframe = ChartTimeframe.of(option.interval) ?: return@mapNotNull null
+                            var candles = if (replaying && replay != null) {
+                                replay.candlesAt(ReplayClock.minutesForInterval(option.interval))
+                            } else {
+                                CandleSnapshotter.recent(context, market.symbol, timeframe)
+                            }
+                            // A feed that was only just opened can come back with the
+                            // series still filling in, and one missing picture became
+                            // the "N could not be rendered" toast. One retry reads the
+                            // feed the first call already opened.
+                            if (!replaying && candles.none { it.close.isFinite() && it.close > 0.0 }) {
+                                candles = CandleSnapshotter.recent(context, market.symbol, timeframe)
+                            }
+                            if (candles.none { it.close.isFinite() && it.close > 0.0 }) return@mapNotNull null
+                            JournalTimeframeImage(
+                                label = option.label + if (replaying) " REPLAY" else "",
+                                candles = candles,
+                            )
+                        }
+                    }
                     JournalCaptureService.send(
                         context = context,
                         repository = repository,
@@ -1123,7 +1206,8 @@ private fun MarketCard(
                             candles = chartBars,
                             drawings = drawings,
                             chartSnapshot = journalChartSnapshot,
-                            chartStyle = journalChartStyle,
+                            snapshotCaption = capturedViews.firstOrNull()?.first ?: timeframeLabel,
+                            chartStyle = captureStyle,
                             note = note,
                             strategies = strategies,
                             extraImages = extras,
@@ -1134,6 +1218,14 @@ private fun MarketCard(
                         ),
                     )
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
+                if (result is JournalSendResult.Failed) {
+                    withContext(Dispatchers.IO) { newFiles.forEach { it.delete() } }
+                    journalBusy = false
+                    Toast.makeText(context, "Could not save: ${result.message}", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                capturedViews.clear()
+                collectingViews = false
                 journalBusy = false
                 journalSheetOpen = false
                 journalChartSnapshot = null
@@ -1159,6 +1251,8 @@ private fun MarketCard(
     }
     val openJournalSheet: () -> Unit = {
         if (!journalOpening && !journalBusy && !journalSheetOpen) {
+            capturedViews.clear()
+            collectingViews = false
             journalOpening = true
             journalScope.launch {
                 val controller = if (fullscreen) fullscreenJournalChartCapture else journalChartCapture
@@ -1221,8 +1315,9 @@ private fun MarketCard(
             // The rail files into Live; a replay files into Backtest — both overridable.
             defaultJournal = if (replaying) "backtest" else "live",
             timeframeOptions = timeframeOptions,
+            viewLabels = capturedViews.map { it.first },
             chartSnapshot = journalChartSnapshot,
-            chartStyle = journalChartStyle,
+            chartStyle = captureStyle,
             onDismiss = {
                 if (!journalBusy) {
                     journalSheetOpen = false
@@ -1531,6 +1626,7 @@ private fun MarketCard(
             )
         },
         plotControls = {
+            captureViewControls()
             // The command strip: history + appearance on the left, undo/redo + pencil on the right.
             Row(
                 Modifier.fillMaxWidth()
@@ -1563,11 +1659,14 @@ private fun MarketCard(
                     expanded = indicatorListExpanded,
                 )
                 Spacer(Modifier.weight(1f))
+                if (paneLayout.count > 1 && !replaying) {
+                    IconButton(onClick = { layoutName = "" }) { Icon(Icons.Filled.Save, "Save layout", tint = palette.bone) }
+                }
                 Box {
                     ChartIconButton(
                         icon = "columns",
                         contentDescription = "Chart layout · ${paneLayout.label}",
-                        onClick = { layoutMenuOpen = !layoutMenuOpen },
+                        onClick = { presets = layoutStore.read(); layoutMenuOpen = !layoutMenuOpen },
                         active = paneLayout.count > 1,
                     )
                     DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
@@ -1589,6 +1688,20 @@ private fun MarketCard(
                                     onChooseLayout(option)
                                 },
                             )
+                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+                        Text("Saved layouts", Modifier.padding(12.dp), fontWeight = FontWeight.Bold)
+                        if (presets.isEmpty()) Text("No saved layouts yet", Modifier.padding(12.dp), fontSize = 12.sp)
+                        presets.forEach { item ->
+                            Column(Modifier.fillMaxWidth().clickable(enabled = !replaying) {
+                                layoutMenuOpen = false
+                                onRestoreLayout(item)
+                                onFocusPane(item.focus)
+                            }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text(item.name, fontWeight = FontWeight.Bold)
+                                Text("${item.layout.label} · ${item.panes.size} panes", fontSize = 12.sp)
+                                Text(item.panes.mapIndexed { i, p -> "${i + 1}. ${p.symbol} · ${intervalLabel(p.interval)}" }.joinToString(" / "), fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -1670,6 +1783,7 @@ private fun MarketCard(
                 )
             } else {
                 PriceChart(
+                    onViewportSlots = { cardSlots = it },
                     candles = if (replaying) replayCandles else chart.candles,
                     precision = marketMeta.fixed,
                     modifier = Modifier.fillMaxWidth().height(chartHeight),
@@ -1873,6 +1987,8 @@ private fun MarketCard(
 
     if (fullscreen) {
         FullscreenChartDialog(
+            captureViewControls = captureViewControls,
+            onViewportSlots = { fullscreenSlots = it },
             onLandscape = openLandscape,
             market = market,
             barReveal = replaying,
@@ -2997,6 +3113,8 @@ private val ChartDrawingTools: List<Pair<DrawingTool, String>> = listOf(
 
 @Composable
 private fun FullscreenChartDialog(
+    captureViewControls: @Composable () -> Unit,
+    onViewportSlots: (Int) -> Unit,
     onLandscape: () -> Unit,
     market: MarketUi,
     chart: ChartSnapshot,
@@ -3162,6 +3280,7 @@ private fun FullscreenChartDialog(
                         )
                     }
                 }
+                captureViewControls()
                 // Keep the immersive view lean: hide the bars/indicator/settings
                 // strip and duplicate OHLC legend so the plot fills the remaining screen.
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -3202,6 +3321,7 @@ private fun FullscreenChartDialog(
                             alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
                             onPlaceAlert = if (alertArmed) ({ price -> targetText = String.format(Locale.US, "%.${precision}f", price) }) else null,
                         ) else PriceChart(
+                            onViewportSlots = onViewportSlots,
                             candles = chart.candles,
                             precision = precision,
                             modifier = Modifier.fillMaxSize(),

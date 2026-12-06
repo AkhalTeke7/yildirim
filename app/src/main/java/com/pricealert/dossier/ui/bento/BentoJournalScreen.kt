@@ -136,7 +136,7 @@ fun BentoJournalScreen(
         (strategies.map { it.name } + trades.flatMap(::journalStrategies) + filters.strategy)
             .filter(String::isNotBlank).distinct().sortedBy { it.lowercase(Locale.ROOT) }
     }
-    val activeFilterCount = listOf(filters.journal, filters.pair, filters.outcome, filters.strategy, filters.search)
+    val activeFilterCount = listOf(filters.journal, filters.pair, filters.outcome, filters.strategy, filters.search, filters.fromDate, filters.toDate)
         .count(String::isNotBlank)
     val clearFilters: () -> Unit = { viewModel.setFilters(JournalFilters(journal = "")) }
     val dismissEditor: () -> Unit = {
@@ -473,6 +473,7 @@ private fun BentoJournalFilterSheet(
         BentoJournalPairFilter(filters, pairOptions, setFilters)
         BentoJournalOutcomeFilter(filters, setFilters)
         BentoJournalStrategyFilter(filters, strategyOptions, setFilters)
+        com.pricealert.dossier.ui.journal.JournalDateRange(filters, setFilters)
         BentoHint("$shownCount of $tradeCount dossiers match.")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BentoPillButton("Clear", clearFilters, Modifier.weight(1f), BentoButtonVariant.GHOST, "close")

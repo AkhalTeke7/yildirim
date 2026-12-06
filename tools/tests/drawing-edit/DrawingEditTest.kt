@@ -5,8 +5,8 @@ fun main() {
     check(key == ChartDrawings.key("XAUUSD", "5"))
     val legacy = """{"XAUUSD|15":[{"id":"box","tool":"rect","t1":1000,"p1":20.0,"t2":2000,"p2":10.0}],"OTHER|1":[]}"""
     val box = ChartDrawings.decode(legacy, key).single()
-    check(box.note.isEmpty() && box.color == null && box.width == null)
-    val labeled = box.copy(note = "Entry zone", color = "#123456", width = 3.2f, fillColor = "#ccaa44", fillOpacity = 0.35f)
+    check(box.note.isEmpty() && box.noteStyle == null && box.color == null && box.width == null)
+    val labeled = box.copy(note = "Entry zone", noteStyle = DrawingNoteStyle("Vazirmatn", 22, 700, "italic", "#556677"), color = "#123456", width = 3.2f, fillColor = "#ccaa44", fillOpacity = 0.35f)
     val encoded = ChartDrawings.encode(legacy, key, listOf(labeled))
     check(ChartDrawings.decode(encoded, key) == listOf(labeled))
     check(encoded.contains("3.2"))

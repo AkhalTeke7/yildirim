@@ -145,6 +145,7 @@ const flakyFetch = async (interval) => {
 };
 const second = openSendToJournalSheet(ctx, {
   chart: fakeChart, snapshot,
+  capturedViews: [{src:'data:image/png;base64,AA==',caption:'1D'}, {src:'data:image/png;base64,AQ==',caption:'5M'}],
   timeframeOptions: tfOptions, fetchTimeframeCandles: flakyFetch,
 });
 const secondChip = [...second.panel.querySelectorAll('.b-chip, button')]
@@ -160,8 +161,9 @@ const retryStarted = Date.now();
 while (posted.length < 2 && Date.now() - retryStarted < 15000) await wait(100);
 assert.equal(posted.length, 2, 'the second entry posted');
 assert.equal(calls.filter((value) => value === '30').length, 2, 'the cold 30M feed was fetched twice');
-assert.equal(posted[1].images.length, 2, 'the retry still filed snapshot + 30M');
-assert.equal(posted[1].images[1].caption, '30M', 'the retried pick kept its label');
+assert.equal(posted[1].images.length, 3, 'the retry still filed the two frozen views and 30M');
+assert.deepEqual(posted[1].images.slice(0,2).map(i => [i.caption,i.src.split(',')[1]]), [['1D','AA=='],['5M','AQ==']]);
+assert.equal(posted[1].images[2].caption, '30M', 'the retried pick kept its label');
 assert(
   !toasts.some((line) => /could not be rendered/.test(line)),
   'a recovered timeframe must not be reported as missing',

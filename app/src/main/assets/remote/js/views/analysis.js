@@ -1,3 +1,4 @@
+import { journalDate } from '../journal-date.js';
 /**
  * Analysis — the journal's performance, on its own page.
  *
@@ -246,11 +247,7 @@ export default async function analysisView(ctx, container, feature) {
       }),
       field({ label: 'Direction', value: direction, options: [['', 'All directions'], ['Long', 'Long'], ['Short', 'Short'], ['Analysis', 'Analysis']],
         onChange: value => { direction = value; load(); } }),
-      ...[['From', from], ['To', to]].map(([label, value]) => field({ label, type: 'date', value,
-        onChange: next => { if (label === 'From') from = next; else to = next; load(); } })),
-      button('Clear filters', { variant: 'quiet', onClick: () => {
-        pair = outcome = strategy = search = direction = from = to = ''; load();
-      } }),
+      ...[['From', from], ['To', to]].map(([label, value]) => journalDate(label, value, next => { if (label === 'From') from = next; else to = next; load(); }, label === 'From' ? { max: to } : { min: from })),
       field({
         label: 'Search',
         value: search,
@@ -260,7 +257,10 @@ export default async function analysisView(ctx, container, feature) {
           window.clearTimeout(filters.timer);
           filters.timer = window.setTimeout(() => load({ quiet: true }), 300);
         },
-      }));
+      }),
+      button('Clear filters', { variant: 'quiet', onClick: () => {
+        pair = outcome = strategy = search = direction = from = to = ''; load();
+      } }));
   }
 
   // ------------------------------------------------------------------- kpis

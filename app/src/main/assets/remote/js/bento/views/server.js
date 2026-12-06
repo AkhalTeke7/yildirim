@@ -45,8 +45,10 @@ export default async function serverView(ctx) {
   function paint() {
     if (!status) return;
     const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim', icon: 'globe', badgeSize: 26 });
+    const refresh = () => circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload });
+    ctx.headerActions?.replaceChildren(refresh());
     renderWorkspace(page, 'server',
-      region('heading', titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) })),
+      region('heading', titleRow('Desktop mode', { right: el('span', { class: ctx.headerActions ? 'b-handset-heading-actions' : '' }, refresh()) })),
       region('status',
         el('div', { class: 'b-server-kicker b-mono', text: '02 · Server status' }),
         tile({ tone: status.running ? 'lime' : 'plum', wide: true, pad: 'lg', class: 'b-server-status' },

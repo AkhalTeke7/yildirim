@@ -112,7 +112,8 @@ for (const x of [770, 810]) {
   const crosshair = strokes.filter((stroke) => stroke.style === 'rgba(233, 228, 214, 0.4)').at(-1);
   assert(crosshair && crosshair.path.length === 4, 'both crosshair guides are visible');
   assert(Math.abs(crosshair.path[0][1] - x) <= 1 && crosshair.path[0][1] === crosshair.path[1][1], 'vertical guide follows pointer in empty future space');
-  assert.equal(hover, null, 'future space does not report a stale last candle');
+  assert.equal(hover.candle, null, 'future space does not report a stale last candle');
+  assert(hover.time > candles.at(-1).t && Number.isFinite(hover.price), 'future space still supplies a guide to siblings');
 }
 // With no mouse, alerts or drawings, no price grid or last-price line is painted.
 cv.dispatchEvent(new window.MouseEvent('mouseleave')); strokes.length = 0;

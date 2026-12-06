@@ -7,6 +7,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.pricealert.dossier.ui.markets.typeface
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.markets.ChartDrawing
@@ -60,6 +61,8 @@ data class JournalChartStyle(
     val showBody: Boolean? = null,
     val showBorder: Boolean? = null,
     val showWick: Boolean? = null,
+    val viewportSlots: Int = 0,
+    val viewportAspect: Float? = null,
 )
 
 internal object JournalChartRenderer {
@@ -111,12 +114,13 @@ internal object JournalChartRenderer {
         val step = barIntervalMsOfLabel(timeframeLabel) ?: allBars.zipWithNext()
             .mapNotNull { (a, b) -> (b.time - a.time).takeIf { it > 0 } }.minOrNull() ?: 60_000L
         if (focusPositions.any { maxOf(it.t1, it.t2) < allBars.first().time || minOf(it.t1, it.t2) >= allBars.last().time + step }) return@runCatching null
-        val centerTime = if (focusPositions.isEmpty()) null else focusPositions.map { it.t1 / 2.0 + it.t2 / 2.0 }.average()
-        val maxDistance = centerTime?.let { center -> focusPositions.flatMap { listOf(kotlin.math.abs(it.t1 - center), kotlin.math.abs(it.t2 - center)) }.maxOrNull() } ?: 0.0
-        val halfWindow = maxOf(35.0 * step, maxDistance * 1.4)
-        val focusedBars = if (centerTime == null) allBars.takeLast(MAX_BARS) else allBars.filter { kotlin.math.abs(it.time - centerTime) <= halfWindow }
-        val bars = focusedBars
-        if (bars.isEmpty()) return@runCatching null
+        // Keep the recent timeframe context, extending it back to older
+        // drawings rather than zooming into the position in isolation.
+        val recent = (allBars.size - (style.viewportSlots.takeIf { it > 0 } ?: MAX_BARS)).coerceAtLeast(0)
+        val earliest = drawings.minOfOrNull { minOf(it.t1, it.t2) }
+        val from = if (earliest == null) recent else min(recent,
+            allBars.binarySearchBy(earliest) { it.time }.let { if (it < 0) (-it - 2).coerceAtLeast(0) else it })
+        val bars = allBars.subList(from, allBars.size)
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
         // A fractional bar index for a timestamp, linear past either edge — the
         // on-screen chart maps time the same way, so an anchor drawn between
@@ -145,11 +149,15 @@ internal object JournalChartRenderer {
         // picture stops telling the story, and a trader who asked for every
         // tool on the chart means every tool, visible.
         val positions = drawings.filter { isPosition(it.tool) && it.p1.isFinite() && it.p2.isFinite() }
-        val priceAnchors = (if (positions.isNotEmpty()) positions else drawings).flatMap { drawing ->
+        val priceAnchors = drawings.flatMap { drawing ->
             val anchors = ArrayList<Double>(2)
             if (drawing.tool != DrawingTool.VLINE) {
                 if (drawing.p1.isFinite()) anchors += drawing.p1
                 if (drawing.p2.isFinite()) anchors += drawing.p2
+            }
+            if (drawing.tool == DrawingTool.CHANNEL) drawing.channelWidth?.let { offset ->
+                anchors += drawing.p1 - offset
+                anchors += drawing.p2 - offset
             }
             drawing.stopPrice?.takeIf { it.isFinite() }?.let { anchors += it }
             anchors
@@ -165,17 +173,10 @@ internal object JournalChartRenderer {
         val margin = (high - low) * 0.08
         low -= margin
         high += margin
-        if (positions.isNotEmpty()) {
-            val center = positions.map { position ->
-                val prices = listOfNotNull(position.p1, position.p2, position.stopPrice).filter { it.isFinite() }
-                (prices.minOrNull()!! + prices.maxOrNull()!!) / 2.0
-            }.average()
-            val half = max(high - center, center - low).coerceAtLeast(1e-9)
-            low = center - half
-            high = center + half
-        }
-
-        val bitmap = Bitmap.createBitmap((WIDTH * SCALE).toInt(), (HEIGHT * SCALE).toInt(), Bitmap.Config.ARGB_8888)
+        val aspect = style.viewportAspect?.coerceIn(0.3f, 4f) ?: (WIDTH.toFloat() / HEIGHT)
+        val frameWidth = if (aspect >= 1f) WIDTH.toFloat() else WIDTH * aspect
+        val frameHeight = frameWidth / aspect
+        val bitmap = Bitmap.createBitmap((frameWidth * SCALE).toInt(), (frameHeight * SCALE).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.scale(SCALE, SCALE)
         canvas.drawColor(style.background ?: BACKGROUND)
@@ -184,19 +185,14 @@ internal object JournalChartRenderer {
         val typefaceBold = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val mono = Typeface.create("monospace", Typeface.NORMAL)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val plot = RectF(18f, 88f, WIDTH - 88f, HEIGHT - 42f)
+        val plot = RectF(18f, 88f, frameWidth - 88f, frameHeight - 42f)
         val span = high - low
 
-        val focusIndex = centerTime?.let { indexOfTime(it.toLong()) }
-        val minFocusSlots = if (bars.size == 1) 4f else 35f
-        val halfSlots = if (focusIndex == null) 0f else maxOf(minFocusSlots, focusPositions.flatMap {
-            listOf(kotlin.math.abs(indexOfTime(it.t1) - focusIndex), kotlin.math.abs(indexOfTime(it.t2) - focusIndex))
-        }.maxOrNull()!! * 1.4f)
-        fun xAtIndex(index: Float): Float = when {
-            focusIndex != null -> plot.left + plot.width() * (0.5f + (index - focusIndex) / (2f * halfSlots))
-            bars.size == 1 -> plot.centerX() + plot.width() * index / 70f
-            else -> plot.left + plot.width() * index / bars.lastIndex
-        }
+        val anchors = drawings.flatMap { listOf(indexOfTime(it.t1), indexOfTime(it.t2)) }
+        val leftIndex = min(0f, anchors.minOrNull() ?: 0f) - 0.5f
+        val rightIndex = max(bars.lastIndex.toFloat(), anchors.maxOrNull() ?: 0f) + 0.5f
+        val slots = (rightIndex - leftIndex).coerceAtLeast(max(8f, style.viewportSlots.toFloat()))
+        fun xAtIndex(index: Float) = plot.centerX() + plot.width() * (index - (leftIndex + rightIndex) / 2f) / slots
         fun xOf(index: Int): Float = xAtIndex(index.toFloat())
 
         fun yOf(price: Double): Float = (plot.bottom - ((price - low) / span).toFloat() * plot.height())
@@ -238,11 +234,7 @@ internal object JournalChartRenderer {
         paint.pathEffect = null
 
         // ---- candles: green against ink, like the reference skin
-        val slot = when {
-            focusIndex != null -> plot.width() / (2f * halfSlots)
-            bars.size == 1 -> plot.width() / 70f
-            else -> plot.width() / bars.size
-        }
+        val slot = plot.width() / slots
         val body = (slot * 0.64f).coerceAtLeast(1f)
         canvas.save()
         canvas.clipRect(plot)
@@ -310,7 +302,7 @@ internal object JournalChartRenderer {
                 Paint.Align.CENTER
             }
             val anchorX = xOf(index).coerceIn(plot.left, plot.right)
-            canvas.drawText(dayFormat.format(Date(bars[index].time)), anchorX, HEIGHT - 14f, paint)
+            canvas.drawText(dayFormat.format(Date(bars[index].time)), anchorX, frameHeight - 14f, paint)
         }
 
         // ---- drawings: every tool on the chart, not just the position box.
@@ -556,9 +548,9 @@ internal object JournalChartRenderer {
             val note = drawing.note.trim()
             paint.style = Paint.Style.FILL
             paint.pathEffect = null
-            paint.color = withAlpha(toolColor(drawing), 0.95f)
-            paint.typeface = typeface
-            paint.textSize = 16f
+            paint.color = withAlpha(parseDrawingColor(drawing.noteStyle?.color) ?: toolColor(drawing), 0.95f)
+            paint.typeface = drawing.noteStyle?.typeface(context) ?: typeface
+            paint.textSize = drawing.noteStyle?.fontSize?.toFloat() ?: 16f
             paint.textAlign = Paint.Align.LEFT
             val isHline = drawing.tool == DrawingTool.HLINE
             val isVline = drawing.tool == DrawingTool.VLINE
@@ -566,27 +558,35 @@ internal object JournalChartRenderer {
             val right = if (isHline) plot.right else max(xAtTime(drawing.t1), xAtTime(drawing.t2))
             val top = if (isVline) plot.top else min(yOf(drawing.p1), yOf(drawing.p2))
             val bottom = if (isVline) plot.bottom else max(yOf(drawing.p1), yOf(drawing.p2))
-            val textWidth = paint.measureText(note)
+            val lines = note.lines()
             val vertical = drawing.notePosition.substringBefore('-', "top").ifBlank { "top" }
             val horizontal = drawing.notePosition.substringAfter('-', "left").ifBlank { "left" }
-            val noteX = if (isVline) {
-                val lineX = xAtTime(drawing.t1)
-                when (horizontal) {
-                    "left" -> lineX - textWidth - 6f
-                    "right" -> lineX + 6f
-                    else -> lineX - textWidth / 2f
+            val anchorLine = when (vertical) {
+                "top" -> lines.lastIndex.toFloat()
+                "middle" -> lines.lastIndex / 2f
+                else -> 0f
+            }
+            lines.forEachIndexed { index, line ->
+                val textWidth = paint.measureText(line)
+                val noteX = if (isVline) {
+                    val lineX = xAtTime(drawing.t1)
+                    when (horizontal) {
+                        "left" -> lineX - textWidth - 6f
+                        "right" -> lineX + 6f
+                        else -> lineX - textWidth / 2f
+                    }
+                } else when (horizontal) {
+                    "center" -> (left + right - textWidth) / 2f
+                    "right" -> right - textWidth - 6f
+                    else -> left + 6f
                 }
-            } else when (horizontal) {
-                "center" -> (left + right - textWidth) / 2f
-                "right" -> right - textWidth - 6f
-                else -> left + 6f
+                val noteY = when (vertical) {
+                    "middle" -> (top + bottom) / 2f + paint.textSize * 0.35f
+                    "bottom" -> bottom + paint.textSize + 6f
+                    else -> top - 6f
+                }
+                canvas.drawText(line, noteX, noteY + paint.fontSpacing * (index - anchorLine), paint)
             }
-            val noteY = when (vertical) {
-                "middle" -> (top + bottom) / 2f + paint.textSize * 0.35f
-                "bottom" -> bottom + paint.textSize + 6f
-                else -> top - 6f
-            }
-            canvas.drawText(note, noteX, noteY, paint)
         }
 
         canvas.restore()

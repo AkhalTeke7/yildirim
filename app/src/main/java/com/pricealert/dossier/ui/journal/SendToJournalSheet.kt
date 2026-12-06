@@ -130,6 +130,7 @@ internal fun SendToJournalSheet(
     timeframeOptions: List<JournalTimeframeOption> = emptyList(),
     /** Exact on-screen chart crop captured immediately before this sheet opened. */
     chartSnapshot: Bitmap? = null,
+    viewLabels: List<String> = emptyList(),
     /** User palette for the preview fallback and extra-timeframe images. */
     chartStyle: JournalChartStyle = JournalChartStyle(),
 ) {
@@ -153,6 +154,7 @@ internal fun SendToJournalSheet(
             defaultJournal = defaultJournal,
             timeframeOptions = timeframeOptions,
             chartSnapshot = chartSnapshot,
+            viewLabels = viewLabels,
             chartStyle = chartStyle,
         )
         return
@@ -161,6 +163,7 @@ internal fun SendToJournalSheet(
     val context = LocalContext.current
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
+    val reservedSlots = (viewLabels.size - 1).coerceAtLeast(0)
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
     var tfPicked by remember { mutableStateOf(setOf<String>()) }
     var attachNotice by remember { mutableStateOf("") }
@@ -245,7 +248,7 @@ internal fun SendToJournalSheet(
     }
 
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && extras.size + tfPicked.size < 5) {
+        if (uri != null && extras.size + tfPicked.size + reservedSlots < 5) {
             extras += uri to extras.size
             attachNotice = ""
         } else if (uri != null) {
@@ -259,7 +262,7 @@ internal fun SendToJournalSheet(
         if (option.interval in tfPicked) {
             tfPicked = tfPicked - option.interval
             attachNotice = ""
-        } else if (extras.size + tfPicked.size < 5) {
+        } else if (extras.size + tfPicked.size + reservedSlots < 5) {
             tfPicked = tfPicked + option.interval
             attachNotice = ""
         } else {
@@ -271,7 +274,7 @@ internal fun SendToJournalSheet(
     // The helper copies the bytes into our cache, so the URI it hands back is a
     // plain file the rest of the pipeline already understands.
     fun pasteIntoExtras() {
-        if (extras.size + tfPicked.size >= 5) {
+        if (extras.size + tfPicked.size + reservedSlots >= 5) {
             attachNotice = "Up to 5 extra photos and timeframes."
             return
         }
@@ -547,7 +550,7 @@ internal fun SendToJournalSheet(
                             textStyle = TextStyle(
                                 textDirection = TextDirection.Content,
                                 color = palette.bone,
-                                fontFamily = Dossier.fonts.inter,
+                                fontFamily = Dossier.fonts.vazirmatn,
                                 fontSize = 13.sp,
                             ),
                             shape = Dossier.corner(16.dp),
@@ -563,8 +566,9 @@ internal fun SendToJournalSheet(
                         )
                     }
 
+                    if (viewLabels.isNotEmpty()) Text("Captured views: ${viewLabels.joinToString()}")
                     // Extra attachments
-                    MonoLabel("ATTACHMENTS · ${extras.size + tfPicked.size}/5", palette.red)
+                    MonoLabel("ATTACHMENTS · ${extras.size + tfPicked.size + reservedSlots}/5", palette.red)
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -593,7 +597,7 @@ internal fun SendToJournalSheet(
                                 }
                             }
                         }
-                        if (extras.size + tfPicked.size < 5) {
+                        if (extras.size + tfPicked.size + reservedSlots < 5) {
                             Box {
                                 Box(
                                     Modifier
@@ -833,6 +837,7 @@ internal fun BentoSendToJournalSheet(
     defaultJournal: String = "live",
     timeframeOptions: List<JournalTimeframeOption> = emptyList(),
     chartSnapshot: Bitmap? = null,
+    viewLabels: List<String> = emptyList(),
     chartStyle: JournalChartStyle = JournalChartStyle(),
 ) {
     val b = Dossier.bento
@@ -840,6 +845,7 @@ internal fun BentoSendToJournalSheet(
     val page = if (b.dark) Color(0xFF08080C) else b.page
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
+    val reservedSlots = (viewLabels.size - 1).coerceAtLeast(0)
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
     var tfPicked by remember { mutableStateOf(setOf<String>()) }
     var attachNotice by remember { mutableStateOf("") }
@@ -916,7 +922,7 @@ internal fun BentoSendToJournalSheet(
     }
 
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && extras.size + tfPicked.size < 5) {
+        if (uri != null && extras.size + tfPicked.size + reservedSlots < 5) {
             extras += uri to extras.size
             attachNotice = ""
         } else if (uri != null) {
@@ -928,7 +934,7 @@ internal fun BentoSendToJournalSheet(
         if (option.interval in tfPicked) {
             tfPicked = tfPicked - option.interval
             attachNotice = ""
-        } else if (extras.size + tfPicked.size < 5) {
+        } else if (extras.size + tfPicked.size + reservedSlots < 5) {
             tfPicked = tfPicked + option.interval
             attachNotice = ""
         } else {
@@ -937,7 +943,7 @@ internal fun BentoSendToJournalSheet(
     }
 
     fun pasteIntoExtras() {
-        if (extras.size + tfPicked.size >= 5) {
+        if (extras.size + tfPicked.size + reservedSlots >= 5) {
             attachNotice = "Up to 5 extra photos and timeframes."
             return
         }
@@ -1246,7 +1252,7 @@ internal fun BentoSendToJournalSheet(
                             textStyle = TextStyle(
                                 textDirection = TextDirection.Content,
                                 color = Color.White,
-                                fontFamily = Dossier.fonts.inter,
+                                fontFamily = Dossier.fonts.vazirmatn,
                                 fontSize = 14.sp,
                                 lineHeight = 21.sp,
                             ),
@@ -1267,10 +1273,11 @@ internal fun BentoSendToJournalSheet(
                         )
                     }
 
+                    if (viewLabels.isNotEmpty()) Text("Captured views: ${viewLabels.joinToString()}")
                     // 08 · attachments
                     BentoGradientCard(
                         BentoTone.RUST, "08", "share",
-                        "Attachments · ${extras.size + tfPicked.size}/5", wide = true,
+                        "Attachments · ${extras.size + tfPicked.size + reservedSlots}/5", wide = true,
                     ) {
                         Row(
                             Modifier
@@ -1301,7 +1308,7 @@ internal fun BentoSendToJournalSheet(
                                     }
                                 }
                             }
-                            if (extras.size + tfPicked.size < 5) {
+                            if (extras.size + tfPicked.size + reservedSlots < 5) {
                                 Box {
                                     Column(
                                         Modifier

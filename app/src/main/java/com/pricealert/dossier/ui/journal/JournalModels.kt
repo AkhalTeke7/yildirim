@@ -25,6 +25,8 @@ data class JournalFilters(
     val search: String = "",
     // Journal folder scope: "live" by default; "" means every journal.
     val journal: String = "live",
+    val fromDate: String = "",
+    val toDate: String = "",
 )
 
 /** Keep analysis snapshots distinct from Long/Short and preserve omitted legacy directions. */
@@ -36,9 +38,16 @@ fun journalDirection(raw: String?, existing: String? = null): String =
         else -> existing ?: "Long"
     }
 
+fun JournalFilters.includesDate(trade: TradeEntity): Boolean {
+    if (fromDate.isEmpty() && toDate.isEmpty()) return true
+    val date = journalTradeDate(trade)
+    return (fromDate.isEmpty() || date >= fromDate) && (toDate.isEmpty() || date <= toDate)
+}
+
 /** Classic's folder, pair, outcome, strategy and search rules, with stable ranks. */
 fun filterJournalTrades(trades: List<TradeEntity>, filters: JournalFilters): List<TradeEntity> =
     trades.asSequence()
+        .filter(filters::includesDate)
         .filter { filters.journal.isBlank() || it.journal == filters.journal }
         .filter { filters.pair.isBlank() || it.pair == filters.pair }
         .filter { filters.outcome.isBlank() || journalOutcome(it).equals(filters.outcome, ignoreCase = true) }

@@ -111,6 +111,7 @@ import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
 import com.pricealert.dossier.ui.journal.DECIDED_OUTCOMES
 import com.pricealert.dossier.ui.journal.ImageLightbox
 import com.pricealert.dossier.ui.journal.JournalBentoDossier
+import com.pricealert.dossier.ui.journal.includesDate
 import com.pricealert.dossier.ui.journal.JournalFilters
 import com.pricealert.dossier.ui.journal.JournalShareDialog
 import com.pricealert.dossier.ui.journal.JournalViewModel
@@ -195,6 +196,7 @@ fun BentoAnalysisScreen(
                     else -> true
                 }
             }
+            .filter(filters::includesDate)
             .filter { rangeDays == 0 || journalTradeDate(it) >= LocalDate.now().minusDays((rangeDays - 1).toLong()).toString() }
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
@@ -244,8 +246,9 @@ fun BentoAnalysisScreen(
             (TRACKED_PAIRS.map { it.pair } + allTrades.map { it.pair }).filter(String::isNotBlank).distinct(),
             (strategyEntities.map { it.name } + allTrades.flatMap(::journalStrategies)).filter(String::isNotBlank).distinct(),
             viewModel::setFilters)
-        if (filters.search.isNotBlank() || filters.pair.isNotBlank() || filters.outcome.isNotBlank() || filters.strategy.isNotBlank()) {
-            BentoChip("Clear filters", sm = true, onClick = { viewModel.setFilters(filters.copy(search = "", pair = "", outcome = "", strategy = "")) })
+        com.pricealert.dossier.ui.journal.JournalDateRange(filters, viewModel::setFilters)
+        if (filters != JournalFilters(journal = filters.journal)) {
+            BentoChip("Clear filters", sm = true, onClick = { viewModel.setFilters(JournalFilters(journal = filters.journal)) })
         }
 
         when (tab) {

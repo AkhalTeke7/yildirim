@@ -1,0 +1,16 @@
+/* Journal calendar: Classic uses dossier paper/ink; Bento uses tile surfaces. */
+.journal-date-field { min-width: 0; }
+.journal-date-trigger, .journal-calendar { color: var(--bone,var(--ink)); background: var(--panel,var(--surface)); border: 1px solid var(--line,var(--hairline)); border-radius: 9px; font: inherit; }
+.journal-date-trigger { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; text-align: start; cursor: pointer; }
+.journal-date-trigger small, .journal-calendar small { color: var(--muted,var(--ink-soft)); }
+.journal-calendar { box-sizing: border-box; margin: auto; width: min(340px,94vw); padding: 16px; max-height: 90dvh; overflow-y: auto; box-shadow: 0 16px 60px #0004; }
+.journal-calendar::backdrop { background: #10111675; }
+.journal-calendar__head, .journal-calendar footer { display: flex; gap: 5px; align-items: center; justify-content: space-between; margin-block: 9px; }
+.journal-calendar button, .journal-calendar select { background: var(--panel-2,var(--surface-2)); color: inherit; border: 0; border-radius: 7px; min-height: 36px; padding-inline: 6px; font: inherit; cursor: pointer; }
+.journal-calendar__grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; text-align: center; }
+.journal-calendar__grid button[aria-pressed=true] { background: var(--filled,var(--accent)); color: var(--on-filled,var(--ink)); font-weight: 700; }
+.journal-calendar button:disabled { opacity: .35; cursor: default; }
+.b-journal-filter-area .journal-date-trigger { border: none; border-radius: 15px; background: var(--surface-2); }
+.b-journal-filter-area .journal-calendar { border-radius: 24px; }
+.b-journal-filter-area .journal-calendar button { border-radius: 12px; }
+.b-journal-filter-area__extra .journal-filter-reset { grid-column: 1/-1; justify-self: end; width: auto; }

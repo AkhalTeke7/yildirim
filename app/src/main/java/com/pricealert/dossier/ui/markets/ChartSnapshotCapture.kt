@@ -66,6 +66,18 @@ internal class ChartSnapshotCaptureController {
         drawViewCrop(current)
     }
 
+    /** Freeze the displayed frame now; no permanent file is needed until Send. */
+    suspend fun capturePng(): ByteArray? {
+        val bitmap = kotlinx.coroutines.withTimeoutOrNull(1200L) { capture() } ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                java.io.ByteArrayOutputStream().use { stream ->
+                    if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) stream.toByteArray() else null
+                }
+            }
+        } finally { bitmap.recycle() }
+    }
+
     private suspend fun captureWindow(current: CaptureArea): Bitmap? {
         val window = current.window ?: return null
         val rect = current.windowBounds.toPixelRect(window.decorView.width, window.decorView.height) ?: return null

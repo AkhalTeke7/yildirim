@@ -263,7 +263,7 @@ function sampleDrawings(newest) {
 }
 // Writes land here; `null` means "nobody has saved yet, show the sample again".
 let DRAWINGS = null;
-const drawingsFor = (interval) => DRAWINGS ?? sampleDrawings(candles(300, interval, 4152).at(-1));
+const drawingsFor = (interval, symbol = paneSymbols[0]) => DRAWINGS ?? sampleDrawings(candles(300, interval, PAIRS.find(pair => pair.symbol === symbol)?.price || 4152).at(-1));
 
 const ALERTS = [{
   id: 'preview-alert', pair: 'Gold / USD', symbol: 'XAUUSD', targetInput: '4180', target: 4180,
@@ -318,11 +318,11 @@ function checklistPayload() {
 
 const MARKET = {
   pairs: { pairs: PAIRS },
-  chart: (interval = '5') => ({
-    symbol: 'XAUUSD', interval, status: 'Preview · sample bars', loading: false, failed: false,
+  chart: (interval = paneIntervals[0], symbol = paneSymbols[0]) => ({
+    symbol, interval, status: 'Preview · sample bars', loading: false, failed: false,
     requestedBars: 300, intervalMs: INTERVALS.find((entry) => entry.value === interval)?.barMs || 0,
     intervals: INTERVALS.map(({ value, label, barMs }) => ({ value, label, barMs })),
-    candles: candles(300, interval, 4152), drawings: drawingsFor(interval),
+    candles: candles(300, interval, PAIRS.find(pair => pair.symbol === symbol)?.price || 4152), drawings: drawingsFor(interval, symbol),
     candleColors: { bull: '#0ab312', bear: '#e34f57' },
   }),
   skins: {
@@ -624,8 +624,12 @@ function api(pathname, method, body, url) {
       };
     }
   }
-  if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');
-  if (pathname === '/api/markets/chart') return MARKET.chart(typeof body?.interval === 'string' ? body.interval : '5');
+  if (pathname === '/api/markets/chart/open') {
+    if (body?.symbol) paneSymbols[0] = body.symbol;
+    if (body?.interval) paneIntervals[0] = body.interval;
+    return MARKET.chart();
+  }
+  if (pathname === '/api/markets/chart') return MARKET.chart(body?.interval);
   if (pathname === '/api/markets/refresh') return { message: 'Preview snapshot', count: PAIRS.length, quotes: MARKET.quotes.quotes };
   if (pathname === '/api/markets/drawings' && method === 'PUT') {
     // The preview stands in for the phone: keep writes, so the dashboard's

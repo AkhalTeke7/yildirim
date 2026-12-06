@@ -1,3 +1,4 @@
+import { readPresets, savePreset, removePreset } from '../chart-layout-presets.js';
 import { indicatorInputName, indicatorInputHelp } from '../indicator-input-labels.js';
 import { t } from '../i18n.js';
 /**
@@ -52,6 +53,7 @@ export default async function marketsView(ctx, container, feature) {
   // and feed on the phone, so nothing about the shared chart has to change.
   const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
   const paneCharts = new Map();
+  let hoverSource = null;
   const indicatorList = el('div', { class: 'chart-active-indicators' });
   // Hidden overlays are a per-chart decision, keyed by `symbol|interval`, and the
   // phone stores them. One global set made hiding an overlay on EURUSD also hide
@@ -114,15 +116,7 @@ export default async function marketsView(ctx, container, feature) {
   const menuChart = () => selectedDrawingChart || chart;
   const editDrawingNote = () => {
     if (!selectedDrawing) return;
-    const id = selectedDrawing.id;
-    let note = selectedDrawing.note || '';
-    const dialog = modal({ title: 'Drawing text', body: field({ label: 'Text on drawing', value: note,
-      placeholder: 'Add a note', onInput: value => { note = value.slice(0, 160); } }),
-      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
-        button('Save text', { onClick: () => {
-          if (selectedDrawing?.id === id) menuChart().setSelectedNote(note);
-          dialog.close();
-        } })] });
+    if (menuChart().editAttachedNote(selectedDrawing.id)) drawingMenu.style.display = 'none';
   };
   // A text note is edited where it sits, in the chart's own editor card — the
   // same one that places a new note — instead of a dialog over the chart. The
@@ -560,6 +554,9 @@ export default async function marketsView(ctx, container, feature) {
   const layoutButton = iconButton('columns', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
   layoutButton.setAttribute('aria-haspopup', 'menu');
+  const saveLayoutButton = iconButton('save', { title: 'Save layout', onClick: () => saveCurrentLayout() });
+  saveLayoutButton.classList.add('chart-layout-save');
+  let restoringLayout = false;
   let historyDialog = null;
   let chart = null;
   // A replay borrows this chart instead of opening a second one. The overlay is
@@ -697,6 +694,32 @@ export default async function marketsView(ctx, container, feature) {
   } });
   journalButton.classList.add('chart-journal-button');
   journalButton.setAttribute('aria-label', 'Send to journal');
+
+  // Freeze pixels on Add, not when Finish is pressed: the next timeframe,
+  // viewport gesture or replay tick must not change an earlier picture.
+  const viewTools = el('div', { class: 'journal-view-tools', role: 'group', 'aria-label': 'Capture chart views' });
+  let collecting = false, viewOwner = '', views = [];
+  const owner = () => `${snapshot.symbol}|${Boolean(replaying)}`;
+  function clearViews() { collecting = false; views = []; paintViewTools(); }
+  function paintViewTools() {
+    const action = (text, onClick, disabled = false) => el('button', { type: 'button', text, disabled, onClick });
+    if (!collecting) {
+      viewTools.replaceChildren(action('Capture views', () => { collecting = true; viewOwner = owner(); paintViewTools(); }));
+      return;
+    }
+    viewTools.replaceChildren(action(`Add view (${views.length}/6)`, () => {
+      if (owner() !== viewOwner) { clearViews(); return; }
+      if (!snapshot.candles?.length || snapshot.loading || chartBusy.style.display === 'flex') { toast('Wait for the chart to load'); return; }
+      const src = chart.toImageDataUrl();
+      if (!src) { toast('Could not capture this view'); return; }
+      views.push({ src, caption: snapshotForJournal(replaying).intervalLabel }); paintViewTools();
+    }, views.length >= 6), action('Finish', () => {
+      if (owner() === viewOwner) sendToJournal({ chart, snapshot: snapshotForJournal(replaying),
+        capturedViews: views.slice(), timeframeOptions: journalTimeframeOptions(), fetchTimeframeCandles: fetchJournalTimeframeCandles });
+      clearViews();
+    }, !views.length), action('Cancel', clearViews));
+  }
+  paintViewTools();
 
   let pairs = [];
   let quotes = new Map();
@@ -932,8 +955,72 @@ export default async function marketsView(ctx, container, feature) {
     updatePinnedTools();
   }
 
+  // Reorder individual favourites without changing the palette's plot position.
+  let heldChip = null, suppressChipClick = false;
+  const finishChip = (commit, restore = true) => {
+    const held = heldChip;
+    if (!held) return;
+    heldChip = null;
+    clearTimeout(held.timer);
+    if (held.scrolling) {
+      suppressChipClick = true;
+      if (pinnedToolsContainer.hasPointerCapture?.(held.id)) pinnedToolsContainer.releasePointerCapture(held.id);
+      return;
+    }
+    if (!held.active) return;
+    held.chip.classList.remove('is-reordering');
+    suppressChipClick = true;
+    if (commit) {
+      pinnedTools = new Set([...pinnedToolsContainer.querySelectorAll('.chart-pinned-tool')].map(node => node.dataset.tool));
+      persistPinned();
+    } else if (restore) updatePinnedTools();
+    if (pinnedToolsContainer.hasPointerCapture?.(held.id)) pinnedToolsContainer.releasePointerCapture(held.id);
+  };
+  pinnedToolsContainer.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressChipClick = false;
+    const chip = event.target.closest('.chart-pinned-tool__action')?.parentElement;
+    if (!chip) return;
+    const held = heldChip = { chip, id: event.pointerId, x: event.clientX, y: event.clientY, scrollLeft: pinnedToolsContainer.scrollLeft };
+    held.timer = setTimeout(() => {
+      if (!chip.isConnected) { finishChip(false); return; }
+      held.active = true;
+      chip.classList.add('is-reordering');
+      pinnedToolsContainer.setPointerCapture(held.id);
+    }, 350);
+  });
+  pinnedToolsContainer.addEventListener('pointerleave', () => { if (heldChip && !heldChip.active && !heldChip.scrolling) finishChip(false); });
+  pinnedToolsContainer.addEventListener('pointermove', event => {
+    const held = heldChip;
+    if (!held || held.id !== event.pointerId) return;
+    if (!held.active) {
+      const dx = event.clientX - held.x, dy = event.clientY - held.y;
+      if (!held.scrolling && Math.hypot(dx, dy) <= 8) return;
+      if (held.scrolling || (event.pointerType === 'touch' && paneLayout.count > 1 && Math.abs(dx) > Math.abs(dy)
+          && pinnedToolsContainer.scrollWidth > pinnedToolsContainer.clientWidth)) {
+        clearTimeout(held.timer);
+        if (!held.scrolling) pinnedToolsContainer.setPointerCapture(held.id);
+        held.scrolling = true;
+        pinnedToolsContainer.scrollLeft = held.scrollLeft - dx;
+      } else finishChip(false);
+      return;
+    }
+    const over = document.elementFromPoint(event.clientX, event.clientY)?.closest('.chart-pinned-tool');
+    if (!over || over === held.chip || over.parentElement !== pinnedToolsContainer) return;
+    if (held.chip.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING) over.after(held.chip);
+    else over.before(held.chip);
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) pinnedToolsContainer.addEventListener(type, event => {
+    if (event.pointerId === heldChip?.id && (type !== 'lostpointercapture' || event.target === pinnedToolsContainer)) finishChip(type === 'pointerup');
+  });
+  pinnedToolsContainer.addEventListener('click', event => {
+    if (suppressChipClick && event.detail) { event.stopImmediatePropagation(); event.preventDefault(); suppressChipClick = false; }
+  }, true);
+  off.push(() => finishChip(false, false));
+
   /** Draw the starred tools as a horizontal icon palette over the chart. */
   function updatePinnedTools() {
+    finishChip(false, false);
     // Only the chips are rebuilt; the drag grip lives in the container and would
     // be wiped by innerHTML = '' along with its drag position.
     for (const chip of [...pinnedToolsContainer.querySelectorAll('.chart-pinned-tool')]) chip.remove();
@@ -947,7 +1034,7 @@ export default async function marketsView(ctx, container, feature) {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
       const active = chart?.getTool ? chart.getTool() === id : false;
-      const chip = el('div', { class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}` },
+      const chip = el('div', { dataset: { tool: id }, class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}` },
         el('button', {
           class: 'chart-pinned-tool__action',
           type: 'button',
@@ -988,32 +1075,13 @@ export default async function marketsView(ctx, container, feature) {
   const drawingGroupsMap = new Map(drawingGroups.map(([label, ids]) => [label, ids]));
   let openGroup = null;
 
-  /**
-   * Place an open sheet beside its trigger.
-   *
-   * The sheet is `position: fixed` because the rail lives inside
-   * `.chart-tool-sidebar__scroll` (`overflow-x: hidden`), and an absolutely
-   * positioned child that extends past that box is clipped to nothing — the
-   * panel opened but was never painted. Fixed positioning escapes the clip, so
-   * the coordinates are measured here instead.
-   *
-   * The sheet is kept fully on screen: it opens to the right of the rail when
-   * there is room, flips to the inside edge in RTL, and slides up if it would
-   * run past the bottom.
-   */
+  // Desktop follows its trigger; narrow layouts use the CSS bottom sheet.
   const positionGroupSheet = ({ sheet, trigger }) => {
-    if (!sheet || !trigger) return;
-    // Clear any placement from a previous open first. On phones the stylesheet
-    // pins the panel across the bottom of the plot (there is no room beside a
-    // 38px rail), and a stale inline `left`/`top` would fight that.
-    sheet.style.removeProperty('left');
-    sheet.style.removeProperty('top');
-    sheet.style.removeProperty('visibility');
-    if (window.innerWidth <= 700) return;
-
-    // The anchor and the window in layout px — the space `offsetWidth` and
-    // `style.left` speak, which a UI scale (CSS zoom) separates from the
-    // window's own px.
+    if (window.innerWidth <= 700) {
+      sheet.style.removeProperty('left');
+      sheet.style.removeProperty('top');
+      return;
+    }
     const anchor = layoutRect(trigger);
     const viewWidth = viewportWidth();
     const viewHeight = viewportHeight();
@@ -1021,9 +1089,6 @@ export default async function marketsView(ctx, container, feature) {
     const gap = 8;
     const margin = 8;
 
-    // Measure after un-hiding but before placing: width/height are needed to
-    // decide where it fits. `visibility: hidden` keeps that frame invisible.
-    sheet.style.visibility = 'hidden';
     const width = sheet.offsetWidth;
     const height = sheet.offsetHeight;
 
@@ -1040,7 +1105,6 @@ export default async function marketsView(ctx, container, feature) {
 
     sheet.style.left = `${Math.round(left)}px`;
     sheet.style.top = `${Math.round(top)}px`;
-    sheet.style.visibility = '';
   };
 
   const closeGroupSheet = () => {
@@ -1048,8 +1112,9 @@ export default async function marketsView(ctx, container, feature) {
     const open = groupFlyouts.get(openGroup);
     openGroup = null;
     if (!open) return;
-    // Same mix-up as `openGroupSheet`: hide the sheet element, not the record.
+    open.sheet.hidePopover?.();
     open.sheet.hidden = true;
+    if (open.sheet.parentNode !== open.wrap) open.wrap.appendChild(open.sheet);
     open.sheet.classList.remove('is-open');
     const trigger = groupButtons.get(open.id);
     trigger?.setAttribute('aria-expanded', 'false');
@@ -1061,16 +1126,13 @@ export default async function marketsView(ctx, container, feature) {
     if (!flyout || !trigger) return;
     closeGroupSheet();
     openGroup = id;
-    // The sheet itself has to be un-hidden. `flyout` is the *record* kept in
-    // `groupFlyouts`, not a DOM node, so `flyout.hidden = false` only added a
-    // property to a plain object and left the menu invisible on every press.
+    // Fixed descendants can still be clipped or covered by a transformed chart,
+    // its scrolling rail or phone navigation. Paint in the browser's top layer;
+    // older WebViews get a body-level overlay for the duration of this open.
     flyout.sheet.hidden = false;
+    if (flyout.sheet.showPopover) flyout.sheet.showPopover();
+    else document.body.appendChild(flyout.sheet);
     flyout.sheet.classList.add('is-open');
-    // Place it against the trigger. `.chart-tool-sidebar__scroll` is a scrolling
-    // box with `overflow-x: hidden`, so an absolutely positioned sheet sitting to
-    // the right of the rail is clipped away to nothing — the panel existed,
-    // opened, and was simply never painted. `position: fixed` takes the sheet out
-    // of that clip box, so its coordinates have to be computed here.
     positionGroupSheet(flyout);
     trigger.setAttribute('aria-expanded', 'true');
     trigger.classList.add('is-open');
@@ -1098,7 +1160,7 @@ export default async function marketsView(ctx, container, feature) {
       },
     }, toolIcon(tools[0].icon, 18));
     groupButtons.set(label, trigger);
-    const sheet = el('div', { class: 'chart-tool-flyout', role: 'menu', 'aria-label': `${label} tools` });
+    const sheet = el('div', { class: 'chart-tool-flyout', popover: 'manual', role: 'menu', 'aria-label': `${label} tools` });
     // Header + one row per tool. Each row reads icon · name · shortcut · star,
     // the shape of the reference panel; the star sits at the end of the row
     // instead of floating in a corner, so pinning is a deliberate target.
@@ -1163,14 +1225,16 @@ export default async function marketsView(ctx, container, feature) {
   };
   document.addEventListener('pointerdown', onGroupDismiss, true);
   off.push(() => document.removeEventListener('pointerdown', onGroupDismiss, true));
-  // The sheet is fixed-positioned against the trigger's rect, so if the rail
-  // scrolls (or the window resizes) the anchor moves and the panel would float
-  // away from the icon it belongs to. Closing is what the rest of this UI does
-  // with detached menus, and it is cheaper than re-positioning on every frame.
-  const onAnchorMove = () => closeGroupSheet();
-  const railScroller = drawingRail.closest('.chart-tool-sidebar__scroll');
-  railScroller?.addEventListener('scroll', onAnchorMove, { passive: true });
-  off.push(() => railScroller?.removeEventListener('scroll', onAnchorMove));
+  const onAnchorMove = () => {
+    if (openGroup != null) positionGroupSheet(groupFlyouts.get(openGroup));
+  };
+  // Capture scroll on ancestors too: the rail is not attached yet, and the
+  // entire page can scroll on phones. Ignore scrolling inside the menu.
+  const onGroupScroll = event => {
+    if (openGroup != null && !groupFlyouts.get(openGroup).sheet.contains(event.target)) onAnchorMove();
+  };
+  document.addEventListener('scroll', onGroupScroll, true);
+  off.push(() => document.removeEventListener('scroll', onGroupScroll, true));
   window.addEventListener('resize', onAnchorMove);
   off.push(() => window.removeEventListener('resize', onAnchorMove));
   off.push(() => closeGroupSheet());
@@ -1559,7 +1623,7 @@ export default async function marketsView(ctx, container, feature) {
     if (known) {
       items.push(menuItem('pencil', 'Edit note', () => {
         owner.setSelectionById?.(known.id);
-        editDrawingNoteFor(known.id, owner);
+        if (owner.editAttachedNote(known.id)) drawingMenu.style.display = 'none';
       }));
       items.push(menuItem(known.locked ? 'lock' : 'lock',
         known.locked ? 'Unlock position' : 'Lock position',
@@ -1574,20 +1638,6 @@ export default async function marketsView(ctx, container, feature) {
     placeObjectMenu(menuAnchor(target));
     objectMenu.querySelector('button:not([disabled])')?.focus?.({ preventScroll: true });
   };
-
-  /** Edit the note of a specific drawing without relying on the shared selection. */
-  function editDrawingNoteFor(id, owner = chart) {
-    const drawing = owner.findDrawing?.(id);
-    if (!drawing) return;
-    let note = drawing.note || '';
-    const dialog = modal({ title: 'Drawing note', body: field({ label: 'Note on drawing', value: note,
-      placeholder: 'Add a note', onInput: (value) => { note = value.slice(0, 160); } }),
-      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
-        button('Save note', { onClick: () => {
-          owner.setNoteById?.(id, note);
-          dialog.close();
-        } })] });
-  }
 
   /**
    * A time alert: the moment, a channel and a note. No price, no box edge and
@@ -1693,7 +1743,7 @@ export default async function marketsView(ctx, container, feature) {
     },
     onHover: (hover) => {
       mirrorHover(chart, snapshot.symbol, hover);
-      if (!hover) {
+      if (!hover?.candle) {
         render(chartCrosshair, '');
         return;
       }
@@ -1751,8 +1801,8 @@ export default async function marketsView(ctx, container, feature) {
       pinnedToolsDock,
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
-          settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
-    chartBody);
+          settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, saveLayoutButton, expandButton))),
+    viewTools, chartBody);
   render(container, chartCard);
 
   // ------------------------------------------------------------------ loading
@@ -2073,6 +2123,7 @@ export default async function marketsView(ctx, container, feature) {
   // ------------------------------------------------------------------- header
 
   function renderHead() {
+    if (collecting && owner() !== viewOwner) clearViews();
     chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
     instrumentControl?.update({ pairs, quotes, current: focusedSnapshot(), replay: replaying && focusedPane === 0 });
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
@@ -2268,6 +2319,7 @@ export default async function marketsView(ctx, container, feature) {
       const items = activeByPane.get(index) ?? activeIndicators;
       const expandedSet = expandedByPane.get(index) ?? new Set();
       const isOpen = indicatorListOpenByPane.get(index) ?? false;
+      list.classList.toggle('is-collapsed', !items.length || !isOpen);
       if (!items.length) {
         list.hidden = !pane?.symbol;
         render(list, el('button', { type: 'button', class: 'chart-active-indicators__toggle',
@@ -2276,7 +2328,6 @@ export default async function marketsView(ctx, container, feature) {
         continue;
       }
       list.hidden = false;
-      list.classList.toggle('is-collapsed', !isOpen);
       const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
         'aria-expanded': String(isOpen), 'aria-label': isOpen ? 'Collapse indicators' : 'Expand indicators',
         onClick: () => { indicatorListOpenByPane.set(index, !isOpen); renderIndicatorList(); } },
@@ -2675,11 +2726,14 @@ export default async function marketsView(ctx, container, feature) {
    * lines and both axis chips answer on all of them at once, in real time.
    */
   function mirrorHover(source, symbol, hover) {
-    if (!symbol) return;
-    const point = hover && hover.candle
-      ? { t: hover.candle.t, p: Number.isFinite(hover.price) ? hover.price : null }
-      : null;
-    if (hover && !point) return;
+    if (!hover && source !== hoverSource) return; // a sibling was reloaded, not left
+    const point = hover && Number.isFinite(hover.time) ? { t: hover.time, p: hover.price } : null;
+    if (!point || source !== hoverSource) {
+      chart?.setCrosshairMirror(null);
+      for (const entry of paneCharts.values()) entry.chart?.setCrosshairMirror(null);
+    }
+    hoverSource = point ? source : null;
+    if (!point || !symbol) return;
     // One instrument can reach the panes under different provider prefixes
     // (`DUKASCOPY:XAUUSD` on the shared chart, `OANDA:XAUUSD` on a pane). The
     // mirror used to demand the exact same symbol string, so the crosshair the
@@ -2765,6 +2819,7 @@ export default async function marketsView(ctx, container, feature) {
   function dropPane(index) {
     const entry = paneCharts.get(index);
     if (!entry) return;
+    if (hoverSource === entry.chart) mirrorHover(entry.chart, entry.snapshot?.symbol, null);
     try {
       entry.chart.destroy?.();
     } catch (error) {
@@ -2867,6 +2922,81 @@ export default async function marketsView(ctx, container, feature) {
     }, ...cells);
   }
 
+  function saveCurrentLayout(name = '') {
+    if (replaying || restoringLayout) { toast('Finish replay or loading before saving a live layout.'); return false; }
+    try {
+      const panes = Array.from({ length: paneLayout.count }, (_, i) => i ? paneCharts.get(i)?.snapshot : snapshot);
+      savePreset(paneLayout, panes, focusedPane, name);
+      toast('Layout saved in this browser', { tone: 'ok' });
+      return true;
+    } catch (error) { toast(error.message, { tone: 'error', title: 'Save layout' }); return false; }
+  }
+
+  async function loadPreset(item) {
+    if (restoringLayout || replaying) return;
+    const shape = paneLayouts.find(p => p.id === item.layout && p.count === item.panes.length);
+    if (!shape) { toast('Layout not supported by this phone', { tone: 'error' }); return; }
+    restoringLayout = true;
+    layoutDropdown?.close();
+    chartCard.inert = true;
+    chartBusy.style.display = 'flex';
+    try {
+      // Create the grid first; pane 0 is the phone's shared feed and has a
+      // distinct API. Target the saved indices, never the currently focused cell.
+      const next = await api.post('/api/markets/panes/layout', { layout: shape.id });
+      if (disposed) return;
+      if (next.layout !== shape.id) throw new Error('The phone could not open this arrangement');
+      for (const [index, feed] of item.panes.entries()) {
+        if (disposed || replaying) return;
+        if (index === 0) {
+          const main = await api.post('/api/markets/chart/open', feed);
+          applyChart(main);
+        } else {
+          const result = await api.post('/api/markets/panes/open', { ...feed, index });
+          if (!result.chart) throw new Error(`Pane ${index + 1} did not open`);
+        }
+      }
+      if (disposed || replaying) return;
+      const panes = await api.get('/api/markets/panes');
+      if (disposed || replaying) return;
+      applyPanes(panes);
+      focusPane(Number.isInteger(item.focus) && item.focus >= 0 && item.focus < shape.count ? item.focus : 0);
+      toast('Saved layout loaded', { tone: 'ok' });
+    } catch (error) {
+      if (!disposed) {
+        try { const actual = await api.get('/api/markets/panes'); if (!disposed) applyPanes(actual); } catch { /* retain last confirmed state */ }
+        toast(`Could not finish loading layout: ${error.message}`, { tone: 'error' });
+      }
+    } finally { restoringLayout = false; chartCard.inert = false; chartBusy.style.display = 'none'; }
+  }
+
+  function savedLayoutsSection() {
+    const section = el('section', { class: 'chart-layout-presets', 'aria-label': 'Saved layouts' });
+    const paint = () => {
+      let items;
+      try { items = readPresets(); } catch { render(section, mono('Saved layouts are unavailable in this browser.')); return; }
+      const name = field({ label: 'Layout name (optional)', placeholder: paneLayout.label });
+      name.input.maxLength = 80;
+      render(section, el('strong', { text: 'Saved layouts' }),
+        paneLayout.count > 1 && !replaying ? el('div', { class: 'chart-layout-presets__save' }, name,
+          button('Save layout', { onClick: () => { if (saveCurrentLayout(name.input.value)) paint(); } })) : null,
+        replaying ? mono('Exit replay to load a saved live layout.') : null,
+        items.length ? null : mono('No layouts saved in this browser yet.'),
+        ...items.map(item => {
+          const option = paneLayouts.find(p => p.id === item.layout);
+          const summary = item.panes.map((p,i) => `${i + 1}. ${p.symbol} · ${intervals.find(tf => tf.value === p.interval)?.label || (/^\d+$/.test(p.interval) ? `${p.interval}M` : p.interval)}`).join('   /   ');
+          return el('div', { class: 'chart-layout-preset' }, el('button', { type: 'button', class: 'chart-layout-preset__load', disabled: replaying || !option,
+            onClick: () => loadPreset(item) }, el('strong', { text: item.name }),
+            el('span', { text: `${option?.label || item.layout} · ${item.panes.length} panes` }), el('small', { text: summary })),
+            iconButton('trash', { title: `Remove saved layout: ${item.name}`, onClick: () => {
+              if (!window.confirm(`Remove saved layout “${item.name}”?`)) return;
+              try { removePreset(item.id); paint(); } catch (error) { toast(error.message, { tone: 'error' }); }
+            } }));
+        }));
+    };
+    paint(); return section;
+  }
+
   /** A list, not a cycle: pick the arrangement instead of pressing until it appears. */
   function openLayoutMenu() {
     if (!panesSupported) {
@@ -2894,7 +3024,7 @@ export default async function marketsView(ctx, container, feature) {
     });
     layoutDropdown = modal({
       title: 'Chart layout',
-      body: el('div', { class: 'chart-layout-list' }, ...rows),
+      body: el('div', { class: 'stack' }, el('div', { class: 'chart-layout-list' }, ...rows), savedLayoutsSection()),
       onClose: () => { layoutDropdown = null; },
     });
   }
@@ -3248,6 +3378,7 @@ export default async function marketsView(ctx, container, feature) {
       return;
     }
     if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop, .b-sheet-layer:not([hidden])')) return;
+    if (openGroup != null) { closeGroupSheet(); return; }
     if (drawingMenu.querySelector('.chart-dmenu__row.open')) { closeDrawingChoiceMenus(); event.stopPropagation(); return; }
     if (!objectMenu.hidden) { closeObjectMenu(); return; }
     if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);

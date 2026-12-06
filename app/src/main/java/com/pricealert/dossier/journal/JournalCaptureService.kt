@@ -72,6 +72,7 @@ data class JournalCapture(
     val extraTimeframes: List<JournalTimeframeImage> = emptyList(),
     /** The journal folder this entry is filed under — `live`, `backtest` or a custom one. */
     val journal: String = "live",
+    val snapshotCaption: String = timeframeLabel,
 )
 
 /** The outcome of a send, so the button reports it instead of guessing. */
@@ -217,7 +218,7 @@ object JournalCaptureService {
         // timeframes. The overflow is dropped from the tail — the timeframe
         // captures — and its files removed, so nothing stranded on disk.
         val combined = buildList {
-            imagePath?.let { add(JournalImageRef(src = it, caption = capture.timeframeLabel, slot = 0)) }
+            imagePath?.let { add(JournalImageRef(src = it, caption = capture.snapshotCaption, slot = 0)) }
             addAll(capture.extraImages)
             addAll(timeframeImages)
         }

@@ -156,8 +156,10 @@ internal fun PriceChart(
     legendStartOffset: Dp = 0.dp,
     /** Journal-only capture mode omits position price chips without changing the visible chart. */
     suppressPositionPriceLabels: Boolean = false,
+    onViewportSlots: ((Int) -> Unit)? = null,
 ) {
     val chartFocus = remember { FocusRequester() }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
     // tabular figures so prices keep their column while they tick.
@@ -184,6 +186,10 @@ internal fun PriceChart(
     var barsVisible by remember(viewportKey) { mutableFloatStateOf(0f) }
     var manualTimeScale by remember(viewportKey) { mutableStateOf(false) }
     // Bars pushed off the right edge (0 = newest bar sits at the right edge).
+    if (onViewportSlots != null) {
+        val slots = timeSlots(candles.size, barsVisible, manualTimeScale)
+        androidx.compose.runtime.SideEffect { onViewportSlots(slots) }
+    }
     var offsetBars by remember(viewportKey) { mutableFloatStateOf(0f) }
     var viewportResetKey by remember(viewportKey) { mutableStateOf(resetKey) }
     var pendingOffset by remember(viewportKey) { mutableStateOf<Float?>(null) }
@@ -334,7 +340,6 @@ internal fun PriceChart(
     val selectedIdsState by rememberUpdatedState(selectedDrawingIds)
     val selectDrawingState by rememberUpdatedState(onSelectDrawing)
     val drawingMenuRequestState by rememberUpdatedState(onDrawingMenuRequested)
-    var lastDrawingTap by remember(resetKey) { mutableStateOf<Triple<String, Long, Offset>?>(null) }
     val selectedIdState by rememberUpdatedState(selectedDrawingId)
     val drawingsState by rememberUpdatedState(drawings)
 
@@ -980,21 +985,8 @@ internal fun PriceChart(
                         return@awaitEachGesture
                     }
 
-                    fun recordDrawingTap(id: String, at: Offset, time: Long) {
-                        val previous = lastDrawingTap
-                        if (previous != null && previous.first == id &&
-                            time - previous.second in 40..viewConfiguration.doubleTapTimeoutMillis &&
-                            (previous.third - at).getDistance() <= viewConfiguration.touchSlop * 2f) {
-                            lastDrawingTap = null
-                            drawingMenuRequestState(id)
-                        } else lastDrawingTap = Triple(id, time, at)
-                    }
-                    // One tap ARMS a drawing — selection plus handles, so the very
-                    // next drag on a handle resizes it — and a second tap inside the
-                    // double-tap window opens the menu for colour and style. Until a
-                    // drawing is armed a stray finger must not deform it: an unselected
-                    // drawing takes the tap only, and a drag on it pans the chart
-                    // exactly like a drag on empty plot.
+                    // First tap arms; a stationary tap on an already selected drawing
+                    // opens its actions without a double-tap timer. Drags still edit.
                     suspend fun AwaitPointerEventScope.armDrawing(id: String) {
                         selectDrawingState(id)
                         crosshair = null
@@ -1015,8 +1007,6 @@ internal fun PriceChart(
                             }
                             event.changes.forEach { it.consume() }
                         } while (event.changes.any { it.pressed })
-                        if (!panned) recordDrawingTap(id, down.position, down.uptimeMillis)
-                        else lastDrawingTap = null
                     }
                     // Tap a drawing to select it; dragging its handles resizes it,
                     // dragging its body moves it. Empty plot gestures still pan.
@@ -1081,8 +1071,7 @@ internal fun PriceChart(
                                 groupEditDraft = null
                             }
                             if (completed && moved && !multiTouch && current != groupMembers) updateDrawingGroupState(current)
-                            if (completed && !moved && !multiTouch) recordDrawingTap(groupHit.id, down.position, down.uptimeMillis)
-                            else lastDrawingTap = null
+                            if (completed && !moved && !multiTouch) drawingMenuRequestState(groupHit.id)
                             return@awaitEachGesture
                         }
                         val hit = if (handle != null) selected else lineHit?.first ?: hitTest(down.position, box)
@@ -1116,11 +1105,9 @@ internal fun PriceChart(
                                 editDraft = null
                             }
                             if (completed && moved && !multiTouch && current != hit) updateDrawingState(current)
-                            if (completed && !moved && !multiTouch) recordDrawingTap(hit.id, down.position, down.uptimeMillis)
-                            else lastDrawingTap = null
+                            if (completed && !moved && !multiTouch) drawingMenuRequestState(hit.id)
                             return@awaitEachGesture
                         }
-                        lastDrawingTap = null
                     }
 
                     // The interaction type is decided once, on the first touch, and
@@ -1379,6 +1366,8 @@ internal fun PriceChart(
                     positionTraceCache[key]
                 } else null
                 drawOneDrawing(
+                    showNoteAnchor = selectedDrawingIds.singleOrNull() == drawing.id && tool == DrawingTool.NONE && drawing.tool in attachedNoteTools,
+                    noteTypeface = drawing.noteStyle?.typeface(context),
                     drawing = drawing,
                     candles = candles,
                     intervalMs = barIntervalMs,
@@ -1766,7 +1755,12 @@ private fun channelOffset(drawing: ChartDrawing, yOf: (Double) -> Float, fallbac
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.dashFor(drawing: ChartDrawing): PathEffect? =
     drawing.dash.takeIf { it.size >= 2 }?.let { PathEffect.dashPathEffect(it.map { length -> length.dp.toPx() }.toFloatArray()) }
 
+private val attachedNoteTools = setOf(DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.HLINE,
+    DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
+    showNoteAnchor: Boolean,
+    noteTypeface: Typeface?,
     drawing: ChartDrawing,
     candles: List<Candle>,
     intervalMs: Long,
@@ -1996,11 +1990,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         }
         else -> Unit
     }
-    if (drawing.note.isNotBlank()) {
+    if (drawing.note.isNotBlank() || showNoteAnchor) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = drawingColor.toArgb()
-            textSize = 12.sp.toPx()
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            this.color = drawing.noteStyle?.color?.let { android.graphics.Color.parseColor(it) } ?: drawingColor.toArgb()
+            textSize = (drawing.noteStyle?.fontSize ?: 12).sp.toPx()
+            typeface = noteTypeface ?: Typeface.create("sans-serif", Typeface.NORMAL)
         }
         val position = ChartDrawings.notePosition(drawing.notePosition).split('-')
         val vertical = position[0]
@@ -2009,21 +2003,44 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         val right = if (drawing.tool == DrawingTool.HLINE) plotRight else maxOf(xOf(drawing.t1), xOf(drawing.t2))
         val top = if (drawing.tool == DrawingTool.VLINE) plotTop else minOf(yOf(drawing.p1), yOf(drawing.p2))
         val bottom = if (drawing.tool == DrawingTool.VLINE) plotBottom else maxOf(yOf(drawing.p1), yOf(drawing.p2))
-        val textWidth = paint.measureText(drawing.note)
-        val noteX = if (drawing.tool == DrawingTool.VLINE) {
-            val lineX = xOf(drawing.t1)
-            when (horizontal) { "left" -> lineX - textWidth - 6.dp.toPx(); "right" -> lineX + 6.dp.toPx(); else -> lineX - textWidth / 2f }
-        } else when (horizontal) {
-            "center" -> (left + right - textWidth) / 2f
-            "right" -> right - textWidth - 4.dp.toPx()
-            else -> left + 4.dp.toPx()
+        val lines = drawing.note.lines()
+        val lineHeight = paint.fontSpacing
+        val anchorLine = when (vertical) {
+            "top" -> lines.lastIndex.toFloat()
+            "middle" -> lines.lastIndex / 2f
+            else -> 0f
         }
-        val noteY = when (vertical) {
-            "middle" -> (top + bottom) / 2f + paint.textSize * 0.35f
-            "bottom" -> bottom + paint.textSize + 4.dp.toPx()
-            else -> top - 4.dp.toPx()
+        lines.forEachIndexed { index, line ->
+            val textWidth = if (showNoteAnchor && drawing.note.isBlank()) 20.dp.toPx() else paint.measureText(line)
+            val noteX = if (drawing.tool == DrawingTool.VLINE) {
+                val lineX = xOf(drawing.t1)
+                when (horizontal) { "left" -> lineX - textWidth - 6.dp.toPx(); "right" -> lineX + 6.dp.toPx(); else -> lineX - textWidth / 2f }
+            } else when (horizontal) {
+                "center" -> (left + right - textWidth) / 2f
+                "right" -> right - textWidth - 4.dp.toPx()
+                else -> left + 4.dp.toPx()
+            }
+            val noteY = when (vertical) {
+                "middle" -> (top + bottom) / 2f + paint.textSize * 0.35f
+                "bottom" -> bottom + paint.textSize + 4.dp.toPx()
+                else -> top - 4.dp.toPx()
+            }
+            val baseline = noteY + lineHeight * (index - anchorLine)
+            drawContext.canvas.nativeCanvas.drawText(line, noteX, baseline, paint)
+            if (showNoteAnchor && index == 0) {
+                val radius = 9.dp.toPx()
+                val x = when {
+                    drawing.note.isBlank() -> noteX + textWidth / 2
+                    noteX + textWidth + 2 * radius < plotRight -> noteX + textWidth + radius
+                    else -> noteX - radius
+                }
+                val centre = Offset(x, baseline + (paint.ascent() + paint.descent()) / 2)
+                drawCircle(Color.DarkGray, radius, centre)
+                val arm = 4.dp.toPx()
+                drawLine(Color.White, centre - Offset(arm, 0f), centre + Offset(arm, 0f), 1.5.dp.toPx())
+                drawLine(Color.White, centre - Offset(0f, arm), centre + Offset(0f, arm), 1.5.dp.toPx())
+            }
         }
-        drawContext.canvas.nativeCanvas.drawText(drawing.note, noteX, noteY, paint)
     }
 }
 

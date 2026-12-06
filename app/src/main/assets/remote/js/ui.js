@@ -56,6 +56,7 @@ const ICONS = {
   rewind: ['M11 5 3 12l8 7z', 'M21 5l-8 7 8 7z'],
   stop: ['M6 6h12v12H6z'],
   refresh: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
+  save: ['M4 3h13l4 4v14H3V3z', 'M7 3v6h9V3', 'M7 21v-8h10v8'],
   plus: ['M12 5v14', 'M5 12h14'],
   arrowUpBar: ['M4 4h16', 'M12 21V9', 'M6.5 14.5L12 9l5.5 5.5'],
   arrowDownBar: ['M4 20h16', 'M12 3v12', 'M6.5 9.5L12 15l5.5-5.5'],

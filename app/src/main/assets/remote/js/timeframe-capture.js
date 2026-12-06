@@ -15,7 +15,7 @@ import { isPosition } from './drawing/geometry.js';
  * Render an offscreen PNG for one timeframe.
  * @returns {Promise<string|null>} a data URL, or null when it cannot be drawn.
  */
-export async function renderTimeframeImage({ symbol, interval, intervalLabel, precision, replay = false, candles, drawings, style }) {
+export async function renderTimeframeImage({ symbol, interval, intervalLabel, precision, replay = false, candles, drawings, style, view }) {
   const bars = Array.isArray(candles) ? candles.filter((c) => c && Number.isFinite(c.c) && c.c > 0) : [];
   if (!bars.length) return null;
   const tools = Array.isArray(drawings) ? drawings : [];
@@ -34,6 +34,11 @@ export async function renderTimeframeImage({ symbol, interval, intervalLabel, pr
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:720px;pointer-events:none;overflow:hidden;';
+  if (view?.width > 0 && view?.height > 0) {
+    const scale = 1280 / Math.max(view.width, view.height);
+    host.style.width = `${Math.max(1, Math.round(view.width * scale))}px`;
+    host.style.height = `${Math.max(1, Math.round(view.height * scale))}px`;
+  }
   document.body.appendChild(host);
   const chart = createChart(host, {});
   try {
@@ -44,7 +49,7 @@ export async function renderTimeframeImage({ symbol, interval, intervalLabel, pr
     if (style) chart.setStyle(style);
     chart.setFitDrawings?.(true);
     chart.setDrawings(kept.map((d) => ({ ...d })));
-    chart.focusPositionsForCapture?.();
+    chart.fitJournalView(view);
     // Two frames: the first lays the canvas out and paints, the second catches
     // anything scheduled by the drawing pass.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -75,6 +80,7 @@ export async function captureTimeframeImages({
 }) {
   const drawings = typeof chart?.getDrawings === 'function' ? chart.getDrawings() : [];
   const style = typeof chart?.getStyle === 'function' ? chart.getStyle() : null;
+  const view = chart?.captureViewSize?.();
   const total = Math.max(1, attempts);
   const out = [];
   for (const pick of picked) {
@@ -91,7 +97,7 @@ export async function captureTimeframeImages({
           replay: snapshot.replay === true,
           candles,
           drawings,
-          style,
+          style, view,
         });
         if (!captured) failure = new Error(`${pick.label} had nothing the chart could draw`);
       } catch (error) {

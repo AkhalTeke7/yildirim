@@ -939,6 +939,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     p2 = p2,
                     note = item.optString("note").take(160),
                     notePosition = ChartDrawings.notePosition(item.optString("notePosition")),
+                    noteStyle = ChartDrawings.noteStyle(item.optJSONObject("noteStyle")),
                     color = ChartDrawings.color(item.optString("color")),
                     width = ChartDrawings.width(item.optDouble("width")),
                     fillColor = ChartDrawings.color(item.optString("fillColor")),
@@ -1164,6 +1165,7 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .num("p2", drawing.p2)
             .put("note", drawing.note)
             .put("notePosition", ChartDrawings.notePosition(drawing.notePosition))
+            .put("noteStyle", drawing.noteStyle?.json())
             .put("color", drawing.color)
             .put("width", drawing.width?.toString()?.toDouble())
             .put("fillColor", drawing.fillColor)

@@ -1225,3 +1225,4 @@ body { background: var(--page); }
 .b-workspace--indicators > .b-workspace-column--library { grid-column: 1 / -1; grid-row: 2; }
 .b-workspace--indicators > .b-workspace-column--editor { grid-column: 1 / -1; grid-row: 3; }
 .b-workspace--indicators:not(:has(.b-pine-editor)) > .b-workspace-column--editor { display: none; }
+.b-region--heading:has(.b-handset-heading-actions) { display: none; }

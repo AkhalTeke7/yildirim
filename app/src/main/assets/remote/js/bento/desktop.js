@@ -121,6 +121,7 @@ export function desktopHeader(id, routes, go, parts = [], toggleMenu) {
       'aria-label': 'Open the menu', 'aria-controls': 'b-desktop-navigation', 'aria-expanded': 'false',
       onClick: toggleMenu }, icon('menu', 22)),
     el('div', { class: 'b-grow' }, eyebrow(subtitle), el('h1', { text: title })),
+    ['news', 'server'].includes(id) ? el('div', { class: 'b-desktop-header__actions', dataset: { headerActions: '' } }) : null,
     el('span', { class: 'b-desktop-live', text: 'Connecting', dataset: { desktopConnection: '' }, role: 'status' }),
     id === 'ai' ? el('div', { class: 'b-desktop-header__actions', dataset: { headerActions: '' } }) : null,
     circleBtn('sun', { size: 'sm', variant: 'plain', label: 'Next Bento theme', onClick: () => {

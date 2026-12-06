@@ -5240,3 +5240,10 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-indicator-cards { align-content: start; }
 .b-chart-indicator-panel { bottom: auto; max-height: 84dvh; }
 .b-indicator-help { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--hairline); color: var(--ink-soft); background: var(--surface-2); cursor: help; }
+
+.b-journal-card .journal-note-row { margin-top: 8px; background: rgba(0,0,0,.25); color: white; }
+.b-journal-card .journal-note-row p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 14px/1.65 Vazirmatn, sans-serif; }
+.b-send-card--ink .b-send-note__field .b-textarea { font-family: Vazirmatn, Inter, sans-serif; }
+.b-classic-chart .journal-view-tools button { border-radius: 14px; }
+
+.b-dossier-note .b-dossier-prose { font-family: Vazirmatn, Inter, sans-serif; white-space: pre-wrap; }

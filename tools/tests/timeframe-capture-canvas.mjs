@@ -39,8 +39,8 @@ window.cancelAnimationFrame = (id) => clearTimeout(id);
 
 const size = { width: 1000, height: 560 };
 Object.defineProperties(window.HTMLElement.prototype, {
-  clientWidth: { get() { return this.classList?.contains('chart') ? size.width : (this.style?.width === '1280px' ? 1280 : 600); }, configurable: true },
-  clientHeight: { get() { return this.classList?.contains('chart') ? size.height : (this.style?.height === '720px' ? 720 : 400); }, configurable: true },
+  clientWidth: { get() { return this.classList?.contains('chart') ? size.width : (parseFloat(this.style?.width) || 600); }, configurable: true },
+  clientHeight: { get() { return this.classList?.contains('chart') ? size.height : (parseFloat(this.style?.height) || 400); }, configurable: true },
   offsetWidth: { get() { return 180; }, configurable: true },
   offsetHeight: { get() { return 32; }, configurable: true },
 });
@@ -157,11 +157,11 @@ assert(entry.images.every((img) => String(img.src).startsWith('data:image/png'))
 assert.equal(entry.images[0].slot, 0, 'snapshot keeps slot 0');
 assert.deepEqual(entry.images.map((i) => i.slot), [0, 1, 2], 'slots are dense');
 // ---- The filed PNGs are real renders, not stubs.
-function decodePixels(dataUrl) {
+function decodePixels(dataUrl, expectedHeight = 720) {
   const image = new CanvasImage();
   image.src = Buffer.from(dataUrl.split(',')[1], 'base64');
   assert.equal(image.width, 1280, 'the offscreen capture is 1280px wide');
-  assert.equal(image.height, 720, 'the offscreen capture is 720px tall');
+  assert.equal(image.height, expectedHeight, 'the offscreen capture preserves the source aspect ratio');
   const surface = createCanvas(image.width, image.height);
   const surfaceCtx = surface.getContext('2d');
   surfaceCtx.drawImage(image, 0, 0);
@@ -197,14 +197,14 @@ assert.equal(await renderTimeframeImage({ ...daily, drawings: [{ ...daily.drawin
 const timeframeImage = entry.images.find((img) => img.caption === '15M');
 assert(timeframeImage.src.length > 15000, `the 15M PNG is a real render (${timeframeImage.src.length} base64 chars)`);
 assert(entry.images[0].src.length > 15000, 'the snapshot PNG is a real render too');
-const pixels = decodePixels(timeframeImage.src);
+const pixels = decodePixels(timeframeImage.src, Math.round(1280 * size.height / size.width));
 const gold = countNear(pixels, [240, 185, 11], 26);
 const blue = countNear(pixels, [74, 163, 255], 26);
 const candles = countNear(pixels, [10, 179, 18], 26) + countNear(pixels, [227, 79, 87], 26);
-console.log(`  15M PNG 1280x720 · gold tools: ${gold} px · blue position: ${blue} px · candles: ${candles} px`);
+console.log(`  15M PNG at chart aspect · gold tools: ${gold} px · blue position: ${blue} px · candles: ${candles} px`);
 assert(candles > 500, 'the 15M candles rendered');
 assert(gold > 150, `the gold trend/box tools drew into the capture (${gold} px)`);
 assert(blue > 40, `the blue position tool drew into the capture (${blue} px)`);
-console.log('OK — ALSO CAPTURE drawn for real: the automatic 15M PNG is 1280x720 with candles and the chart tools in it');
+console.log('OK — ALSO CAPTURE drawn for real: the automatic 15M PNG keeps the source aspect with candles and the chart tools in it');
 await cleanup?.();
 process.exit(0);

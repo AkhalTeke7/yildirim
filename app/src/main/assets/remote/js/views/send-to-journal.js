@@ -1,6 +1,6 @@
 import { journalPositionVerdict } from '../drawing/journal-position-result.js';
 import { api } from '../api.js';
-import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
+import { button, chip as uiChip, el, field, modal, mono, toast } from '../ui.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
@@ -24,7 +24,7 @@ import { captureTimeframeImages } from '../timeframe-capture.js';
  *   each picked timeframe is rendered offscreen at send time with the chart's
  *   drawings; without them the row simply does not render.
  */
-export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions = [], fetchTimeframeCandles = null } = {}) {
+export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions = [], fetchTimeframeCandles = null, capturedViews = [] } = {}) {
   if (!chart || !snapshot?.symbol) { toast('Choose an instrument first'); return null; }
 
   const drawings = typeof chart.getDrawings === 'function' ? chart.getDrawings() : [];
@@ -75,6 +75,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
     label: 'Note', rows: 3, value: noteDrawing?.note || '',
     placeholder: 'What is this chart saying? left empty still files the snapshot',
   });
+  note.input.dir = 'auto';
   // Strategies: the chart normally carries none, so the row is a picker over what
   // the journal already knows. At least one is needed or Analyze cannot group the
   // entry; the picked set is what gets posted.
@@ -141,7 +142,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   // The ALSO CAPTURE timeframes share this five-extra-slot budget.
   const extraImages = [];
   const tfPicked = new Set();
-  const extraBudget = () => Math.max(0, 5 - extraImages.length - tfPicked.size);
+  const extraBudget = () => Math.max(0, 5 - Math.max(0, capturedViews.length - 1) - extraImages.length - tfPicked.size);
   const tfRow = el('div', { class: 'row row--wrap' });
   const paintTimeframes = () => {
     tfRow.replaceChildren();
@@ -221,9 +222,11 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   const preview = el('div', { class: 'send-journal__preview' });
   const image = el('img', { alt: 'Chart snapshot' });
 
-  let captured = typeof chart.toImageDataUrl === 'function' ? chart.toImageDataUrl() : null;
+  const captured = capturedViews[0]?.src || chart.toImageDataUrl?.() || null;
   if (captured) { image.src = captured; preview.append(image); }
   else preview.append(el('div', { class: 'send-journal__empty' }, 'The chart is not paintable right now — the note alone will be filed.'));
+
+  if (capturedViews.length) preview.append(mono(`Captured views: ${capturedViews.map(v => v.caption).join(' · ')}`));
 
   const summary = hasPlan
     ? el('div', { class: 'send-journal__levels' },
@@ -357,8 +360,9 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
             strategies,
             journal: journalSel,
             images: [
-              ...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
+              ...(captured ? [{ src: captured, caption: capturedViews[0]?.caption || snapshot.intervalLabel || '', slot: 0 }] : []),
               ...[
+                ...capturedViews.slice(1),
                 ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
                 ...tfImages,
               ].slice(0, 5).map((ref, index) => ({ ...ref, slot: index + 1 })),

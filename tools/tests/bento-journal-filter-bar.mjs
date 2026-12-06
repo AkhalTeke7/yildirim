@@ -36,9 +36,15 @@ assert.deepEqual([...journalView.node.querySelectorAll('.b-journal-filter-area__
 select = journalView.node.querySelector('[aria-label="Direction"]'); select.value = 'Short'; select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 assert.equal(journalView.node.querySelectorAll('.b-journal-card').length, 1);
 assert.equal(journalView.node.querySelector('[aria-label="Direction"]').value, 'Short');
-const dateFrom = journalView.node.querySelector('input[aria-label="From"]');
-assert(dateFrom, 'Bento offers the Classic journal date bounds');
-dateFrom.value = '2026-11-28'; dateFrom.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+journalView.node.querySelector('button[aria-label="From: Choose date"]').click();
+const calendar = journalView.node.querySelector('dialog[open]');
+for (const [label,value] of [['Year','2026'],['Month','11']]) {
+  const control = calendar.querySelector(`select[aria-label="${label}"]`);
+  control.value = value; control.dispatchEvent(new dom.window.Event('change'));
+}
+calendar.querySelector('[aria-label="2026-11-28"]').click();
 assert.equal(journalView.node.querySelectorAll('.b-journal-card').length, 0, 'date bound filters the records');
 [...journalView.node.querySelectorAll('button')].find(node => node.textContent === 'Clear filters').click();
 assert.equal(journalView.node.querySelectorAll('.b-journal-card').length, 2, 'clear resets dates and the other filters');

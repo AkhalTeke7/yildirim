@@ -14,9 +14,27 @@ let server, browser;
     server.once('error', reject);
   });
   const { default: binary } = await import('@sparticuz/chromium');
-  browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args, headless: true });
+  browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args.filter(arg => arg !== '--single-process'), headless: true });
   const page = await browser.newPage();
   const base = 'http://127.0.0.1:18086';
+  // Exercise real touch hit testing (visibility alone does not catch a sheet
+  // clipped by the rail or underneath the mobile navigation).
+  const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  for (const doc of ['index.html', 'bento.html']) {
+    await touch.goto(`${base}/${doc}#/markets`);
+    for (const full of [false, true]) {
+      if (full) await touch.getByRole('button', { name: 'Full screen chart', exact: true }).tap();
+      const lines = touch.getByRole('button', { name: 'Lines · 5 tools', exact: true });
+      const ray = touch.locator('.chart-tool-flyout:not([hidden]) [data-tool="ray"]');
+      await lines.tap();
+      await ray.tap({ timeout: 3000 });
+      assert.equal(await lines.getAttribute('aria-expanded'), 'false');
+      await lines.tap();
+      assert.equal(await ray.getAttribute('aria-pressed'), 'true');
+      await ray.tap();
+    }
+  }
+  await touch.close();
   for (const [width, height] of [[320, 568], [360, 740], [844, 390], [720, 900], [768, 1024], [1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width, height });
     for (const document of ['index.html', 'bento.html']) {

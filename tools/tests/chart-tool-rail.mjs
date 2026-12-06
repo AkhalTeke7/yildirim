@@ -33,7 +33,7 @@ document.body.append(container);
 // The render itself is the regression: this threw before the fix.
 await marketsView({ navigate() {}, toast: m => toast.push(m), setTitle() {}, symbol: 'BTCUSDT', bus }, container, {});
 
-const all = () => [...container.querySelectorAll('*')];
+const all = () => [...document.body.querySelectorAll('*')];
 const byClass = c => all().filter(n => n.classList.contains(c));
 const walk = n => [...n.querySelectorAll('*')];
 

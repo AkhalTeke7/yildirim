@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  INTERVAL_MINUTES, SUPPORTED_MINUTES, REPLAY_SPEEDS, REPLAY_STEP_MS,
+  INTERVAL_MINUTES, SUPPORTED_MINUTES, REPLAY_SPEEDS, REPLAY_STEP_MS, replayFrame,
   REPLAY_LOOKBACK_MONTHS, REPLAY_MAX_LOOKBACK_MONTHS,
   minutesForInterval, intervalForMinutes, labelForMinutes,
   bucketStart, bucketEnd, clampLookbackMonths, nextSpeed,
@@ -39,10 +39,24 @@ assert.equal(clampLookbackMonths('not a number'), 1);
 assert.deepEqual(REPLAY_SPEEDS, [1, 2, 5, 10, 20, 60, 120]);
 assert.equal(nextSpeed(1), 2);
 assert.equal(nextSpeed(120), 1);
-// One Play tick a second on both surfaces: 1× is one candle a second, and speed
-// multiplies candles per tick. 80 ms put twelve candles a second on a "1×" replay
-// and rebuilt the panel between a tap's press and release.
+// Base display interval (speed divides it, not the bucket size).
 assert.equal(REPLAY_STEP_MS, 1000);
+
+// Rendered wicks retain visited extremes, body turns, and the exact archive
+// values survive both the animation and reduced-motion final frame.
+for (const close of [95, 100, 105]) {
+  const bar = Object.freeze({ o: 100, h: 110, l: 90, c: close });
+  let prev = replayFrame(bar, 0);
+  assert.deepEqual(prev, { o: 100, h: 100, l: 100, c: 100 });
+  for (let i = 1; i <= 90; i++) {
+    const frame = replayFrame(bar, i / 90);
+    assert(frame.h >= prev.h && frame.l <= prev.l && frame.c >= frame.l && frame.c <= frame.h);
+    if (i === 30) assert.equal(frame.c, close >= 100 ? 90 : 110);
+    if (i === 60) assert.equal(frame.c, close >= 100 ? 110 : 90);
+    prev = frame;
+  }
+  assert.equal(prev, bar);
+}
 
 // Fixed UTC−5: 05:00 UTC is 00:00 EST, so 06:01 UTC belongs to the 01:00 EST hour.
 const minute = 60_000, offset = 5 * 3600_000;

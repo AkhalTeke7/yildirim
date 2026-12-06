@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.util.Log
@@ -72,7 +73,7 @@ data class ServerStatus(
     val joinable: Boolean = true,
 ) {
     /** Loopback address for the browser on this very phone. Loopback never enters a VPN tunnel, so unlike the LAN address it works with a VPN switched on. */
-    val loopbackUrl: String? get() = if (running) "http://127.0.0.1:${boundPort.takeIf { it > 0 } ?: configuredPort}" else null
+    val loopbackUrl: String? get() = if (running) LocalNetwork.loopbackUrl(boundPort.takeIf { it > 0 } ?: configuredPort) else null
     val running: Boolean get() = state == ServerState.RUNNING
     val uptimeMs: Long get() = if (startedAt <= 0L) 0L else System.currentTimeMillis() - startedAt
 }
@@ -476,7 +477,10 @@ class ServerManager(private val app: PriceAlertApp) {
             override fun onLost(network: Network) = refreshNetwork()
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refreshNetwork()
         }
-        runCatching { manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
+        // NetworkRequest otherwise excludes VPNs, so toggling one while Wi-Fi
+        // stays connected would not refresh the pane.
+        val request = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        runCatching { manager.registerNetworkCallback(request, callback) }
             .onSuccess { networkWatcher = callback }
             .onFailure { Log.w(TAG, "could not watch network changes", it) }
     }

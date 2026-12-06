@@ -117,9 +117,7 @@ internal class ChartReplayState(
     /** Revealed M1 bars, kept in order for the simulation and progress. */
     var candles by mutableStateOf<List<Candle>>(emptyList()); private set
     /**
-     * The bars the session has revealed, kept in plain mutable form so a tick of
-     * up to [SPEEDS] buckets can accumulate before the observable [candles] list is
-     * rebuilt — the chart repaints once per tick instead of once per candle.
+     * Mutable minute tape behind the one-bucket commits to the chart.
      * Explicitly kept in sync with [candles] at the seed/reset and commit points.
      */
     private val simTail = mutableListOf<Candle>()
@@ -305,7 +303,6 @@ internal class ChartReplayState(
         // The trailing months are still growing on the provider: re-fetch them
         // instead of honouring the "already saved" skip on a moving file.
         val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
-        val fresh = DukascopyDownload().also { client = it }
         try {
             // The catalog reaches back to 2003, so "download the whole archive" would
             // be hundreds of months of history nobody asked for.
@@ -348,7 +345,9 @@ internal class ChartReplayState(
                 message = "Nothing new: every month of this range is already saved."
                 return true
             }
+            val fresh = DukascopyDownload().also { client = it }
             var imported = 0
+            var emptyDays = 0
             val missing = mutableListOf<String>()
             for ((index, period) in periods.withIndex()) {
                 currentCoroutineContext().ensureActive()
@@ -367,20 +366,23 @@ internal class ChartReplayState(
                         },
                         report = ::report,
                         onProgress = { completed, total ->
-                            workScope.launch { downloadProgress = if (total > 0) ((index + completed.toFloat() / total) / periods.size).coerceIn(0f, 1f) else null }
+                            val fraction = if (total > 0) completed.toFloat() / total else 1f
+                            downloadProgress = ((index + fraction) / periods.size).coerceIn(0f, 1f)
                         },
                         checkCancelled = { job?.ensureActive() })
                 }
+                emptyDays += result.emptyDays
                 imported += result.imported
                 missing.addAll(result.missing)
                 if (result.imported > 0) available = true
             }
             message = when {
                 missing.isNotEmpty() -> "Partly downloaded · $imported days; unavailable: ${missing.joinToString(", ")}. Retry later."
+                emptyDays > 0 -> "Download finished · $imported days saved; no bars for $emptyDays days."
                 imported == 0 -> "Nothing new: every month of this range is already saved."
                 else -> "History ready · $imported days"
             }
-            return true
+            return missing.isEmpty()
         } catch (e: CancellationException) {
             message = "Download stopped; completed periods are kept."
             throw e
@@ -399,6 +401,8 @@ internal class ChartReplayState(
                 }
                 firstBarMs = first ?: 0L
                 lastBarMs = last ?: 0L
+                available = last != null
+                downloadProgress = null
                 downloadJob = null
                 client = null
                 downloading = false
@@ -638,16 +642,7 @@ internal class ChartReplayState(
      * [timeframe]. [busy] is a re-entrancy guard and is always released in
      * `finally`, so a failed query cannot disable Play for good.
      */
-    /**
-     * One bucket of replay. The revealed bars are appended to [out] instead of
-     * reassigning [candles] per bucket, so the play loop can publish a whole
-     * speed-N tick to the UI in one snapshot.
-     */
-    private suspend fun advanceInternal(
-        out: MutableList<Candle>,
-        allowOpenPositionGap: Boolean = false,
-        fixedDigits: Int = 2,
-    ): Boolean {
+    private suspend fun advance(allowOpenPositionGap: Boolean = false): Boolean {
         if (busy || simTail.isEmpty()) return false
         busy = true
         val previous = simTail.last()
@@ -720,7 +715,10 @@ internal class ChartReplayState(
                 val index = simTail.binarySearchBy(bar.time) { it.time }
                 if (index < 0) simTail.add(-index - 1, bar)
             }
-            simTail.addAll(newlyRevealed); out.addAll(newlyRevealed)
+            simTail.addAll(newlyRevealed)
+            candles = simTail.toList()
+            updateProgress()
+            settleBacktestJournal(newlyRevealed)
             if (hasGap) message = "Data gap before this candle; no bars were invented."
             return true
         } catch (e: CancellationException) {
@@ -733,20 +731,8 @@ internal class ChartReplayState(
         }
     }
 
-    /** One bucket, committed to the chart immediately. */
-    suspend fun advance(allowOpenPositionGap: Boolean = false, fixedDigits: Int = 2): Boolean {
-        val out = mutableListOf<Candle>()
-        if (!advanceInternal(out, allowOpenPositionGap, fixedDigits)) return false
-        if (out.isNotEmpty()) {
-            candles = simTail.toList()
-            settleBacktestJournal(out)
-        }
-        updateProgress()
-        return true
-    }
-
-    /** Play/pause. Each tick reveals [speed] candles of the selected timeframe. */
-    fun togglePlay(scope: CoroutineScope, fixedDigits: Int) {
+    /** Play/pause. Each tick reveals one candle of the selected timeframe. */
+    fun togglePlay(scope: CoroutineScope) {
         if (running) {
             playJob?.cancel(); playJob = null
             running = false
@@ -756,22 +742,11 @@ internal class ChartReplayState(
         playJob = scope.launch {
             try {
                 while (isActive && running) {
-                    var ok = true
-                    val out = mutableListOf<Candle>()
-                    for (i in 0 until speed) {
-                        // Pause lands between speed steps — not after a full burst.
-                        if (!running) { ok = false; break }
-                        if (!advanceInternal(out, fixedDigits = fixedDigits)) { ok = false; break }
-                    }
-                    // One snapshot per tick: the chart redraws once, the candles list
-                    // is rebuilt once — 60 candles per tick costs what one used to.
-                    if (out.isNotEmpty()) {
-                        candles = simTail.toList()
-                        settleBacktestJournal(out)
-                    }
-                    updateProgress()
-                    if (!ok) break
-                    delay(STEP_MS)
+                    if (!advance()) break
+                    // Give Compose a frame even when a fast device reads bars faster
+                    // than the screen can paint. Never catch up by batching steps.
+                    androidx.compose.runtime.withFrameNanos { }
+                    delay(STEP_MS / speed)
                 }
             } finally {
                 running = false

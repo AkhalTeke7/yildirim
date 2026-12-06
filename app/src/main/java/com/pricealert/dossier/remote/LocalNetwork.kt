@@ -58,10 +58,15 @@ object LocalNetwork {
         selectAddresses(networkAddresses(context) + interfaceAddresses())
 
     /** Only advertise addresses the IPv4 listener can actually serve on a local link. */
-    internal fun selectAddresses(candidates: List<Address>): List<Address> = candidates
-        .filterNot { it.transport == TRANSPORT_CELLULAR || it.transport == TRANSPORT_VPN || it.ipv6 }
-        .distinctBy { it.host }
-        .sortedWith(compareBy({ rankOf(it) }, { it.interfaceName }, { it.host }))
+    internal fun selectAddresses(candidates: List<Address>): List<Address> {
+        // The raw-interface scan can rediscover an OS-classified tunnel under a
+        // vendor-specific name. Do not re-advertise it as an unknown LAN link.
+        val excludedInterfaces = candidates.filter { it.transport == TRANSPORT_CELLULAR || it.transport == TRANSPORT_VPN }
+            .mapTo(mutableSetOf()) { it.interfaceName }
+        return candidates.filterNot { it.ipv6 || it.interfaceName in excludedInterfaces }
+            .distinctBy { it.host }
+            .sortedWith(compareBy({ rankOf(it) }, { it.interfaceName }, { it.host }))
+    }
 
     /** The address the pane, the notification, the QR code and the API show. */
     fun primary(context: Context): Address? = addresses(context).firstOrNull()

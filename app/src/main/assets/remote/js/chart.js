@@ -12,7 +12,7 @@ import { editDrawing, isPosition, positionLevels, positionRatio } from './drawin
 import { positionTrace } from './drawing/position-trace.js';
 import { tableLayout } from './pine-table-layout.js';
 import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
-import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
+import { REPLAY_STEP_MS, replayFrame } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
 import { createColorPicker } from './color-picker.js';
@@ -260,47 +260,10 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
-  // Replay only: the freshly revealed tail eases in instead of popping onto the
-  // plot. The live feed is untouched.
-  //
-  // A burst is staggered. Playback at 20x–120x hands the chart dozens of bars in
-  // one snapshot, and animating the whole chunk as a single block is what looked
-  // like "several candles appear at once". Each new bar starts its own ease-out,
-  // offset by a stagger that is never shorter than a painted frame — so a 120-bar
-  // burst still plays as a run of single candles, and the phone's PriceChart uses
-  // the same numbers (see `revealStagger`).
-  const reveal = { count: 0, started: 0, duration: REVEAL_PER_BAR_MS, stagger: 0 };
+  let revealStarted = -Infinity, revealDuration = 1;
   const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
-  /** 0…1 progress of the reveal at [index] (0 = oldest of the burst). */
-  function revealProgress(index) {
-    if (!snapshot.replay || reveal.count <= 0) return 1;
-    const now = window.performance.now();
-    const delay = (Number.isFinite(index) ? index : reveal.count - 1) * reveal.stagger;
-    const elapsed = now - reveal.started - delay;
-    if (reduceMotion() || elapsed >= reveal.duration) return 1;
-    if (elapsed <= 0) return 0;
-    const t = Math.max(0, Math.min(1, elapsed / reveal.duration));
-    const u = 1 - t;
-    return 1 - u * u * u;
-  }
   function revealRunning() {
-    if (!snapshot.replay || reveal.count <= 0 || reduceMotion()) return false;
-    const tail = reveal.stagger * Math.max(0, reveal.count - 1) + reveal.duration;
-    return window.performance.now() - reveal.started < tail;
-  }
-  /**
-   * Start a staggered reveal of [count] freshly revealed bars.
-   *
-   * `count` is the size of *this* burst, so only these bars animate: the previous
-   * burst's bars are already on the plot and are history now. (They were being
-   * re-animated when a new burst arrived mid-flight, which is why the chart
-   * flickered while a fast replay played.)
-   */
-  function startReveal(count) {
-    const bars = Math.max(1, count);
-    reveal.count = bars;
-    reveal.started = window.performance.now();
-    reveal.stagger = revealStagger(bars);
+    return snapshot.replay && !reduceMotion() && window.performance.now() - revealStarted < revealDuration;
   }
   let style = defaultStyle();
   /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
@@ -2143,7 +2106,10 @@ function buildDrawing(kind, a, b) {
     ctx.save();
     try {
       drawInsightBackgrounds();
-      const liveClose = liveTransition.value(window.performance.now());
+      const last = snapshot.candles.at(-1);
+      const forming = last && revealRunning() ? replayFrame(last, (window.performance.now() - revealStarted) / revealDuration) : last;
+      if (snapshot.replay && end === total() && forming) candles[candles.length - 1] = forming;
+      const liveClose = snapshot.replay ? forming?.c : liveTransition.value(window.performance.now());
       drawCandles(candles, slot, xAt, yAt, liveClose);
       drawInsights();
       try { drawDrawings(liveClose); } catch (error) { reportDrawError(error); }
@@ -2169,7 +2135,6 @@ function buildDrawing(kind, a, b) {
   }
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
-    const tailFrom = reveal.count > 0 ? total() - reveal.count : Infinity;
     // 1m-5m replay looked gapped with 26% white; tighten to ~14% for dense low-TF.
     const bodyWidth = Math.max(1 / ratio, slot * 0.86);
     ctx.save();
@@ -2181,11 +2146,6 @@ function buildDrawing(kind, a, b) {
     const wickDev = Math.max(1, Math.round(ratio));
     candles.forEach((candle, index) => {
       const absolute = index + geometry.start;
-      const tail = absolute >= tailFrom;
-      const grow = tail ? revealProgress(absolute - tailFrom) : 1;
-      const openDev = yAt(candle.o) * ratio;
-      const scaleD = (v) => openDev + (v - openDev) * grow;
-      if (tail) ctx.globalAlpha = grow;
       const shownClose = absolute === total() - 1 && liveClose != null ? liveClose : candle.c;
       const previous = snapshot.candles?.[absolute - 1];
       const reference = style.previousClose && previous && Number.isFinite(previous.c) ? previous.c : candle.o;
@@ -2197,10 +2157,10 @@ function buildDrawing(kind, a, b) {
       if ((bodyDev - wickDev) % 2) bodyDev += 1;
       const half = (wickDev % 2) / 2;
       const centre = Math.round(xAt(absolute) * ratio - half) + half;
-      const wickTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio)));
-      const wickBottom = Math.max(wickTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio))));
-      const bodyTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.o, shownClose)) * ratio)));
-      const bodyBottom = Math.max(bodyTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.o, shownClose)) * ratio))));
+      const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
+      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
+      const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
       if (style.showWick !== false) {
         ctx.fillStyle = wick;
         ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
@@ -2215,7 +2175,6 @@ function buildDrawing(kind, a, b) {
         ctx.fillRect(left, top, Math.min(edge, width), height);
         ctx.fillRect(left + Math.max(0, width - edge), top, Math.min(edge, width), height);
       }
-      if (tail) ctx.globalAlpha = 1;
     });
     ctx.restore();
   }
@@ -2960,7 +2919,7 @@ function buildDrawing(kind, a, b) {
   schedule();
   return {
     update(next) {
-      const prevCount = snapshot.candles?.length || 0;
+      const previousTail = snapshot.replay ? snapshot.candles?.at(-1)?.t : null;
       const symbolChanged = next && next.symbol !== snapshot.symbol;
       const changed = next && (symbolChanged || next.interval !== snapshot.interval);
       if (changed) {
@@ -2976,10 +2935,12 @@ function buildDrawing(kind, a, b) {
         onHover?.(null);
       }
       snapshot = next || snapshot;
-      const added = (snapshot.candles?.length || 0) - prevCount;
-      if (snapshot.replay && added > 0 && !symbolChanged && !changed) {
-        startReveal(added);
-      } else if (!snapshot.replay || changed) reveal.count = 0;
+      const tailTime = snapshot.candles?.at(-1)?.t;
+      if (!snapshot.replay || changed || previousTail == null || tailTime < previousTail) revealStarted = -Infinity;
+      else if (tailTime > previousTail) {
+        revealStarted = window.performance.now();
+        revealDuration = 0.85 * REPLAY_STEP_MS / (snapshot.replaySpeed || 1);
+      }
       refreshCountdownTimer();
       positionTraceCache.clear();
       const latest = snapshot.candles?.[snapshot.candles.length - 1];

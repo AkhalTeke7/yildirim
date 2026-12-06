@@ -2571,7 +2571,7 @@ export default async function marketsView(ctx, container, feature) {
           symbol: snapshot.symbol,
           liveSymbol: entry.snapshot.symbol,
           candles,
-          replay: true,
+          replay: true, replaySpeed: snapshot.replaySpeed,
           loading: false,
           failed: false,
           status: 'Replay',

@@ -86,6 +86,7 @@ import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.components.ColorPickerDialog
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.nav.AppViewModel
+import com.pricealert.dossier.ui.remote.openPhoneDashboard
 import com.pricealert.dossier.ui.remote.RemoteAccessViewModel
 import com.pricealert.dossier.ui.settings.SettingsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
@@ -2244,8 +2245,11 @@ fun BentoServerScreen(
                     }
                 }
             }
+            status.loopbackUrl?.let { loopback ->
+                BentoPillButton("Open on this phone", { openPhoneDashboard(context, loopback) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "globe")
+            }
             status.ipUrl?.let { address ->
-                BentoPillButton("Copy address", {
+                BentoPillButton("Copy LAN address", {
                     clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Desktop Mode", address))
                     Toast.makeText(context, "Address copied", Toast.LENGTH_SHORT).show()
                 }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "copy")
@@ -2311,7 +2315,7 @@ fun BentoServerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     variant = BentoButtonVariant.ACTION,
                     leadingIcon = "refresh",
-                    enabled = !busy && status.running && status.ipUrl != null,
+                    enabled = !busy && status.running,
                 )
             }
         }

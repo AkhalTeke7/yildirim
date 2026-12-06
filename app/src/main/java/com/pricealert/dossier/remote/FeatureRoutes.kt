@@ -364,6 +364,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                             checkCancelled = checkCancelled)
                                         JSONObject().put("ok", true).put("period", period)
                                             .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                                            .put("emptyDays", imported.emptyDays)
                                     } catch (e: HistoryDownloadCancelled) {
                                         // Days already committed stay; the answer is still "ok" so
                                         // the dashboard stops asking instead of reporting a failure.
@@ -494,9 +495,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                             .put("candles", jsonArray(revealed, RemoteJson::candle))
                                     }
                                 } else {
-                                    // Burst mode (the replay's Play button): several displayed
-                                    // candles per call so the configured speed is honoured,
-                                    // not limited by one HTTP round trip per candle. Same laws:
+                                    // Optional batch reads for older clients. Interactive Play
+                                    // requests one bucket at a time. Same laws:
                                     // no invented bars, only the gap candle is withheld, the
                                     // reserved day is never served.
                                     val ceiling = store.last(symbol)?.let { minOf(ReplayClock.reservedDayStart(it.time), requestedEnd) }

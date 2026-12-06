@@ -7,9 +7,7 @@ import com.pricealert.dossier.ui.bento.BentoGlyph
 
 import android.app.Activity
 import android.app.Application
-import android.graphics.drawable.ColorDrawable
 import android.graphics.Bitmap
-import android.os.Build
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
@@ -131,13 +129,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.text.SimpleDateFormat
 import java.util.Date
-import androidx.compose.ui.window.DialogWindowProvider
 import android.widget.Toast
-import android.view.WindowManager
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -1522,12 +1514,7 @@ private fun MarketCard(
         wasLandscape = landscape
         if (turned && landscape) setFullscreen(true)
     }
-    // The full-window chart has its own window and hides *its* own bars, so this
-    // page-level effect is disabled outright: two windows both answering a
-    // configuration change is the second half of the strobing the trader reported.
-    // It stays in the tree (rather than inside an `if`) because the page also has to
-    // put the bars back when it leaves, and an effect that never ran cannot restore.
-    ImmersiveSystemBars(false)
+    if (fullscreen) ImmersiveSystemBars()
 
     val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(380f).dp else chartHeight
 
@@ -1830,6 +1817,7 @@ private fun MarketCard(
                     // A replay reveals bars without the live feed's close transition;
                     // ease each new tail in instead of letting it flash.
                     barReveal = replaying,
+                    replaySpeed = replay?.speed ?: 1,
                     legendStartOffset = if (toolsOpen) 56.dp else 0.dp,
                     suppressPositionPriceLabels = journalCaptureMode,
                     // While the alert line is armed the chart places it on its own
@@ -2785,42 +2773,26 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-/**
- * Hides the status and navigation bars while [enabled], and always brings them
- * back when the effect leaves the composition — otherwise a rotation or a
- * dismissed dialog would leave the phone without its bars.
- *
- * A swipe from the edge shows them again temporarily (transient bars), so this
- * is immersive, not kiosk.
- *
- * It is **not** used for the full-window chart. That chart has its own window and
- * hides its own bars; having the activity hide them as well meant two windows
- * calling `hide()` on every configuration change, each one producing a new insets
- * pass for the other — the flicker the trader reported after rotating into the
- * chart. The dialog owns its bars, and this owns the page's.
- */
+/** One owner for immersive mode: the activity itself, including after rotation. */
 @Composable
-private fun ImmersiveSystemBars(enabled: Boolean) {
+private fun ImmersiveSystemBars() {
     val view = LocalView.current
-    val window = remember(view) { view.context.findActivity()?.window }
-    DisposableEffect(window, enabled) {
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        // Only the state *change* is written. Re-applying `show()` on every
-        // recomposition re-dispatched insets into a window that was already right.
-        if (controller != null) {
-            if (enabled) {
-                controller.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                controller.show(WindowInsetsCompat.Type.systemBars())
-            }
+    val window = view.context.findActivity()?.window ?: return
+    DisposableEffect(window, view) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        val oldBehavior = controller.systemBarsBehavior
+        val bars = WindowInsetsCompat.Type.systemBars()
+        fun hideBars() {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
         }
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { if (it) hideBars() }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+        hideBars()
         onDispose {
-            // Leaving the page (or the dialog closing) always restores the bars.
-            window?.let {
-                WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars())
-            }
+            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+            controller.systemBarsBehavior = oldBehavior
+            controller.show(bars)
         }
     }
 }
@@ -3254,187 +3226,9 @@ private fun FullscreenChartDialog(
         cutoutInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     )
 
-    Dialog(
-        onDismissRequest = onClose,
-        // `decorFitsSystemWindows = false` is what makes the dialog own the whole
-        // window: with the default the window pads itself for the system bars and
-        // the chart stops at an invisible inset even when the bars are hidden.
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        // The window is configured synchronously during initial composition (inside
-        // `DialogWrapper.setContent -> createComposition()`, BEFORE `dialog.show()`
-        // calls `WindowManager.addView`), and only once per `(dialogView, configuration)`.
-        // That way Frame 1 already has `MATCH_PARENT`, `fitInsetsTypes = 0`,
-        // `FLAG_LAYOUT_IN_SCREEN` and `windowAnimations = 0` — never starting offset
-        // below the status bar or playing a floating-dialog slide/bounce animation.
-        val dialogView = LocalView.current
+    FullscreenChartLayer {
+        BackHandler(onBack = onClose)
         val configuration = LocalConfiguration.current
-        val bgArgb = palette.bg.toArgb()
-        fun configureFullscreenWindow() {
-            val dialogRoot = dialogView.parent as? View
-            val window = (dialogView as? DialogWindowProvider)?.window
-                ?: (dialogRoot as? DialogWindowProvider)?.window
-            // Compose's dialog root normally reserves elevation/shadow space and
-            // wraps `dialogView` in `WRAP_CONTENT` inside its centering FrameLayout.
-            dialogView.elevation = 0f
-            dialogView.layoutParams?.let { lp ->
-                if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
-                    lp.height != ViewGroup.LayoutParams.MATCH_PARENT
-                ) {
-                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
-                    dialogView.layoutParams = lp
-                }
-            }
-            dialogRoot?.elevation = 0f
-            dialogRoot?.setPadding(0, 0, 0, 0)
-            dialogRoot?.layoutParams?.let { lp ->
-                if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
-                    lp.height != ViewGroup.LayoutParams.MATCH_PARENT
-                ) {
-                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
-                    dialogRoot.layoutParams = lp
-                }
-            }
-            if (window != null) {
-                WindowCompat.setDecorFitsSystemWindows(window, false)
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                    // Before Android 11 there is no fitInsets API: the window reaches
-                    // under the bars/cutout through these legacy decor flags. OR them in
-                    // (never assign wholesale) so the immersive hide() flags the insets
-                    // controller adds afterwards survive. WindowCompat already sets these
-                    // on most OEMs; re-asserting guards the ones whose decor resets them.
-                    @Suppress("DEPRECATION")
-                    window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
-                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                        View.SYSTEM_UI_FLAG_FULLSCREEN or
-                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                }
-                window.setBackgroundDrawable(ColorDrawable(bgArgb))
-                // NO_LIMITS can make the window's frame extend past the physical
-                // display on some devices, leaving its centred content short at an
-                // edge. Edge-to-edge + cutout mode already provide the full display.
-                window.clearFlags(
-                    WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                )
-                @Suppress("DEPRECATION")
-                window.addFlags(
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
-                        WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
-                )
-                @Suppress("DEPRECATION")
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = bgArgb
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    window.isNavigationBarContrastEnforced = false
-                }
-                window.setDimAmount(0f)
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                    @Suppress("DEPRECATION")
-                    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                }
-                window.decorView.setPadding(0, 0, 0, 0)
-                window.decorView.setBackgroundColor(bgArgb)
-                window.decorView.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, 0)
-                // Apply frame attributes only when something actually differs.
-                // `window.attributes = ...` asks WindowManager for a fresh layout pass
-                // every time it is assigned; doing that on each focus/insets callback is
-                // what produced the open/rotate flicker. Comparing first keeps the window
-                // stable once it is correct and turns every later re-assertion into a
-                // cheap no-op, while still fixing any OEM that resets the frame.
-                val attrs = window.attributes
-                var frameChanged = false
-                // Do not inherit a floating dialog's offset after rotation on OEM ROMs.
-                if (attrs.x != 0) { attrs.x = 0; frameChanged = true }
-                if (attrs.y != 0) { attrs.y = 0; frameChanged = true }
-                if (attrs.width != WindowManager.LayoutParams.MATCH_PARENT) {
-                    attrs.width = WindowManager.LayoutParams.MATCH_PARENT; frameChanged = true
-                }
-                if (attrs.height != WindowManager.LayoutParams.MATCH_PARENT) {
-                    attrs.height = WindowManager.LayoutParams.MATCH_PARENT; frameChanged = true
-                }
-                if (attrs.gravity != Gravity.CENTER) {
-                    attrs.gravity = Gravity.CENTER; frameChanged = true
-                }
-                if (attrs.windowAnimations != 0) {
-                    attrs.windowAnimations = 0; frameChanged = true
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    if (attrs.layoutInDisplayCutoutMode !=
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    ) {
-                        attrs.layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                        frameChanged = true
-                    }
-                    if (attrs.fitInsetsSides != 0) { attrs.setFitInsetsSides(0); frameChanged = true }
-                    if (attrs.fitInsetsTypes != 0) { attrs.setFitInsetsTypes(0); frameChanged = true }
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    if (attrs.layoutInDisplayCutoutMode !=
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    ) {
-                        attrs.layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                        frameChanged = true
-                    }
-                }
-                if (frameChanged) window.attributes = attrs
-            }
-        }
-        remember(dialogView, configuration) {
-            configureFullscreenWindow()
-            true
-        }
-        DisposableEffect(dialogView, configuration) {
-            val dialogRoot = dialogView.parent as? View
-            val window = (dialogView as? DialogWindowProvider)?.window
-                ?: (dialogRoot as? DialogWindowProvider)?.window
-            configureFullscreenWindow()
-            if (window != null) {
-                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            }
-            val controller = if (window != null) WindowCompat.getInsetsController(window, dialogView) else null
-            fun goImmersive() {
-                if (controller == null) return
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            }
-            // Dialog.show() and Compose's dialog layout can reset window sizing
-            // after the initial composition. Reassert the physical display frame
-            // once the window is attached, rather than relying on the pre-show size.
-            fun fillDisplayAndHideBars() {
-                configureFullscreenWindow()
-                window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-                goImmersive()
-            }
-            goImmersive()
-            val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-                if (hasFocus) fillDisplayAndHideBars()
-            }
-            val decorView = window?.decorView
-            decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(windowFocusListener)
-            val rehide = Runnable { fillDisplayAndHideBars() }
-            decorView?.post(rehide)
-            onDispose {
-                if (window != null && decorView != null) {
-                    decorView.removeCallbacks(rehide)
-                    if (decorView.viewTreeObserver.isAlive) {
-                        decorView.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusListener)
-                    }
-                    WindowCompat.getInsetsController(window, dialogView).show(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-        }
         val bentoMode = Dossier.bentoMode
         val b = if (bentoMode) Dossier.bento else null
         // Landscape has far less height: shrink the timeframe row and the close tile so
@@ -3556,6 +3350,7 @@ private fun FullscreenChartDialog(
                             skinId = settings.chartSkin,
                             backgroundColor = settings.chartBackground,
                             barReveal = barReveal,
+                            replaySpeed = replay?.speed ?: 1,
                             legendStartOffset = if (toolsOpen) 60.dp else 0.dp,
                             suppressPositionPriceLabels = suppressPositionPriceLabels,
                             alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
@@ -4241,6 +4036,7 @@ private fun SplitChartGrid(
                         alertLine = alertLine, onPlaceAlert = onPlaceAlert,
                         suppressPositionPriceLabels = suppressPositionPriceLabels,
                         replayLabel = replayLabel,
+                        replaySpeed = replay?.speed ?: 1,
                     ) else FeedPane(
                         extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings,
                         suppressPositionPriceLabels = suppressPositionPriceLabels,
@@ -4300,6 +4096,7 @@ private fun RowScope.FeedPane(
         shown, index, style, paneUi, tool, onTool, settings, onDrawings,
         suppressPositionPriceLabels = suppressPositionPriceLabels,
         replayLabel = if (follows) "${intervalLabel(snapshot.interval)} REPLAY" else null,
+        replaySpeed = replay?.speed ?: 1,
         displaySymbol = if (follows && replay != null) "DUKASCOPY:${replay.symbol}" else snapshot.symbol,
     )
 }
@@ -4320,6 +4117,7 @@ private fun RowScope.PaneChart(
     onPlaceAlert: ((Double) -> Unit)? = null,
     /** Non-null while this cell shows revealed history instead of the live feed. */
     replayLabel: String? = null,
+    replaySpeed: Int = 1,
     displaySymbol: String = snapshot.symbol,
 ) {
     val palette = Dossier.colors
@@ -4392,6 +4190,7 @@ private fun RowScope.PaneChart(
             timeframeLabel = replayLabel ?: intervalLabel(snapshot.interval),
             intervalMs = if (replayLabel != null) 0L else intervalMillis(snapshot.interval),
             barReveal = replayLabel != null,
+            replaySpeed = replaySpeed,
             loading = replayLabel == null && snapshot.loading,
             skinId = style.skinId,
             backgroundColor = style.background,

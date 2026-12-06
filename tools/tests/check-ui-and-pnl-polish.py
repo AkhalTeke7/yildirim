@@ -63,12 +63,12 @@ if markets.count("Modifier.align(Alignment.TopStart).padding(start = if (toolsOp
     fail("QuickIndicatorList in both card and fullscreen must sit at Alignment.TopStart below the top-left legend")
 
 full_body = markets.split("private fun FullscreenChartDialog(", 1)[1]
-if "setFitInsetsTypes(0)" not in full_body or "setFitInsetsSides(0)" not in full_body:
-    fail("FullscreenChartDialog must clear API 30+ fitInsetsTypes/fitInsetsSides so no bottom strip shows through")
+if "FullscreenChartLayer {" not in full_body:
+    fail("FullscreenChartDialog must render in the Activity root so no bottom strip shows through")
 full_top = full_body.split("Box(Modifier.fillMaxWidth().weight(1f))", 1)[0]
 if 'ChartBarsSelect(' in full_top or 'ChartIndicatorsChip(' in full_top or 'ChartLegendLine(' in full_top:
     fail("FullscreenChartDialog must hide its secondary controls/OHLC strip")
-if 'FLAG_LAYOUT_NO_LIMITS' not in full_body or 'window.decorView.setBackgroundColor(bgArgb)' not in full_body:
+if 'Box(frameModifier.background(if (b != null) b.page else palette.bg))' not in full_body:
     fail("FullscreenChartDialog must cover the full window with an opaque background")
 if 'onFullscreenChange = { fullscreenChart = it }' not in markets:
     fail("Fullscreen state must hide the underlying Markets page behind the dialog")

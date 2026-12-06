@@ -62,6 +62,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Use loopback for same-phone navigation, never a LAN IP or an mDNS name. */
+internal fun openPhoneDashboard(context: Context, loopback: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$loopback/bento.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "No browser found", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
 /**
  * Settings → Remote Access.
  *
@@ -103,17 +112,6 @@ fun RemoteAccessPane(
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Desktop Mode", value))
         viewModel.note("Copied $label")
-    }
-
-    /** Open the second, mobile-only dashboard straight from the phone. */
-    fun openBento() {
-        val base = status.loopbackUrl ?: status.url ?: return
-        val target = base.trimEnd('/') + "/bento.html"
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }.onSuccess { viewModel.note("Opening Bento UI") }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -165,10 +163,10 @@ fun RemoteAccessPane(
                 onCopy = { copy("the phone-browser address", loop) },
             )
         }
-        if (status.running && url != null) {
+        status.loopbackUrl?.let { loopback ->
             DossierButton(
                 text = "Open Bento UI",
-                onClick = { openBento() },
+                onClick = { openPhoneDashboard(context, loopback) },
                 variant = ButtonVariant.GHOST,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -180,7 +178,7 @@ fun RemoteAccessPane(
             )
         }
         if (status.running && status.url == null) {
-            Text("Connect to Wi-Fi to get an address.", fontSize = 11.sp, color = palette.muted)
+            Text("Connect to Wi-Fi to share the dashboard with another device.", fontSize = 11.sp, color = palette.muted)
         }
 
         if (status.running) {

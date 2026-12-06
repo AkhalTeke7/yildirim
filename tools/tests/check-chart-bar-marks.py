@@ -112,23 +112,14 @@ check("ChartBarMark(" in button, "ChartIconButton must draw the bar's marks")
 check("LineIcon(\n            icon," not in button,
       "ChartIconButton must not draw the raw line glyph for a bar mark")
 screen = read(SCREEN_KT)
-for expected in ('ChartBarMark("sliders", size = 16.dp, tint = b.inkSoft)',
-                 'ChartBarMark("pencil", size = 18.dp, tint = b.onAccent)',
-                 'ChartBarMark("indicators", size = 15.dp, tint = b?.inkSoft ?: palette.muted)'):
-    check(expected in screen, f"the strip must draw `{expected}`")
-check('ChartBarMark(\n                                "pencil",' in screen,
-      "the pencil inside Bento's pill must be the bar's mark too")
-check('LineIcon("sliders"' not in screen or 'ChartBarMark("sliders"' in screen,
-      "the appearance button must be the bar's mark")
-
-# Both modes, not only Bento: ChartIconButton is what the Classic branch calls,
-# so the two branches must not have been given different drawings.
-check('if (b != null) {\n                    Box(' in screen,
-      "the strip still has its Classic and Bento branches")
-check("ChartBarMark" in screen.split("if (b != null) {", 1)[1],
-      "the Bento branch draws the marks")
-check('icon = "sliders",\n                        contentDescription = "Chart appearance",' in screen,
-      "the Classic branch draws appearance through ChartIconButton, the same eight marks")
+# The native card now shares Classic's rectangular toolbar across both skins.
+strip = screen.split("plotControls = {", 1)[1].split("val legendBar", 1)[0]
+for name in ("sliders", "undo", "redo", "pencil", "columns", "image", "expand", "landscape"):
+    check(f'icon = "{name}"' in strip, f"shared chart toolbar missing {name}")
+check("CircleShape" not in strip and "999.dp" not in strip, "no Bento-only pill toolbar")
+check('ChartBarMark("indicators", size = 15.dp' in screen, "quick list keeps its indicator mark")
+check('LocalDossier provides Dossier.colors, LocalBentoMode provides false' in screen,
+      "rectangular card retains the surrounding palette")
 
 if FAILS:
     print(f"{len(FAILS)} problem(s):")

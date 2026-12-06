@@ -87,7 +87,6 @@ fun BentoMarketsScreen(
     val fullscreen = "fullscreen" in bentoRouteParts(route)
     var selected by remember { mutableStateOf(TRACKED_PAIRS.first()) }
     var pairSheet by remember { mutableStateOf(false) }
-    var chromeHidden by remember { mutableStateOf(false) }
     val b = Dossier.bento
     val activeMarket = markets.firstOrNull { it.symbol == selected.symbol }
     val isLive = activeMarket?.online == true
@@ -112,11 +111,10 @@ fun BentoMarketsScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        if (!fullscreen && !chromeHidden) {
-            Column(
-                Modifier.padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(13.dp),
-            ) {
+        Column(
+            Modifier.padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
             // Exact 01_N1_markets.png Violet Instrument Pill Card
             BentoTileCard(
                 wide = true,
@@ -203,28 +201,10 @@ fun BentoMarketsScreen(
                     "clock",
                 )
             }
-            }
         }
-        // The chart owns the window while it is expanded, and the document behind
-        // it hides its own header: a dialog cannot cover chrome the OEM window
-        // manager paints a sliver of, and the reference landscape capture showed
-        // the brand header sitting over the chart's top-left corner.
-        val reportFullscreen = BentoChartFullscreenReporter()
-        // Leaving full screen used to be offered twice — the chart's own close tile
-        // and a full-width violet pill below an already full-window dialog. The
-        // tile is the control (it is the one the frame was drawn with); a second
-        // button under the plot only pushed the chart up.
-        // The route form opens the dialog by itself, so the report follows that
-        // too — otherwise a linked full-screen route kept its header. Once the
-        // dialog reports its own changes (both directions), this only has to seed.
-        LaunchedEffect(Unit) { if (fullscreen) reportFullscreen(true) }
         BentoChartWorkspace(
             viewModel = viewModel,
             modifier = Modifier.fillMaxWidth(),
-            onFullscreenChange = { open ->
-                chromeHidden = open
-                reportFullscreen(open)
-            },
             onIndicators = { pane -> onNavigate("indicators/pane/$pane") },
             onOpenChartStyle = { onNavigate("chart-style") },
             initialFullscreen = fullscreen,

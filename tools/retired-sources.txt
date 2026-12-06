@@ -25,3 +25,6 @@ third_party/
 app/src/main/assets/remote/images/share/alpine.jpg
 app/src/main/assets/remote/images/share/forest.jpg
 app/src/main/assets/remote/images/share/coast.jpg
+
+# The Activity-root chart layer now owns fullscreen visibility on both skins.
+app/src/main/java/com/pricealert/dossier/ui/bento/BentoChartHost.kt

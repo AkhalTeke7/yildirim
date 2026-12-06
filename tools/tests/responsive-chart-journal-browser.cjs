@@ -17,7 +17,7 @@ let server, browser;
   browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args, headless: true });
   const page = await browser.newPage();
   const base = 'http://127.0.0.1:18086';
-  for (const [width, height] of [[360, 740], [720, 900], [768, 1024], [1280, 800], [1920, 1080], [2560, 1440]]) {
+  for (const [width, height] of [[320, 568], [360, 740], [844, 390], [720, 900], [768, 1024], [1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width, height });
     for (const document of ['index.html', 'bento.html']) {
       await page.goto(`${base}/${document}#/markets`);
@@ -27,6 +27,16 @@ let server, browser;
         const r = el.getBoundingClientRect(), c = el.querySelector('canvas').getBoundingClientRect();
         return { width: r.width, height: r.height, canvasWidth: c.width, canvasHeight: c.height, pageHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
       });
+      await page.evaluate(() => document.fonts.ready);
+      // getBoundingClientRect includes ancestor transforms. Measure layout after
+      // the finite route entrance, not halfway through its scale animation.
+      await chart.evaluate(async el => {
+        const entering = [];
+        for (let n = el; n; n = n.parentElement) {
+          entering.push(...n.getAnimations().filter(a => a.effect?.getComputedTiming().endTime < Infinity));
+        }
+        await Promise.allSettled(entering.map(a => a.finished));
+      });
       const first = await sample();
       await page.waitForTimeout(1500);
       const second = await sample();
@@ -34,6 +44,27 @@ let server, browser;
       assert(Math.abs(first.height - second.height) < 2 && Math.abs(first.pageHeight - second.pageHeight) < 2, `${document} ${width}: no growing resize loop`);
       assert(Math.abs(second.canvasWidth - second.width) < 5 && Math.abs(second.canvasHeight - second.height) < 5, `${document} ${width}: canvas fills chart`);
       assert(second.scrollWidth <= second.viewportWidth + 2, `${document} ${width}: no page-wide overflow`);
+      await page.getByRole('button', { name: 'Full screen chart', exact: true }).click();
+      await page.waitForSelector('.chart-card--full');
+      const close = page.getByRole('button', { name: 'Leave full screen', exact: true });
+      const full = await page.locator('.chart-card--full').boundingBox();
+      const exit = await close.boundingBox();
+      assert(full && Math.abs(full.width - width) <= 2 && Math.abs(full.height - height) <= 2,
+        `${document} ${width}×${height}: fullscreen uses the viewport`);
+      assert(exit && exit.x >= 0 && exit.y >= 0 && exit.x + exit.width <= width + 1 && exit.y + exit.height <= height + 1,
+        `${document} ${width}×${height}: exit stays on screen`);
+      await close.click();
+      await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.chart-card--full,html.is-chart-full,body.is-chart-full'));
+      // If the normal page is taller than the viewport, it accepts wheel input
+      // immediately after leaving fullscreen (not just programmatic scrollTo).
+      if (second.pageHeight > height + 5) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.mouse.move(2, height / 2);
+        await page.mouse.wheel(0, 150);
+        await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 3000 });
+        await page.mouse.wheel(0, -250);
+        await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 3000 });
+      }
     }
   }
   await page.route('**/api/journal/trades**', route => route.fulfill({ json: { count: 0, trades: [] } }));
@@ -49,5 +80,5 @@ let server, browser;
     });
     assert(rects.height >= 140 && rects.valueTop >= rects.top && rects.valueBottom <= rects.bottom, `${width}: empty journal result stays within its card`);
   }
-  console.log('OK — Classic and Bento chart sizes are stable; empty journal hero is visible');
+  console.log('OK — Classic and Bento charts fit phone through 4K viewports, exit fullscreen and restore page scroll; empty journal hero is visible');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => { await browser?.close(); server?.kill(); });

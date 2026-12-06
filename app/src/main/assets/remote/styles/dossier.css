@@ -2927,6 +2927,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   .chart-card:not(.chart-card--full) .chart-controls { grid-column: 1; flex: 1 1 100%; justify-content: flex-start; }
 }
 @media (max-width: 480px) {
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .topbar > .row { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  .topbar > .row .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .chart-card:not(.chart-card--full) .chart-commandbar .chart-toolbar__tools { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
   .chart-card.chart-card:not(.chart-card--full) { padding: 12px; }
   .chart-card .chart-topbar .chart-select { flex-basis: 104px; }
   .chart-card .chart-intervals { flex: 0 1 auto; min-width: 0; }

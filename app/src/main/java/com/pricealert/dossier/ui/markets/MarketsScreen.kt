@@ -2,13 +2,13 @@ package com.pricealert.dossier.ui.markets
 import com.pricealert.dossier.ui.theme.corner
 
 import com.pricealert.dossier.ui.components.BentoIcon
-import com.pricealert.dossier.ui.bento.BentoChartFullscreenReporter
 import com.pricealert.dossier.ui.bento.BentoGlyph
 
 import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -28,7 +28,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +91,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.pricealert.dossier.ui.theme.LocalBentoMode
+import com.pricealert.dossier.ui.theme.LocalDossier
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -422,7 +424,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var indicatorsOpen by remember { mutableStateOf(false) }
-    var fullscreenChart by remember { mutableStateOf(false) }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     // Pinned drawing tools: comma-separated ids in settings, read once here so the
     // card strip and the full-screen rail see the same list. This must stay in the
@@ -470,22 +471,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     // The chart card is the screen: it runs edge to edge while the page's own
     // lines keep the gutter, so the plot is never a stamp inside a margin.
     LazyColumn(
-        modifier = Modifier.fillMaxSize()
-            .graphicsLayer { alpha = if (fullscreenChart) 0f else 1f }
-            // An invisible page must not answer the finger: while the full-screen
-            // window owns the screen, a stray drag here would scroll a list the
-            // trader cannot see — and if the hide flag ever lingers, the page
-            // reads as frozen instead of ghost-scrolling.
-            .then(
-                if (fullscreenChart) Modifier.pointerInput(Unit) {
-                    awaitEachGesture {
-                        do {
-                            val event = awaitPointerEvent()
-                            event.changes.forEach { it.consume() }
-                        } while (event.changes.any { it.pressed })
-                    }
-                } else Modifier
-            ),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -552,7 +538,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                             focusedPane = 0
                         },
                         onIndicators = { indicatorsOpen = true },
-                        onFullscreenChange = { fullscreenChart = it },
                         onCandleAppearance = viewModel::updateCandleAppearance,
                         onSkin = viewModel::setChartSkin,
                         onBackground = viewModel::setChartBackground,
@@ -611,7 +596,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
 fun BentoChartWorkspace(
     viewModel: MarketsViewModel,
     modifier: Modifier = Modifier,
-    onFullscreenChange: (Boolean) -> Unit = {},
     onIndicators: (Int) -> Unit = {},
     onOpenChartStyle: () -> Unit = {},
     initialFullscreen: Boolean = false,
@@ -673,7 +657,6 @@ fun BentoChartWorkspace(
                 },
                 onIndicators = { onIndicators(focusedPane) },
                 onOpenChartStyle = onOpenChartStyle,
-                onFullscreenChange = onFullscreenChange,
                 actions = viewModel.chartActions,
                 onCandleAppearance = viewModel::updateCandleAppearance,
                 onSkin = viewModel::setChartSkin,
@@ -861,31 +844,15 @@ private fun paneSnapshot(index: Int, primary: ChartSnapshot, extra: List<Trading
 
 @Composable
 private fun CardSurfaceShell(
-    bentoFrame: Boolean,
     topControls: @Composable ColumnScope.() -> Unit,
     plotControls: @Composable ColumnScope.() -> Unit,
 ) {
-    if (bentoFrame) {
-        val b = Dossier.bento
-        Column(Modifier.fillMaxWidth()) {
-            // The card runs edge to edge on a phone, so the rows above the plot
-            // keep their own gutter while the plot reaches the card's corners.
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { topControls() }
-            Spacer(Modifier.height(10.dp))
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(Dossier.corner(28.dp))
-                    .background(b.surface)
-                    .border(1.dp, b.hairline, Dossier.corner(28.dp))
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                content = plotControls,
-            )
-        }
-    } else {
+    // Use the compact Classic chart geometry in either shell. Keep the host's
+    // palette and scope the override to this card, not the rest of Markets.
+    CompositionLocalProvider(LocalDossier provides Dossier.colors, LocalBentoMode provides false) {
         DossierCard(modifier = Modifier.fillMaxWidth()) {
             // DossierCard's content is receiverless; supply the ColumnScope
-            // required by both slots just as the Bento branch does.
+            // required by both chart slots.
             Column(Modifier.fillMaxWidth()) {
                 topControls()
                 Spacer(Modifier.height(8.dp))
@@ -907,7 +874,6 @@ private fun MarketCard(
     onIndicators: () -> Unit,
     /** Bento opens the chart style page; Classic keeps its dialog. */
     onOpenChartStyle: () -> Unit = {},
-    onFullscreenChange: (Boolean) -> Unit,
     /** One-shot commands from Bento's compact quick-action row. */
     actions: Flow<ChartCommand> = emptyFlow(),
     onCandleAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
@@ -1015,15 +981,22 @@ private fun MarketCard(
     }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol, initialFullscreen) { mutableStateOf(initialFullscreen) }
-    // The page behind hides while this window owns the screen. The remember key
-    // above is keyed on the instrument, so a switch recreates the flag *without*
-    // running `setFullscreen` — and the page used to stay invisible afterwards,
-    // a blank chart page with no Backtest or Alert line buttons until the trader
-    // left it. Resync the parent from the value itself, every time it moves.
-    LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }
+    var landscapeRequested by remember(market.symbol, initialFullscreen) { mutableStateOf(false) }
     fun setFullscreen(open: Boolean) {
         fullscreen = open
-        onFullscreenChange(open)
+        if (!open) landscapeRequested = false
+    }
+    val openLandscape: () -> Unit = {
+        landscapeRequested = true
+        setFullscreen(true)
+    }
+    if (fullscreen && landscapeRequested) {
+        val activity = remember(context) { context.findActivity() }
+        DisposableEffect(activity) {
+            val previous = activity?.requestedOrientation
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose { if (activity != null && previous != null) activity.requestedOrientation = previous }
+        }
     }
     // Every "chart style" entry point shares one behaviour: Bento exits full
     // screen and opens the chart style page (the old colour dialog is gone from
@@ -1516,8 +1489,6 @@ private fun MarketCard(
     }
     if (fullscreen) ImmersiveSystemBars()
 
-    val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(380f).dp else chartHeight
-
     // The card names its feed at the end of the timeframe row, the line that
     // already carries the instrument's candle width: a state lamp, no reload
     // button — the chart page keeps none, in either skin or window. Classic
@@ -1531,7 +1502,6 @@ private fun MarketCard(
 
     // ── The card: mode 1 of three ─────────────────────────────────────────────
     CardSurfaceShell(
-        bentoFrame = bentoFrame,
         topControls = {
             if (!bentoFrame) {
                 ChartCardHeader(online = market.online)
@@ -1562,99 +1532,27 @@ private fun MarketCard(
         },
         plotControls = {
             // The command strip: history + appearance on the left, undo/redo + pencil on the right.
-            val b = if (bentoFrame) Dossier.bento else null
             Row(
-                Modifier.then(
-                    if (b == null) {
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(Dossier.corner(10.dp))
-                            .background(palette.bone.copy(alpha = 0.045f))
-                            .border(1.dp, palette.line, Dossier.corner(10.dp))
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    } else {
-                        Modifier.fillMaxWidth()
-                    }
-                ),
+                Modifier.fillMaxWidth()
+                    .clip(Dossier.corner(10.dp))
+                    .background(palette.bone.copy(alpha = 0.045f))
+                    .border(1.dp, palette.line, Dossier.corner(10.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChartBarsSelect(
-                    bars = chart.requestedBars,
-                    onBars = onBars,
-                    bordered = bentoFrame,
-                )
-                Spacer(Modifier.width(if (b != null) 6.dp else 2.dp))
-                if (b != null) {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(b.surface2)
-                            .border(1.dp, b.hairline, CircleShape)
-                            .clickable { openStyle() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChartBarMark("sliders", size = 16.dp, tint = b.inkSoft)
-                    }
-                } else {
-                    ChartIconButton(
-                        icon = "sliders",
-                        contentDescription = "Chart appearance",
-                        onClick = { openStyle() },
-                    )
-                }
+                ChartBarsSelect(bars = chart.requestedBars, onBars = onBars, bordered = false)
+                Spacer(Modifier.width(2.dp))
+                ChartIconButton(icon = "sliders", contentDescription = "Chart appearance", onClick = { openStyle() })
+                ChartIconButton(icon = "landscape", contentDescription = "Open chart in landscape", onClick = openLandscape)
                 Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.then(
-                        if (b != null) {
-                            Modifier
-                                .clip(Dossier.corner(999.dp))
-                                .background(b.surface2)
-                                .border(1.dp, b.hairline, Dossier.corner(999.dp))
-                                .padding(horizontal = 4.dp, vertical = 3.dp)
-                        } else Modifier
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (b != null) 2.dp else 0.dp),
-                ) {
-                    ChartIconButton(
-                        icon = "undo",
-                        contentDescription = "Undo drawing",
-                        onClick = { onUndoDrawing(drawingKey) },
-                        size = if (b != null) 30.dp else 32.dp,
-                    )
-                    ChartIconButton(
-                        icon = "redo",
-                        contentDescription = "Redo drawing",
-                        onClick = { onRedoDrawing(drawingKey) },
-                        size = if (b != null) 30.dp else 32.dp,
-                    )
-                    if (b != null) {
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(if (toolsOpen || tool != DrawingTool.NONE) b.violet else b.accent)
-                                .clickable { toolsOpen = !toolsOpen },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ChartBarMark(
-                                "pencil",
-                                size = 15.dp,
-                                tint = if (toolsOpen || tool != DrawingTool.NONE) b.onViolet else b.onAccent,
-                            )
-                        }
-                    } else {
-                        // The pencil is the way into the tool rail — its pressed state is the
-                        // rail's own visibility, so the two can never disagree.
-                        ChartIconButton(
-                            icon = "pencil",
-                            contentDescription = if (toolsOpen) "Close the drawing tools" else "Drawing tools",
-                            onClick = { toolsOpen = !toolsOpen },
-                            active = toolsOpen || tool != DrawingTool.NONE,
-                        )
-                    }
-                }
+                ChartIconButton(icon = "undo", contentDescription = "Undo drawing", onClick = { onUndoDrawing(drawingKey) })
+                ChartIconButton(icon = "redo", contentDescription = "Redo drawing", onClick = { onRedoDrawing(drawingKey) })
+                ChartIconButton(
+                    icon = "pencil",
+                    contentDescription = if (toolsOpen) "Close the drawing tools" else "Drawing tools",
+                    onClick = { toolsOpen = !toolsOpen },
+                    active = toolsOpen || tool != DrawingTool.NONE,
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -1665,18 +1563,6 @@ private fun MarketCard(
                     expanded = indicatorListExpanded,
                 )
                 Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.then(
-                        if (b != null) {
-                            Modifier
-                                .clip(Dossier.corner(999.dp))
-                                .background(b.surface2)
-                                .border(1.dp, b.hairline, Dossier.corner(999.dp))
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                        } else Modifier
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                 Box {
                     ChartIconButton(
                         icon = "columns",
@@ -1717,7 +1603,6 @@ private fun MarketCard(
                     onClick = { setFullscreen(true) },
                 )
             }
-        }
 
         Spacer(Modifier.height(8.dp))
         val legendBar = (if (replaying) replayCandles else chart.candles).lastOrNull()
@@ -1736,7 +1621,7 @@ private fun MarketCard(
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
         ChartSnapshotCaptureArea(
             controller = journalChartCapture,
-            modifier = Modifier.fillMaxWidth().height(effectiveChartHeight).onSizeChanged { chartSize = it },
+            modifier = Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it },
         ) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools and the
@@ -1787,7 +1672,7 @@ private fun MarketCard(
                 PriceChart(
                     candles = if (replaying) replayCandles else chart.candles,
                     precision = marketMeta.fixed,
-                    modifier = Modifier.fillMaxWidth().height(effectiveChartHeight),
+                    modifier = Modifier.fillMaxWidth().height(chartHeight),
                     layers = indicators,
                     resetKey = if (replaying) "replay-${market.symbol}-${replay?.timeframe}" else market.symbol + railInterval,
                     viewportKey = market.symbol,
@@ -1988,6 +1873,7 @@ private fun MarketCard(
 
     if (fullscreen) {
         FullscreenChartDialog(
+            onLandscape = openLandscape,
             market = market,
             barReveal = replaying,
             chart = if (replaying && replay != null) chart.copy(
@@ -3111,6 +2997,7 @@ private val ChartDrawingTools: List<Pair<DrawingTool, String>> = listOf(
 
 @Composable
 private fun FullscreenChartDialog(
+    onLandscape: () -> Unit,
     market: MarketUi,
     chart: ChartSnapshot,
     precision: Int,
@@ -3234,14 +3121,6 @@ private fun FullscreenChartDialog(
         // Landscape has far less height: shrink the timeframe row and the close tile so
         // the plot keeps the room instead of the chrome eating a third of the screen.
         val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-        // The dialog owns the window in both UIs, so the document underneath has to
-        // stop painting its own header while it is open — in landscape the header
-        // sat over the chart's top-left corner instead of being covered by it.
-        val reportFullscreen = if (bentoMode) BentoChartFullscreenReporter() else null
-        LaunchedEffect(Unit) { reportFullscreen?.invoke(true) }
-        // Bento's own page colour, not Classic's palette: in Bento the two differ,
-        // and the window was showing Classic's background where the dialog's own
-        // colour did not reach.
         val closeSize = if (landscape) 34.dp else 38.dp
         // The close tile is the window's corner control, not the last chip of the
         // timeframe pill: inside the pill it sat *within* the scrolling row, so it
@@ -3264,6 +3143,7 @@ private fun FullscreenChartDialog(
                         // the row stays compact so the candles keep the height.
                         compact = true,
                     )
+                    if (!landscape) ChartIconButton(icon = "landscape", contentDescription = "Rotate chart to landscape", onClick = onLandscape)
                     Spacer(Modifier.width(8.dp))
                     if (b != null) {
                         com.pricealert.dossier.ui.bento.BentoCornerClose(

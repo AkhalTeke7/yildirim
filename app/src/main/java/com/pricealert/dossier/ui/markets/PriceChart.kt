@@ -241,6 +241,7 @@ internal fun PriceChart(
         }
     }
 
+    val fullscreenPlot = LocalFullscreenPlot.current
     val total = candles.size
 
     // Key by timestamp, not list size: a rolling chart window can stay full.
@@ -924,7 +925,7 @@ internal fun PriceChart(
             .clipToBounds()
             // Restart after an empty/partial feed gains bars so the gesture
             // scope does not keep the old candle count after a timeframe switch.
-            .pointerInput(resetKey, tool, onPlaceAlert != null, total, hasPanes) {
+            .pointerInput(resetKey, tool, onPlaceAlert != null, total, hasPanes, fullscreenPlot) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     chartFocus.requestFocus()
@@ -1001,7 +1002,12 @@ internal fun PriceChart(
                         do {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: return
-                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) panned = true
+                            val drag = change.position - down.position
+                            if (!fullscreenPlot && !panned && change.pressed) {
+                                if (drag.getDistance() <= viewConfiguration.touchSlop) continue
+                                if (abs(drag.y) > abs(drag.x) || change.isConsumed) return
+                            }
+                            if (drag.getDistance() > viewConfiguration.touchSlop) panned = true
                             if (panned) {
                                 val dx = change.position.x - change.previousPosition.x
                                 val dy = change.position.y - change.previousPosition.y
@@ -1171,7 +1177,14 @@ internal fun PriceChart(
                             event.changes.forEach { it.consume() }
                         } else if (pressed.size == 1 && !pinching) {
                             val change = pressed.first()
-                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) chartMoved = true
+                            val drag = change.position - down.position
+                            if (!chartMoved && mode == GESTURE_BODY && !fullscreenPlot) {
+                                // Wait without consuming: the scrolling parent gets the
+                                // entire vertical swipe. Once horizontal, keep ownership.
+                                if (drag.getDistance() <= viewConfiguration.touchSlop) continue
+                                if (abs(drag.y) > abs(drag.x) || change.isConsumed) return@awaitEachGesture
+                            }
+                            if (drag.getDistance() > viewConfiguration.touchSlop) chartMoved = true
                             val dx = change.position.x - change.previousPosition.x
                             val dy = change.position.y - change.previousPosition.y
                             when (mode) {

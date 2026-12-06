@@ -67,8 +67,8 @@ for needle in ("\n.b-instrument-search__wrap {", "\n.b-instrument-search {", "\n
 # --- classic: the field lives inside the instrument control ------------------
 check("const instrumentSearchInput = el('input', { type: 'search', class: 'chart-instrument__search',",
       markets_view, "classic search field")
-check("el('span', { class: 'chart-instrument__control' }, instrumentSearchInput, instrumentSelect)",
-      markets_view, "the control carries the field and the select")
+check("el('div', { class: 'chart-instrument__control' }, instrumentPicker)", markets_view, "the control mounts the picker")
+check("instrumentSearchInput, instrumentOptions), instrumentSelect)", markets_view, "the picker carries the search and selection")
 check("`${pair.pair || ''} ${pair.symbol || ''} ${pair.kind || ''}`.toLowerCase().includes(query)",
       markets_view, "name, symbol and family are one haystack")
 check("onChange: (e) => { clearInstrumentQuery(); openChart({ symbol: e.target.value }); }", markets_view,
@@ -96,6 +96,12 @@ check("meta.kind.name.lowercase().contains(wanted)", chart_modes,
 check("val shown = TRACKED_PAIRS.filter { meta ->", chart_modes, "the rows come from the filtered set")
 check("\"No matching instrument\",", chart_modes, "a dead end is said in words")
 check("onDismissRequest = { open = false; query = \"\" }", chart_modes, "closing the menu clears the query")
+
+picker = chart_modes.split("internal fun ChartMarketSelect(", 1)[1].split("internal val BAR_CHOICES_LIST", 1)[0]
+menu = picker.split("DropdownMenu(", 1)[1]
+check("modifier = Modifier.heightIn(max = 400.dp)", menu, "bounded market popup")
+if ".verticalScroll(" in menu or "LazyColumn(" in menu:
+    problems.append("Market menu must have one vertical scroll owner (DropdownMenu itself)")
 
 if problems:
     for line in problems:

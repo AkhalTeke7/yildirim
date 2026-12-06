@@ -283,7 +283,7 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   // note anchor even when the pointer is nowhere near it.
   const noteMarker = document.createElement('button');
   noteMarker.type = 'button'; noteMarker.className = 'chart-note-marker';
-  noteMarker.textContent = '+'; noteMarker.hidden = true;
+  noteMarker.hidden = true;
   noteMarker.setAttribute('aria-label', 'Edit note on selected drawing');
   noteMarker.addEventListener('pointerdown', e => e.stopPropagation());
   noteMarker.addEventListener('click', e => { e.stopPropagation(); if (selectedId) editAttachedNote(selectedId); });
@@ -293,6 +293,7 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     const anchor = d && noteLayout(d);
     noteMarker.hidden = !anchor;
     if (!anchor) return;
+    noteMarker.style.color = style.legendTitle || style.axisText;
     const { hit } = anchor, { plot } = geometry;
     // Don't cover an existing label: sit at its trailing edge instead.
     const x = d.note ? (hit.right + 24 <= plot.right ? hit.right + 12 : hit.left - 12) : anchor.x;

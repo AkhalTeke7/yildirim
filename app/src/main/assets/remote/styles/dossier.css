@@ -4266,5 +4266,10 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .journal-note p { color: inherit; }
 .chart-pinned-tool__action { touch-action: none; user-select: none; -webkit-touch-callout: none; }
 .chart-pinned-tool.is-reordering { outline: 2px solid var(--accent); border-radius: 8px; cursor: grabbing; }
-.chart-note-marker { position:absolute; z-index:9; transform:translate(-50%,-50%); width:22px; height:22px; display:grid; place-items:center; padding:0; border-radius:50%; border:1px solid var(--accent); background:var(--panel); color:var(--bone); font:600 17px/1 sans-serif; cursor:pointer; }
+/* Blink the ink, not the button: the note target stays clickable throughout. */
+.chart-note-marker { position:absolute; z-index:9; transform:translate(-50%,-50%); width:22px; height:22px; display:grid; place-items:center; padding:0; border:0; background:transparent; cursor:text; }
+.chart-note-marker::before { content:''; width:18px; border-top:2px dashed currentColor; animation:chart-note-blink 1.4s step-end infinite; }
+@keyframes chart-note-blink { 50% { opacity:.25; } }
+.chart-note-marker:focus-visible { outline:1px solid currentColor; outline-offset:1px; }
+@media (prefers-reduced-motion: reduce) { .chart-note-marker::before { animation:none; } }
 .chart-note-marker[hidden], .chart-card:not(.chart-card--split) .chart-layout-save { display:none !important; }

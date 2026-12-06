@@ -168,6 +168,18 @@ internal fun PriceChart(
     val bentoMode = Dossier.bentoMode
     val bentoPalette = if (bentoMode) Dossier.bento else null
     val skin = rememberChartSkin(skinId, backgroundColor)
+    val noteAnchorId = selectedDrawingIds.singleOrNull()?.takeIf { id ->
+        !suppressPositionPriceLabels && tool == DrawingTool.NONE && drawings.any { it.id == id && it.tool in attachedNoteTools }
+    }
+    var anchorDimmed by remember(noteAnchorId) { mutableStateOf(false) }
+    LaunchedEffect(noteAnchorId) {
+        if (noteAnchorId != null && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            while (true) {
+                kotlinx.coroutines.delay(700L)
+                anchorDimmed = !anchorDimmed
+            }
+        }
+    }
     // Bento's lime/rose pair is a stand-in for "no candle choice yet", never an
     // override: a saved Ink pair, a picked preset or one edited swatch is a choice
     // and keeps its own colours. See `automaticBentoCandles`.
@@ -1366,7 +1378,7 @@ internal fun PriceChart(
                     positionTraceCache[key]
                 } else null
                 drawOneDrawing(
-                    showNoteAnchor = selectedDrawingIds.singleOrNull() == drawing.id && tool == DrawingTool.NONE && drawing.tool in attachedNoteTools,
+                    noteAnchorInk = if (drawing.id == noteAnchorId) skin.axisText.copy(alpha = if (anchorDimmed) 0.25f else 1f) else null,
                     noteTypeface = drawing.noteStyle?.typeface(context),
                     drawing = drawing,
                     candles = candles,
@@ -1759,7 +1771,7 @@ private val attachedNoteTools = setOf(DrawingTool.TREND, DrawingTool.RAY, Drawin
     DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
-    showNoteAnchor: Boolean,
+    noteAnchorInk: Color?,
     noteTypeface: Typeface?,
     drawing: ChartDrawing,
     candles: List<Candle>,
@@ -1990,7 +2002,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         }
         else -> Unit
     }
-    if (drawing.note.isNotBlank() || showNoteAnchor) {
+    if (drawing.note.isNotBlank() || noteAnchorInk != null) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = drawing.noteStyle?.color?.let { android.graphics.Color.parseColor(it) } ?: drawingColor.toArgb()
             textSize = (drawing.noteStyle?.fontSize ?: 12).sp.toPx()
@@ -2011,7 +2023,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             else -> 0f
         }
         lines.forEachIndexed { index, line ->
-            val textWidth = if (showNoteAnchor && drawing.note.isBlank()) 20.dp.toPx() else paint.measureText(line)
+            val textWidth = if (noteAnchorInk != null && drawing.note.isBlank()) 20.dp.toPx() else paint.measureText(line)
             val noteX = if (drawing.tool == DrawingTool.VLINE) {
                 val lineX = xOf(drawing.t1)
                 when (horizontal) { "left" -> lineX - textWidth - 6.dp.toPx(); "right" -> lineX + 6.dp.toPx(); else -> lineX - textWidth / 2f }
@@ -2027,7 +2039,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             }
             val baseline = noteY + lineHeight * (index - anchorLine)
             drawContext.canvas.nativeCanvas.drawText(line, noteX, baseline, paint)
-            if (showNoteAnchor && index == 0) {
+            if (noteAnchorInk != null && index == 0) {
                 val radius = 9.dp.toPx()
                 val x = when {
                     drawing.note.isBlank() -> noteX + textWidth / 2
@@ -2035,10 +2047,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                     else -> noteX - radius
                 }
                 val centre = Offset(x, baseline + (paint.ascent() + paint.descent()) / 2)
-                drawCircle(Color.DarkGray, radius, centre)
-                val arm = 4.dp.toPx()
-                drawLine(Color.White, centre - Offset(arm, 0f), centre + Offset(arm, 0f), 1.5.dp.toPx())
-                drawLine(Color.White, centre - Offset(0f, arm), centre + Offset(0f, arm), 1.5.dp.toPx())
+                val halfLine = Offset(radius, 0f)
+                drawLine(noteAnchorInk, centre - halfLine, centre + halfLine, 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
             }
         }
     }

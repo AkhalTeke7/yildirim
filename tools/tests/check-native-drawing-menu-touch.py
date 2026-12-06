@@ -7,7 +7,7 @@ screen = (root / 'markets/MarketsScreen.kt').read_text()
 icons = (root / 'components/LineIcons.kt').read_text()
 assert chart.count('if (completed && !moved && !multiTouch) drawingMenuRequestState(') == 2
 assert 'onDrawingMenuRequested = { drawingMenuOpen = true }' in screen
-assert 'onDrawingMenuRequested = onDrawingMenuRequested' in screen
+assert 'onDrawingMenuRequested = selection.onDrawingMenuRequested' in screen
 assert 'drawingMenuOpen && selectedDrawings.size > 1' in screen
 assert 'drawingMenuOpen && selectedDrawing != null' in screen
 assert 'drawingMenuOpen && selected.size > 1' in screen

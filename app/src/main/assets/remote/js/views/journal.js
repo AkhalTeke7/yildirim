@@ -1,3 +1,4 @@
+import { journalDate } from '../journal-date.js';
 import { t } from '../i18n.js';
 /**
  * Journal — trades, strategies, the Analyze numbers and the JSON backup.
@@ -75,7 +76,7 @@ export default async function journalView(ctx, container, feature) {
     scopeCreateRoot,
     card({ title: 'Net result · All time', rune: '𐰴' }, statsRoot),
     card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot),
-    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, filterRoot, searchField),
+    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, searchField, filterRoot),
     card({ title: 'Trades', rune: '𐰴', actions: el('div', { class: 'row' }, backupRoot, addButton()) }, listRoot));
 
   async function load() {
@@ -253,7 +254,7 @@ function toneOfValue(value) {
     ].filter(Boolean))].sort();
 
     const pick = (label, options, value, onPick) => field({ label, options, value, onChange: onPick });
-    const date = (label, value, onPick) => field({ label, type: 'date', value, onChange: onPick });
+    const date = (label, value, onPick) => journalDate(label, value, day => { onPick(day); renderFilters(); }, label === 'From' ? { max: filterTo } : { min: filterFrom });
 
     render(filterRoot,
       el('div', { class: 'journal-filters__grid' },
@@ -277,7 +278,7 @@ function toneOfValue(value) {
         })),
       el('div', { class: 'journal-filters__foot' },
         mono('pair: eurusd · tag: breakout · strategy: retest · dir: long · note: "two words" · -news'),
-        button('Clear', {
+        button('Clear filters', {
           variant: 'quiet',
           onClick: () => {
             filterPair = ''; filterOutcome = ''; filterDirection = ''; filterStrategy = '';

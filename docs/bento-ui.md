@@ -1449,7 +1449,7 @@ browser's rail wears it, instead of two sets drifting apart per skin.
 
 Touching a drawing follows one rule: **a drawing arms before it edits**. One tap
 selects it and shows its handles, so the very next drag on a handle resizes it;
-a second tap inside the double-tap window opens the menu for colour and style.
+a stationary tap on that selection opens the menu for colour and style, without a timing window.
 Until a drawing is armed, a stray finger cannot deform it — an unselected
 drawing takes the tap only, and a drag on it pans the chart exactly like a drag
 on empty plot (`armDrawing` in `PriceChart`). `check-native-drawing-menu-touch.py`

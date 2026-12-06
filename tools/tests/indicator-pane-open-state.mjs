@@ -40,6 +40,7 @@ const layouts = [
   { id: 'grid', label: 'Four panels', count: 4, rows: 2, columns: 2 },
 ];
 let layout = 'single';
+let noStudies = false;
 
 const payload = () => ({
   layout,
@@ -55,7 +56,7 @@ const listeners = new Map();
 const ctx = { features: [], bus: { on: (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); } } };
 api.get = async (path) => {
   if (path === '/api/markets/panes') return payload();
-  if (path.startsWith('/api/indicators/chart')) return { attached: [{ id: 'ob', title: 'Order Block', visible: true }] };
+  if (path.startsWith('/api/indicators/chart')) return { attached: noStudies ? [] : [{ id: 'ob', title: 'Order Block', visible: true }] };
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold', symbol: 'XAUUSD' }] };
   if (path.endsWith('/chart')) return { ...onePane[0], status: 'Live', intervals: [{ value: '1', label: '1M' }] };
   if (path.endsWith('/skins')) return { skins: [] };
@@ -151,5 +152,12 @@ const disposeThird = await markets(ctx, host, {});
 await new Promise(resolve => setTimeout(resolve, 900));
 assert(lists()[0].classList.contains('is-collapsed'), 'closed state is also persisted');
 assert(!lists()[2].classList.contains('is-collapsed'), 'closing primary does not change another pane');
+noStudies = true;
+listeners.get('indicators.changed')();
+await new Promise(resolve => setTimeout(resolve, 900));
+for (const list of lists()) {
+  assert(list.querySelector('[aria-label^="Add indicators"]'));
+  assert(list.classList.contains('is-collapsed'), 'even an expanded pane shrinks when its last indicator disappears');
+}
 disposeThird();
 console.log('OK — indicator list state survives timeframe, layout changes and navigation per pane');

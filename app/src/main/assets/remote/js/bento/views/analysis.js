@@ -1,3 +1,4 @@
+import { journalDate } from '../../journal-date.js';
 /** Analyze uses the phone's statistics, presented in the phone's Bento cards.
  * The browser never invents a curve, strategy, result or calendar entry. */
 import { region, renderWorkspace } from '../desktop.js';
@@ -58,7 +59,7 @@ export default async function analysisView(ctx) {
   // available here, but must be an explicit choice rather than a hidden mismatch.
   let days = 0;
   let journal = 'live';
-  let pair = '', outcome = '', strategy = '', search = '';
+  let pair = '', outcome = '', strategy = '', search = '', from = '', to = '';
   let tab = normalTab(ctx.parts?.[0]);
   let stats = {}, trades = [], folders = [], strategies = [], pairs = [];
   let month = new Date().getMonth(), year = new Date().getFullYear();
@@ -71,7 +72,7 @@ export default async function analysisView(ctx) {
     page.setAttribute('aria-busy', 'true');
     try {
       const [statsPayload, tradePayload, folderPayload, strategyPayload, pairPayload] = await Promise.all([
-        getStats({ days: days || '', journal, pair, outcome, strategy, search }),
+        getStats({ days: days || '', journal, pair, outcome, strategy, search, from, to }),
         getTrades(), getFolders(), getStrategies(), getJournalPairs(),
       ]);
       if (disposed || ticket !== generation) return;
@@ -109,7 +110,8 @@ export default async function analysisView(ctx) {
     const since = days ? localDate(threshold) : '';
     return trades.filter((trade) => {
       if (journal !== 'all' && trade.journal !== journal) return false;
-      if (since && tradeDate(trade) < since) return false;
+      const date = tradeDate(trade);
+      if ((since && date < since) || (from && date < from) || (to && date > to)) return false;
       if (pair && trade.pair !== pair) return false;
       if (outcome && tradeOutcome(trade) !== outcome) return false;
       const names = Array.isArray(trade.strategies) && trade.strategies.length
@@ -140,7 +142,13 @@ export default async function analysisView(ctx) {
       { label: 'Strategy', options: [{ id: '', label: 'All strategies' }, ...strategies.map(name => ({ id: name, label: name }))], value: strategy, onChange: value => { strategy = value; requestReload(); } },
     ] });
     searchInput = bar.inputEl;
-    return bar;
+    return el('div', { class: 'b-journal-filter-area' }, bar,
+      el('div', { class: 'b-filter-bar b-journal-filter-area__extra' },
+        journalDate('From', from, day => { from = day; requestReload(); }, { max: to }),
+        journalDate('To', to, day => { to = day; requestReload(); }, { min: from }),
+        el('button', { type: 'button', class: 'b-filter-bar__select journal-filter-reset', text: 'Clear filters', onClick: () => {
+          pair = outcome = strategy = search = from = to = ''; requestReload();
+        } })));
   }
   function overview() {
     const model = equityModel(matchingTrades(), trades);

@@ -114,7 +114,7 @@ pick(sortSelect, 'best');
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
 assert(root.textContent.includes('1 of 1'));
 pick(pairSelect, '');
-const clear = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Clear');
+const clear = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Clear filters');
 assert(clear, 'the bar can be cleared in one go');
 clear.click();
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);

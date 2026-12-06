@@ -20,13 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.Composable
@@ -890,7 +890,7 @@ internal fun ChartToolRail(
     // rail scrolls. Window coordinates minus the rail's own origin survive scrolling.
     var boxOrigin by remember { mutableStateOf(Offset.Zero) }
     val groupY = remember { mutableStateMapOf<String, Float>() }
-    Box(modifier.onGloballyPositioned { boxOrigin = it.positionInWindow() }) {
+    Box(modifier.zIndex(if (openGroup != null) 1f else 0f).onGloballyPositioned { boxOrigin = it.positionInWindow() }) {
         Column(
             Modifier
                 .width(48.dp)
@@ -956,15 +956,17 @@ internal fun ChartToolRail(
         }
         val open = groups.firstOrNull { it.id == openGroup }
         if (open != null) {
-            // Subtract the rail's origin at read time so the anchor is correct no matter
-            // which onGloballyPositioned callback (the box's or the button's) ran first.
-            val y = (groupY[open.id] ?: boxOrigin.y) - boxOrigin.y
+            // Include the side panel in the measured hit area: offset alone drew
+            // the last buttons past their parent, where taps went to the canvas.
             RailFlyout(
                 group = open,
                 tool = tool,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset { IntOffset(56.dp.roundToPx(), y.roundToInt()) },
+                modifier = Modifier.padding(start = 56.dp).layout { measurable, constraints ->
+                    val panel = measurable.measure(constraints)
+                    val anchor = ((groupY[open.id] ?: boxOrigin.y) - boxOrigin.y).roundToInt()
+                    val top = anchor.coerceIn(0, constraints.maxHeight - panel.height)
+                    layout(panel.width, top + panel.height) { panel.placeRelative(0, top) }
+                },
             ) { picked -> onTool(picked); openGroup = null }
         }
     }

@@ -670,7 +670,7 @@ internal fun JournalBentoCard(
     val rawPnl = journalPnl(trade.pnl).takeIf { outcome in DECIDED_OUTCOMES }
     val pnlText = rawPnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—"
     val strategies = journalStrategies(trade)
-    val slots = remember(trade.imagesJson, trade.imagePath) { journalImageSlots(trade).take(3) }
+    val slots = remember(trade.imagesJson, trade.imagePath) { journalImageSlots(trade) }
     val filled = slots.count { it != null }
     val names = listOf("1 MIN", "15 MIN", "1 H")
     var chartIndex by remember(trade.id) { mutableStateOf(0) }
@@ -838,6 +838,14 @@ internal fun JournalBentoCard(
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().clip(Dossier.corner(14.dp)).background(panel).padding(12.dp)) {
+                JournalSmallLabel("NOTES", Color.White.copy(alpha = 0.7f))
+                Spacer(Modifier.height(4.dp))
+                Text(trade.note.ifBlank { "—" }, Modifier.fillMaxWidth(), fontFamily = Dossier.fonts.vazirmatn,
+                    fontSize = 14.sp, lineHeight = 22.sp, color = Color.White,
+                    textAlign = if (isPersianText(trade.note)) TextAlign.Right else TextAlign.Left)
+            }
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(skin.ink.copy(alpha = 0.18f)))
             Spacer(Modifier.height(14.dp))
@@ -845,7 +853,7 @@ internal fun JournalBentoCard(
                 JournalSmallLabel("CHARTS · $filled", skin.ink.copy(alpha = 0.62f))
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "0${chartIndex + 1} / 03",
+                    "0${chartIndex + 1} / 0${slots.size}",
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 10.sp,
                     letterSpacing = 1.sp,
@@ -857,7 +865,7 @@ internal fun JournalBentoCard(
                     "Previous chart",
                     panel,
                     skin.ink,
-                    { chartIndex = (chartIndex + 2) % 3 },
+                    { chartIndex = (chartIndex + slots.size - 1) % slots.size },
                     size = 34.dp,
                 )
                 Spacer(Modifier.width(6.dp))
@@ -866,13 +874,13 @@ internal fun JournalBentoCard(
                     "Next chart",
                     b.accent,
                     b.onAccent,
-                    { chartIndex = (chartIndex + 1) % 3 },
+                    { chartIndex = (chartIndex + 1) % slots.size },
                     size = 34.dp,
                 )
             }
             Spacer(Modifier.height(13.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                JournalSmallLabel("0${chartIndex + 1} · ${names[chartIndex]}", skin.ink.copy(alpha = 0.66f))
+                JournalSmallLabel("0${chartIndex + 1} · ${image?.caption?.ifBlank { null } ?: names.getOrElse(chartIndex) { "CHART" }}", skin.ink.copy(alpha = 0.66f))
                 Spacer(Modifier.weight(1f))
                 if (image?.src?.startsWith("http", ignoreCase = true) == true) {
                     JournalCircle(
@@ -930,27 +938,13 @@ internal fun JournalBentoCard(
             }
             Spacer(Modifier.height(9.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                JournalSmallLabel(listOf("1M", "15M", "1H")[chartIndex], skin.ink.copy(alpha = 0.70f))
+                JournalSmallLabel(image?.caption?.ifBlank { null } ?: names.getOrElse(chartIndex) { "CHART" }, skin.ink.copy(alpha = 0.70f))
                 Spacer(Modifier.weight(1f))
-                JournalChartDots(chartIndex, 3, cardAccent, skin.ink.copy(alpha = 0.30f))
+                JournalChartDots(chartIndex, slots.size, cardAccent, skin.ink.copy(alpha = 0.30f))
             }
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(skin.ink.copy(alpha = 0.18f)))
             Spacer(Modifier.height(14.dp))
-            JournalSmallLabel("NOTES", skin.ink.copy(alpha = 0.62f))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                trade.note.ifBlank { "—" }.singleLineDisplay(),
-                Modifier.fillMaxWidth(),
-                fontFamily = Dossier.fonts.spaceGrotesk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                color = skin.ink,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (isPersianText(trade.note)) TextAlign.Right else TextAlign.Left,
-            )
             if (showActions) {
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -390,14 +390,16 @@ export default async function newsView(ctx) {
       : '';
     const loading = phase === 'loading' && !events.length;
 
+    const headingActions = () => el('div', { class: 'b-row b-row--tight' },
+          followCalendar ? null : btn('This week', { sm: true, variant: 'ghost', icon: 'refresh', onClick: backToThisWeek }),
+          circleBtn('refresh', { label: 'Refresh calendar', size: 'sm', onClick: () => { if (phase !== 'loading') load(true); } }));
+    ctx.headerActions?.replaceChildren(headingActions());
     renderWorkspace(page, 'news',
       region('heading', titleRow('Weekly events', {
         // The three-dot "Calendar tools" kebab is gone: its refresh row was a
         // twin of the refresh circle, and jumping back to the live week is a
         // single honest button that only appears while another week is open.
-        right: el('div', { class: 'b-row b-row--tight' },
-          followCalendar ? null : btn('This week', { sm: true, variant: 'ghost', icon: 'refresh', onClick: backToThisWeek }),
-          circleBtn('refresh', { label: 'Refresh calendar', size: 'sm', onClick: () => { if (phase !== 'loading') load(true); } })),
+        right: el('span', { class: ctx.headerActions ? 'b-handset-heading-actions' : '' }, headingActions()),
       })),
       region('week', tile({ tone: 'violet', wide: true, art: 'news', pad: 'lg', class: 'b-news-week-card' },
         mono('01 // WEEK', 'b-news-week__kicker'),

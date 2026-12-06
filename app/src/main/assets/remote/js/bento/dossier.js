@@ -225,7 +225,7 @@ export function dossierContent(trade, actions = {}) {
       tile({ tone: 'teal', pad: 'lg', class: 'b-dossier-note',
         attrs: { 'aria-label': 'Trade thesis · notes' } },
         motif('notes'), el('div', { class: 'b-dossier-section-title' }, dossierBadge('notes', 38), label('NOTES')),
-        el('p', { class: 'b-dossier-prose', text: trade.note || 'No notes recorded.' })),
+        el('p', { class: 'b-dossier-prose', dir: 'auto', text: trade.note || 'No notes recorded.' })),
       ...[['ENTRY REASON', trade.entryReason], ['EXIT REASON', trade.exitReason],
         ['EMOTION', trade.emotion], ['LESSON / MISTAKE', trade.mistake]]
         .filter(([, text]) => String(text || '').trim())

@@ -24,8 +24,9 @@ const { createChart } = await import('../../app/src/main/assets/remote/js/chart.
 const root = document.createElement('div');
 Object.defineProperties(root, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
 document.body.append(root);
-let commits = []; let live = [];
+let commits = []; let live = []; let hover;
 const chart = createChart(root, {
+  onHover: value => { hover = value; },
   onDrawingsChange: (d) => commits.push(structuredClone(d)),
   onDrawingsLive: (d) => live.push(structuredClone(d)),
 });
@@ -93,6 +94,17 @@ await wait();
 assert.ok(texts.length > painted, 'the mirrored crosshair paints its chips');
 assert.ok(texts.some(s => s.startsWith('105')), 'the mirrored price chip shows the mirrored price');
 assert.ok(texts.some(s => /Nov/.test(s)), 'the mirrored time chip shows the mirrored timestamp');
+// Cross-timeframe projection: the future gap has no OHLC, but it is a real
+// cursor coordinate. An independently panned/zoomed sibling keeps both guides.
+p('pointermove', 807, 100); await wait();
+assert(hover.time > bars.at(-1).t && hover.candle === null);
+const time = hover.time;
+p('pointermove', 808, 100); await wait();
+assert(hover.time > time, 'sub-bar movement reaches the mirror');
+chart.update({ symbol: 'XAUUSD', interval: '1H', candles: bars.map((bar,i) => ({ ...bar, t: bars[0].t + i*3600000 })) });
+texts = [];
+chart.setCrosshairMirror({ t: time, p: 130 }); await wait();
+assert(texts.some(s => s.startsWith('← ')) && texts.some(s => s.startsWith('↑130')), 'time and price outside the plot are identified on their respective edges');
 chart.setCrosshairMirror(null);
 await wait();
 

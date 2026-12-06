@@ -12,24 +12,38 @@ const { chromium } = require('playwright-core');
     const css = fs.readFileSync('app/src/main/assets/remote/styles/dossier.css', 'utf8');
     const page = await browser.newPage();
     const counts = {single:1,'split-v':2,'split-h':2,grid:4,six:6,nine:9};
-    for (const [width,height] of [[360,740],[700,900],[720,900],[1280,800],[1920,1080],[2560,1440]]) {
+    for (const [width,height] of [[360,740],[700,900],[720,900],[1280,800],[1568,900],[1920,1080],[2560,1440]]) {
       await page.setViewportSize({width,height});
       for (const scoped of [false,true]) {
-        await page.setContent(`<html><head></head><body><div class="${scoped ? 'b-classic-chart' : ''}"><div class="chart-card"><div class="chart-card__head">Chart</div><div class="chart-commandbar">Controls</div><div class="chart-body"><aside class="chart-tool-sidebar"><div class="chart-tool-sidebar__scroll"><div class="chart-drawing-rail"><button class="button button--icon">A</button></div></div></aside><div class="chart-grid" data-layout="single"><div class="chart"><canvas></canvas></div></div></div></div></div></body></html>`);
-        await page.addStyleTag({content: scoped ? `@scope (.b-classic-chart) { ${css} }` : css});
+        await page.setContent(`<html><head></head><body><div class="${scoped ? 'b-classic-chart' : ''}"><div class="chart-card"><div class="chart-card__head">Chart</div><div class="chart-commandbar"><div class="chart-topbar">Intervals</div><div class="chart-pinned-tools-dock"><div class="chart-pinned-tools">${'<div class="chart-pinned-tool"><button class="chart-pinned-tool__action">✦</button></div>'.repeat(16)}</div></div><div class="chart-controls">Controls</div></div><div class="chart-body"><aside class="chart-tool-sidebar"><div class="chart-tool-sidebar__scroll"><div class="chart-drawing-rail"><button class="button button--icon">A</button></div></div></aside><div class="chart-grid" data-layout="single"><div class="chart"><canvas></canvas></div></div></div></div></div></body></html>`);
+        await page.addStyleTag({content: scoped ? `@scope (.b-classic-chart) { ${css.replace(/:root\b/g, ':scope')} }` : css});
         const grid = page.locator('.chart-grid');
         const sample = async () => grid.evaluate(el => {
           const rect = el.getBoundingClientRect(), body = el.parentElement.getBoundingClientRect();
           const rail = el.parentElement.querySelector('.chart-tool-sidebar').getBoundingClientRect();
           return {rect:rect.toJSON(),body:body.toJSON(),rail:rail.toJSON(), cells:[...el.children].map(child => child.getBoundingClientRect().toJSON()), scrollWidth:document.documentElement.scrollWidth, viewport:innerWidth};
         });
+        const checkStrip = async () => {
+          const rail = await page.locator('.chart-pinned-tools').evaluate(el => {
+            const buttons = [...el.querySelectorAll('button')];
+            el.scrollLeft = el.scrollWidth;
+            return { rows: new Set(buttons.map(b => b.getBoundingClientRect().top)).size,
+              last: buttons.at(-1).getBoundingClientRect().right, edge: el.getBoundingClientRect().right,
+              overflow: el.scrollWidth - el.clientWidth };
+          });
+          assert.equal(rail.rows, 1, 'every pinned tool stays on one line');
+          assert(rail.last <= rail.edge + 1, 'last tool is reachable');
+          if (width >= 1568) assert(rail.overflow <= 1, 'wide command row fits all sixteen tools');
+        };
         const single = await sample();
         for (const [layout,count] of Object.entries(counts)) {
           await grid.evaluate((el, [layout,count]) => {
+            el.closest('.chart-card').classList.toggle('chart-card--split',count>1);
             el.dataset.layout = layout;
             while (el.children.length < count) { const child = document.createElement('div'); child.className = 'chart chart--pane'; child.append(document.createElement('canvas')); el.append(child); }
             while (el.children.length > count) el.lastElementChild.remove();
           }, [layout,count]);
+          if (count > 1) await checkStrip();
           const box = await sample();
           assert(box.rect.height >= single.rect.height - 2, `${width}/${scoped}/${layout}: workspace must not shrink`);
           assert(Math.abs(box.rail.width-single.rail.width) < 1, `${width}/${scoped}/${layout}: rail width stable`);
@@ -40,10 +54,12 @@ const { chromium } = require('playwright-core');
         await page.locator('.chart-card').evaluate(el => el.classList.add('chart-card--full'));
         for (const [layout,count] of Object.entries(counts)) {
           await grid.evaluate((el,[layout,count]) => {
+            el.closest('.chart-card').classList.toggle('chart-card--split',count>1);
             el.dataset.layout=layout;
             while(el.children.length<count) { const e=document.createElement('div'); e.className='chart chart--pane'; el.append(e); }
             while(el.children.length>count) el.lastElementChild.remove();
           },[layout,count]);
+          if (count > 1) await checkStrip();
           const box=await sample();
           assert(box.cells.every(r => r.height > 0 && r.bottom <= box.rect.bottom+1 && r.right <= box.rect.right+1), `${width}/${scoped}/${layout}: fullscreen panes fit`);
           assert(Math.abs(box.rail.height-box.rect.height)<2, `${width}/${scoped}/${layout}: fullscreen rail matches`);

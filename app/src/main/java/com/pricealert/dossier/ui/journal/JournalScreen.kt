@@ -504,6 +504,7 @@ fun JournalScreen(
     val filteredTrades = remember(journalScopedTrades, filters) {
         journalScopedTrades.asSequence()
             .sortedByDescending(::journalTradeDate)
+            .filter(filters::includesDate)
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
             .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
@@ -631,6 +632,10 @@ fun JournalScreen(
                 onStrategy = { viewModel.setFilters(filters.copy(strategy = it)) },
                 onSearch = { viewModel.setFilters(filters.copy(search = it)) },
             )
+            JournalDateRange(filters, viewModel::setFilters)
+            if (filters != JournalFilters(journal = filters.journal)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = { viewModel.setFilters(JournalFilters(journal = filters.journal)) }) { Text("Clear filters", color = palette.muted) }
+            }
         }
         if (filteredTrades.isEmpty()) {
             item { EmptyHint("No dossiers in filter — add a trade or clear filters.") }
@@ -798,6 +803,7 @@ fun JournalAnalysisScreen(
     }
     val filteredTrades = remember(journalScopedTrades, filters) {
         journalScopedTrades.asSequence().sortedByDescending(::journalTradeDate)
+            .filter(filters::includesDate)
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
             .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
@@ -842,6 +848,7 @@ fun JournalAnalysisScreen(
                 PillSelect(filters.outcome.ifBlank { "All outcomes" }, listOf("", "WIN", "LOSS", "BE"), { it.ifBlank { "All outcomes" } }, { viewModel.setFilters(filters.copy(outcome = it)) })
                 PillSelect(filters.strategy.ifBlank { "All strategies" }, listOf("") + strategies, { it.ifBlank { "All strategies" } }, { viewModel.setFilters(filters.copy(strategy = it)) })
             }
+            JournalDateRange(filters, viewModel::setFilters)
             var searchOpen by remember { mutableStateOf(filters.search.isNotBlank()) }
             Text("Search notes / tags", Modifier.clickable { searchOpen = !searchOpen }.padding(top = 8.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
             if (searchOpen) JournalSearchField(filters.search) { viewModel.setFilters(filters.copy(search = it)) }
@@ -2211,16 +2218,16 @@ private fun TradeDossierDialog(
                         Modifier
                             .fillMaxWidth()
                             .clip(Dossier.corner(10.dp))
-                            .background(palette.bg)
+                            .background(Color(0xFF202226))
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
                         Text(
                             trade.note.ifBlank { "—" },
                             Modifier.fillMaxWidth(),
-                            fontFamily = Dossier.fonts.inter,
+                            fontFamily = Dossier.fonts.vazirmatn,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
-                            color = if (trade.note.isBlank()) palette.dim else palette.bone,
+                            color = Color.White,
                             textAlign = if (isRtlText(trade.note)) TextAlign.Right else TextAlign.Left,
                         )
                     }
@@ -3186,14 +3193,14 @@ private fun JournalTradeCard(
             letterSpacing = 1.6.sp, color = palette.dim)
         Spacer(Modifier.height(8.dp))
         Box(
-            Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(palette.bg)
+            Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(Color(0xFF202226))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Text(
                 trade.note.ifBlank { "—" },
                 Modifier.fillMaxWidth(),
-                fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, lineHeight = 19.sp,
-                color = if (trade.note.isBlank()) palette.dim else palette.muted,
+                fontFamily = Dossier.fonts.vazirmatn, fontSize = 12.5.sp, lineHeight = 19.sp,
+                color = Color.White,
                 textAlign = if (isRtlText(trade.note)) TextAlign.Right else TextAlign.Left,
             )
         }

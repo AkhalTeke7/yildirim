@@ -1,3 +1,4 @@
+import { journalDate } from '../../journal-date.js';
 import { journalImageUrl } from '../dossier.js';
 import { finiteNumber, formatPartialPnl, formatRealisedPnl, isDecidedTrade, partialPnl, realisedPnl, tradeOutcome } from '../../journal-values.js';
 import { region, renderWorkspace } from '../desktop.js';
@@ -244,8 +245,9 @@ export default async function journalView(ctx) {
         })])),
       el('div', { class: 'b-journal-card__details' },
         levels.length ? el('div', { class: 'b-journal-card__levels' }, ...levels.map(([name, raw]) =>
-          el('span', { class: 'b-journal-card__level' }, label(name), el('strong', { text: String(raw) })))) : null,
-        trade.note ? el('p', { class: 'b-journal-card__note', text: trade.note }) : null),
+          el('span', { class: 'b-journal-card__level' }, label(name), el('strong', { text: String(raw) })))) : null),
+      trade.note ? el('div', { class: 'b-journal-card__level journal-note-row' }, label('Note'),
+        el('p', { class: 'b-journal-card__note', dir: 'auto', text: trade.note })) : null,
       el('div', { class: 'b-journal-card__foot' },
         mono(String(trade.timeframe || '—').toUpperCase()),
         mono(String(data.folders.find((folder) => folder.id === trade.journal)?.name || trade.journal || 'live').toUpperCase())));
@@ -326,14 +328,13 @@ export default async function journalView(ctx) {
           { label: 'Strategy', options: [{ id: '', label: 'All strategies' }, ...[...new Set([...data.strategies.map(s => s.name), ...data.trades.flatMap(strategyNames)])].filter(Boolean).map(name => ({ id: name, label: name }))], value: strategy, onChange: v => { strategy = v; refine(); } },
         ] }),
         el('div', { class: 'b-filter-bar b-journal-filter-area__extra' },
-          ...[['From', from], ['To', to]].map(([name, value]) => el('label', { class: 'b-filter-date' },
-            el('span', { text: name }), el('input', { type: 'date', value, 'aria-label': name,
-              onChange: event => { if (name === 'From') from = event.target.value; else to = event.target.value; refine(); } }))),
-          el('button', { type: 'button', class: 'b-filter-bar__select', text: 'Clear filters', onClick: () => {
-            search = pair = outcome = direction = strategy = from = to = ''; sort = 'newest'; refine();
-          } }),
+          journalDate('From', from, day => { from = day; refine(); }, { max: to }),
+          journalDate('To', to, day => { to = day; refine(); }, { min: from }),
           journalFilterSelect({ label: 'Direction', options: [{ id: '', label: 'All directions' }, ...['Long', 'Short', 'Analysis'].map(d => ({ id: d, label: d }))], value: direction, onChange: v => { direction = v; refine(); } }),
-          journalFilterSelect({ label: 'Sort', options: [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], value: sort, onChange: v => { sort = v; refine(); } })))),
+          journalFilterSelect({ label: 'Sort', options: [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], value: sort, onChange: v => { sort = v; refine(); } }),
+          el('button', { type: 'button', class: 'b-filter-bar__select journal-filter-reset', text: 'Clear filters', onClick: () => {
+            search = pair = outcome = direction = strategy = from = to = ''; sort = 'newest'; refine();
+          } })))),
       region('dossiers', rows.length ? el('div', { class: 'b-list b-journal-list' },
         ...shownRows.map(dossierCard), moreTile)
         : tile({ wide: true, pad: 'lg' }, label('No dossiers match'), hint('Clear a filter or file the first one.'))));

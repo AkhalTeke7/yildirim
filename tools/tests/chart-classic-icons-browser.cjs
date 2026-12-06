@@ -151,9 +151,8 @@ async function runViewport(base, mobile) {
       assert.equal(await page.locator('.chart-pinned-tool__action[aria-label="Ray"]').count(), 0);
       await panel.getByRole('button', { name: 'Pin Ray', exact: true }).click();
       assert.equal(await page.locator('.chart-pinned-tool__action[aria-label="Ray"]').count(), 1);
-    } else if (bento) {
-      // Classic's narrow mobile flyout already has a hit-target issue on the
-      // baseline. Bento's real touch interaction can still be checked here.
+    } else {
+      // A single real touch must reach the open sheet above either phone UI.
       await panel.getByRole('button', { name: 'Pin Trend line', exact: true }).tap();
       assert.equal(await page.locator('.chart-pinned-tool__action[aria-label="Trend line"]').count(), 1);
       await panel.getByRole('button', { name: 'Unpin Trend line', exact: true }).tap();

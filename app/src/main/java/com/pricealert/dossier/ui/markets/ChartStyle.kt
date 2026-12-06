@@ -167,7 +167,13 @@ data class ChartDrawing(
     val channelWidth: Float? = null,
     /** Rectangle equilibrium line: `solid` / `dash` / `dot`, or null for none. */
     val midLine: String? = null,
+    val noteStyle: DrawingNoteStyle? = null,
 )
+
+data class DrawingNoteStyle(val fontFamily: String, val fontSize: Int, val fontWeight: Int, val fontStyle: String, val color: String?) {
+    fun json(): JSONObject = JSONObject().put("fontFamily", fontFamily).put("fontSize", fontSize)
+        .put("fontWeight", fontWeight).put("fontStyle", fontStyle).put("color", color)
+}
 
 /**
  * Drawings are stored as one JSON object in DataStore:
@@ -194,6 +200,12 @@ object ChartDrawings {
         value.takeIf { it.isFinite() && it > 0.0 && it < 1.0e9 }?.toFloat()
 
     private val NOTE_POSITIONS = setOf("top-left", "top-center", "top-right", "middle-left", "middle-center", "middle-right", "bottom-left", "bottom-center", "bottom-right")
+
+    fun noteStyle(o: JSONObject?): DrawingNoteStyle? = o?.let {
+        DrawingNoteStyle(it.optString("fontFamily").takeIf { f -> f in setOf("Inter", "Serif", "JetBrains Mono") } ?: "Vazirmatn",
+            it.optInt("fontSize", 13).coerceIn(10, 48), it.optInt("fontWeight", 400).takeIf { w -> w in setOf(400, 500, 600, 700) } ?: 400,
+            if (it.optString("fontStyle") == "italic") "italic" else "normal", color(it.optString("color")))
+    }
 
     fun notePosition(value: String?): String = value?.trim()?.lowercase()?.takeIf { it in NOTE_POSITIONS } ?: "top-left"
 
@@ -224,6 +236,7 @@ object ChartDrawings {
                     var item = ChartDrawing(
                         id = originalId, tool = tool, t1 = o.optLong("t1"), p1 = o.optDouble("p1"),
                         t2 = o.optLong("t2"), p2 = o.optDouble("p2"), note = o.optString("note").take(160), notePosition = notePosition(o.optString("notePosition")),
+                        noteStyle = noteStyle(o.optJSONObject("noteStyle")),
                         color = color(o.optString("color")), width = width(o.optDouble("width")),
                         fillColor = color(o.optString("fillColor")), fillOpacity = opacity(o.optDouble("fillOpacity")),
                         locked = o.optBoolean("locked", false),
@@ -271,6 +284,7 @@ object ChartDrawings {
                     .put("p2", d.p2)
                     .put("note", d.note.take(160))
                     .put("notePosition", notePosition(d.notePosition))
+                    .put("noteStyle", d.noteStyle?.json())
                     .put("color", color(d.color))
                     .put("width", d.width?.toString()?.toDouble())
                     .put("fillColor", color(d.fillColor))

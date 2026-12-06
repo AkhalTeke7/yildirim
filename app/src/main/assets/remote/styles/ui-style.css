@@ -57,8 +57,53 @@
 .ui-scale-choice:focus-visible { outline: 3px solid var(--filled, var(--accent)); outline-offset: 2px; }
 .ui-scale-note { margin: 0; font-size: 13px; line-height: 1.5; opacity: .72; }
 /* Saved workspaces live below the stock chart arrangements in either skin. */
-.chart-layout-presets { display:grid; gap:9px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line,var(--hairline)); }
-.chart-layout-presets__save,.chart-layout-preset { display:flex; align-items:center; gap:8px; min-width:0; }
-.chart-layout-presets__save .field { flex:1; min-width:0; }
-.chart-layout-preset__load { flex:1; min-width:0; display:grid; gap:4px; text-align:start; overflow-wrap:anywhere; padding:10px 12px; border:1px solid var(--line,var(--hairline)); border-radius:10px; background:var(--panel-2,var(--surface)); color:inherit; cursor:pointer; }
-.chart-layout-preset__load small { line-height:1.5; color:var(--muted,var(--ink-soft)); }
+.chart-layout-presets {
+  display: grid; gap: 12px; min-width: 0; margin-top: 16px; padding-top: 18px;
+  border-top: 1px solid var(--line, var(--hairline));
+  --preset-line: var(--line, var(--hairline));
+  --preset-muted: var(--muted, var(--ink-dim));
+}
+/* Align against the input itself, not the label + input group. */
+.chart-layout-presets__save {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px;
+}
+.chart-layout-presets__save .field { min-width: 0; margin: 0; }
+.chart-layout-presets__save .field input, .chart-layout-presets__save > button {
+  box-sizing: border-box; height: 46px; min-height: 46px; margin: 0; padding-block: 0; border-radius: 12px;
+}
+.chart-layout-presets__save > button { white-space: nowrap; }
+.chart-layout-preset {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  padding: 4px; min-width: 0; border: 1px solid var(--preset-line); border-radius: 14px;
+  background: var(--panel-2, var(--surface));
+}
+.chart-layout-preset__load {
+  min-width: 0; display: grid; gap: 4px; padding: 9px 11px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer;
+}
+.chart-layout-preset__load:not(:disabled):hover { background: var(--panel, var(--surface-2)); }
+.chart-layout-preset__meta { font-size: 12px; color: var(--preset-muted); }
+.chart-layout-preset__feeds { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.chart-layout-preset__feed { max-width: 100%; padding: 3px 7px; border: 1px solid var(--preset-line); border-radius: 6px; font-size: 12px; line-height: 1.4; }
+.chart-layout-preset__feed b { margin-inline-end: 5px; color: var(--preset-muted); }
+.chart-layout-preset > .button--icon {
+  width: 42px; height: 42px; padding: 0; margin-inline-end: 3px; border-radius: 10px;
+  background: transparent; border: 1px solid transparent; color: var(--preset-muted);
+}
+.chart-layout-preset > .button--icon:hover { border-color: var(--preset-line); color: var(--red, var(--rose)); }
+.chart-layout-preset button:focus-visible { outline: 2px solid var(--filled, var(--accent)); outline-offset: -2px; }
+/* Capture belongs to the journal composer, including on narrow screens. */
+.send-journal__capture-card { display:grid; gap:10px; border-radius:20px; padding:18px; background:linear-gradient(160deg,#deff62,#bef23b); color:#141806; }
+.send-journal__capture-head { display:flex; align-items:flex-start; justify-content:space-between; }
+.send-journal__capture-head svg { box-sizing:content-box; padding:7px; border-radius:40%; background:#141806; color:#cdff57; }
+.send-journal__capture-head span { font-size:11px; opacity:.5; }
+.send-journal__capture-card :is(.field__label,.send-journal__hint) { color:inherit; opacity:.75; }
+.send-journal__capture-card .chip,.b-send-card--lime .journal-view-picker button { border-radius:999px; border:1px solid rgba(0,0,0,.24); color:inherit; background:rgba(0,0,0,.08); }
+.send-journal__capture-card .chip--active { background:#141806; color:#deff62; }
+.journal-view-picker { display:grid; justify-items:start; gap:8px; min-width:0; margin-top:10px; }
+.journal-view-picker__controls { display:flex; flex-wrap:wrap; gap:6px; }
+.journal-view-picker__controls:empty,.journal-view-picker small:empty,.journal-view-picker [hidden] { display:none !important; }
+.journal-view-picker button,.journal-view-picker select { color:inherit; background:transparent; border:1px solid currentColor; border-radius:999px; font:inherit; padding:7px 12px; cursor:pointer; }
+.journal-view-picker__chart { width:100%; height:clamp(160px,32vh,300px); min-height:0; overflow:hidden; position:relative; border-radius:12px; }
+.journal-view-picker__chart canvas { inset:0; }
+.journal-view-picker__chart button { display:none; }

@@ -26,14 +26,19 @@ const { chromium } = require('playwright-core');
         const checkStrip = async () => {
           const rail = await page.locator('.chart-pinned-tools').evaluate(el => {
             const buttons = [...el.querySelectorAll('button')];
+            const strip = el.getBoundingClientRect(), bar = el.closest('.chart-commandbar').getBoundingClientRect();
             el.scrollLeft = el.scrollWidth;
-            return { rows: new Set(buttons.map(b => b.getBoundingClientRect().top)).size,
+            return { shift: strip.x + strip.width/2 - (bar.x + bar.width/2), width: strip.width, rows: new Set(buttons.map(b => b.getBoundingClientRect().top)).size,
               last: buttons.at(-1).getBoundingClientRect().right, edge: el.getBoundingClientRect().right,
               overflow: el.scrollWidth - el.clientWidth };
           });
           assert.equal(rail.rows, 1, 'every pinned tool stays on one line');
           assert(rail.last <= rail.edge + 1, 'last tool is reachable');
-          if (width >= 1568) assert(rail.overflow <= 1, 'wide command row fits all sixteen tools');
+          if (width >= 1568) {
+            assert(rail.overflow <= 1, 'wide command row fits all sixteen tools');
+            assert(rail.width <= 515, 'desktop strip uses compact spacing');
+            assert(rail.shift > 0, 'desktop dock is biased towards chart settings');
+          }
         };
         const single = await sample();
         for (const [layout,count] of Object.entries(counts)) {

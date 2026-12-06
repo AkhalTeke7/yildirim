@@ -1,6 +1,7 @@
+import { journalViewPicker } from '../journal-view-picker.js';
 import { journalPositionVerdict } from '../drawing/journal-position-result.js';
 import { api } from '../api.js';
-import { button, chip as uiChip, el, field, modal, mono, toast } from '../ui.js';
+import { button, chip as uiChip, el, field, icon, modal, toast } from '../ui.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
@@ -24,7 +25,7 @@ import { captureTimeframeImages } from '../timeframe-capture.js';
  *   each picked timeframe is rendered offscreen at send time with the chart's
  *   drawings; without them the row simply does not render.
  */
-export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions = [], fetchTimeframeCandles = null, capturedViews = [] } = {}) {
+export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions = [], fetchTimeframeCandles = null } = {}) {
   if (!chart || !snapshot?.symbol) { toast('Choose an instrument first'); return null; }
 
   const drawings = typeof chart.getDrawings === 'function' ? chart.getDrawings() : [];
@@ -142,7 +143,8 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   // The ALSO CAPTURE timeframes share this five-extra-slot budget.
   const extraImages = [];
   const tfPicked = new Set();
-  const extraBudget = () => Math.max(0, 5 - Math.max(0, capturedViews.length - 1) - extraImages.length - tfPicked.size);
+  const views = [];
+  const extraBudget = () => Math.max(0, 5 - views.length - extraImages.length - tfPicked.size);
   const tfRow = el('div', { class: 'row row--wrap' });
   const paintTimeframes = () => {
     tfRow.replaceChildren();
@@ -156,6 +158,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
       },
     })));
   };
+  const picker = snapshot.candles?.length ? journalViewPicker({ chart, snapshot, timeframeOptions, fetchTimeframeCandles, views, room: extraBudget }) : null;
   const tfSection = (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
     ? [
         el('div', { class: 'field__label', text: 'ALSO CAPTURE · TIMEFRAMES' }),
@@ -222,11 +225,9 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
   const preview = el('div', { class: 'send-journal__preview' });
   const image = el('img', { alt: 'Chart snapshot' });
 
-  const captured = capturedViews[0]?.src || chart.toImageDataUrl?.() || null;
+  const captured = chart.toImageDataUrl?.() || null;
   if (captured) { image.src = captured; preview.append(image); }
   else preview.append(el('div', { class: 'send-journal__empty' }, 'The chart is not paintable right now — the note alone will be filed.'));
-
-  if (capturedViews.length) preview.append(mono(`Captured views: ${capturedViews.map(v => v.caption).join(' · ')}`));
 
   const summary = hasPlan
     ? el('div', { class: 'send-journal__levels' },
@@ -259,7 +260,9 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
         : 'Files as OPEN until the box reaches its stop, its target or its right edge.')) : null;
 
   const body = el('div', { class: 'send-journal' }, preview, summary, verdictRow,
-    ...tfSection,
+    (tfSection.length || picker) ? el('section', { class: 'send-journal__capture-card' },
+      el('div', { class: 'send-journal__capture-head', 'aria-hidden': 'true' }, icon('clock', 24), el('span', { text: '04' })),
+      ...tfSection, picker?.root) : null,
     el('div', { class: 'field__label', text: 'Send journal to?' }), journalRow, journalCreateRoot,
     el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
     el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
@@ -283,7 +286,7 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
     .catch(() => []);
 
   const dialog = modal({
-    title: 'Send to journal', rune: '𐰴', body,
+    title: 'Send to journal', rune: '𐰴', body, onClose: () => picker?.destroy(),
     actions: [
       button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
       button('Pin to journal', { icon: 'check', onClick: async (event) => {
@@ -360,9 +363,9 @@ export function openSendToJournal({ chart, snapshot, onSaved, timeframeOptions =
             strategies,
             journal: journalSel,
             images: [
-              ...(captured ? [{ src: captured, caption: capturedViews[0]?.caption || snapshot.intervalLabel || '', slot: 0 }] : []),
+              ...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
               ...[
-                ...capturedViews.slice(1),
+                ...views,
                 ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
                 ...tfImages,
               ].slice(0, 5).map((ref, index) => ({ ...ref, slot: index + 1 })),

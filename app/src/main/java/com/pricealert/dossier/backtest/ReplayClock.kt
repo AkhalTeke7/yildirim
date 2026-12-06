@@ -34,7 +34,7 @@ object ReplayClock {
 
     /** Every main-chart timeframe that M1 history can honestly reproduce. */
     val SUPPORTED_MINUTES: Set<Int> = setOf(1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, MAX_MINUTES)
-    val SPEEDS: List<Int> = listOf(1, 2, 5, 10, 20, 60, 120)
+    val SPEEDS: List<Int> = listOf(1, 2, 5, 10, 20)
 
     fun normalize(minutes: Int): Int = if (minutes in SUPPORTED_MINUTES) minutes else 1
 

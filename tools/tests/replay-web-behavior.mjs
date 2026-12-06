@@ -36,9 +36,9 @@ assert.equal(REPLAY_MAX_LOOKBACK_MONTHS, 12);
 assert.equal(clampLookbackMonths(0), 1);
 assert.equal(clampLookbackMonths(99), 12);
 assert.equal(clampLookbackMonths('not a number'), 1);
-assert.deepEqual(REPLAY_SPEEDS, [1, 2, 5, 10, 20, 60, 120]);
+assert.deepEqual(REPLAY_SPEEDS, [1, 2, 5, 10, 20]);
 assert.equal(nextSpeed(1), 2);
-assert.equal(nextSpeed(120), 1);
+assert.equal(nextSpeed(20), 1);
 // Base display interval (speed divides it, not the bucket size).
 assert.equal(REPLAY_STEP_MS, 1000);
 

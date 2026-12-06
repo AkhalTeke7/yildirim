@@ -122,29 +122,26 @@ assert(entry.images.every((img) => String(img.src).startsWith('data:image/png'))
 assert.equal(entry.images[0].slot, 0, 'snapshot keeps slot 0');
 assert.deepEqual(entry.images.map((i) => i.slot), [0, 1, 2], 'slots are dense');
 console.log('OK — ALSO CAPTURE: chips offer other timeframes, both feeds requested at send time, snapshot + 15M + 30M filed with tools');
-// Manual mode freezes each primary chart when Add is tapped. Change the
-// chart between adds, then again before Finish; the latter must not recapture.
-const viewButton = (prefix) => all('.journal-view-tools button').find(b => b.textContent.startsWith(prefix));
-viewButton('Capture views').click();
-assert(viewButton('Finish').disabled);
+// Manual capture is owned by the journal draft, not the market card.
+await until(() => !docAll('.modal').length, 'first save to close');
+assert(!all('button').some(b => b.textContent === 'Capture views'));
+all('button').find(b => b.getAttribute('aria-label') === 'Send to journal').click();
+const manual = docAll('.modal').at(-1);
+const button = text => [...manual.querySelectorAll('button')].find(b => b.textContent === text);
+button('Capture views').click();
 let pixel = 'AA==';
 window.HTMLCanvasElement.prototype.toDataURL = () => `data:image/png;base64,${pixel}`;
-viewButton('Add').click();
-assert(viewButton('Add').textContent.includes('1/6'));
-const next = await (await nodeFetch(`${BASE}/api/markets/chart`)).json();
-bus.emit('chart.update', { ...next, interval:'1D', loading:false });
-await wait();
-pixel = 'AQ=='; viewButton('Add').click();
-pixel = 'Ag=='; viewButton('Finish').click();
-await wait(100);
-const manualSheet = docAll('.modal').at(-1);
-assert(manualSheet.textContent.includes('Captured views: 5M · 1D'));
-[...manualSheet.querySelectorAll('button')].find(b=>b.textContent.trim()==='Pin to journal').click();
+await until(() => !button('Add view').disabled, 'current view');
+button('Add view').click();
+const selector = manual.querySelector('[aria-label="View timeframe"]');
+selector.value = '30'; selector.dispatchEvent(new window.Event('change'));
+await until(() => !button('Add view').disabled, '30M preview');
+pixel = 'AQ=='; button('Add view').click();
+pixel = 'Ag=='; button('Done').click();
+button('Pin to journal').click();
 await until(() => posted.length === 2, 'the frozen view collection');
-assert.deepEqual(posted[1].images.map(({src,caption,slot})=>[src.split(',')[1],caption,slot]),
-  [['AA==','5M',0], ['AQ==','1D',1]]);
-viewButton('Capture views').click(); viewButton('Cancel').click();
-assert(viewButton('Capture views'));
-console.log('OK — Add freezes separate timeframes and Finish files exactly those views');
+assert.deepEqual(posted[1].images.slice(1).map(({src,caption,slot})=>[src.split(',')[1],caption,slot]),
+  [['AA==','5M',1], ['AQ==','30M',2]]);
+console.log('OK — manual views freeze inside the journal sheet without changing the main snapshot');
 await cleanup?.();
 process.exit(0);

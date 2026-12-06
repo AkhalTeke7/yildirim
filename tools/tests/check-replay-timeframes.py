@@ -48,7 +48,7 @@ assert "timeframe.barMs == 0L -> MAX_MINUTES" in clock
 assert "timeframe.barMs < MINUTE_MS -> 1" in clock
 for text in ("REPLAY_LOOKBACK_MONTHS = 1", "REPLAY_MAX_LOOKBACK_MONTHS = 12",
              "REPLAY_SEED_BARS = 6", "REPLAY_CONTEXT_MAX_BARS = 5_000",
-             "REPLAY_STEP_MS = 1000", "REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120]",
+             "REPLAY_STEP_MS = 1000", "REPLAY_SPEEDS = [1, 2, 5, 10, 20]",
              "'1D': MAX_MINUTES", "'45M': 45", "Math.floor"):
     assert text in js_clock, f"replay-timeframes.js is missing {text}"
 assert "import { bucketStart, normalizeMinutes, SUPPORTED_MINUTES }" in js_sim
@@ -204,7 +204,7 @@ assert "A stop or target may have been hit inside the gap" not in overlay, \
 # ------------------------------------------------------------------ docs
 assert "execution clock always advances one minute/bar at a time" not in doc
 assert "The web replay is a separate historical chart" not in doc
-for text in ("one *displayed* candle", "top timeframe rail/dropdown", "Speed 1× / 2× / 5× / 10× / 20× / 60× / 120×",
+for text in ("one *displayed* candle", "top timeframe rail/dropdown", "Speed 1× / 2× / 5× / 10× / 20×",
              "inclusive **end date**", "no `1W` chip", "borrows the page's main chart"):
     assert text in doc, f"docs/backtest-history.md is missing {text}"
 

@@ -236,17 +236,9 @@ async function main() {
   await page.locator('.b-region--search input').fill('');
   assert((await page.locator('.b-region--dossiers .b-list-row').count()) > 0);
   await go('indicators');
-  const longLibrary = await page.evaluate(() => {
-    const library = document.querySelector('.b-region--library');
-    const editor = document.querySelector('.b-region--editor');
-    const before = editor.getBoundingClientRect().top;
-    const fixture = document.createElement('div'); fixture.style.height = '2400px';
-    library.append(fixture);
-    return { before, after: editor.getBoundingClientRect().top,
-      gap: document.querySelector('.b-region--actions').getBoundingClientRect().top - library.getBoundingClientRect().bottom };
-  });
-  assert.equal(longLibrary.before, longLibrary.after);
-  assert(longLibrary.gap < 24, 'Long library keeps its New script action adjacent');
+  assert.equal(await page.locator('.b-pine-editor').count(), 0, 'no automatic order-block editor');
+  await page.getByRole('tab', { name: /^Library/ }).click();
+  assert.equal(await page.locator('.b-pine-editor').count(), 0, 'library has no duplicate editor');
   console.log('OK - content-sized cards/column gaps on every route, long dossier overlay/library fixtures, empty journal filter and mobile DOM/input round trips');
 
   await freshBrowser();
@@ -334,6 +326,8 @@ async function main() {
   await page.locator('.b-alert-editor').getByRole('button', { name: 'Arm alert', exact: true }).click();
   assert.equal((await alertRequest).postDataJSON().target, '4200');
   await go('indicators');
+  await page.getByRole('tab', { name: /^Library/ }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
   await page.locator('.b-pine-editor').getByLabel('Pine Script').fill('//@version=6\nindicator("Desktop test")\nplot(close)');
   const runRequest = page.waitForRequest((request) => request.url().endsWith('/api/indicators/run') && request.method() === 'POST');
   await page.getByRole('button', { name: 'Run it now' }).click();

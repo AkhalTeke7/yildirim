@@ -40,11 +40,17 @@ data class StructureConfirmationConfig(
     val enableFvg: Boolean = false,
     /** Timeframe (in minutes) for standalone FVG detection: 1, 3, 5, 15, 30, 60. */
     val fvgTimeframe: Int = 1,
+    val minFvgAtr: Double = 0.0,
     /** Wait for an Inverse Fair Value Gap (IFVG — opposing FVG closed through) after touching level. */
     val enableIfvg: Boolean = false,
     /** Timeframe (in minutes) for IFVG detection: 1, 3, 5, 15, 30, 60. */
     val ifvgTimeframe: Int = 1,
+    val minIfvgAtr: Double = 0.0,
     /** Require RSI cross in the reversal direction after touching level. */
+    val enableCandle: Boolean = false,
+    val candleTimeframe: Int = 1,
+    /** any = one of the supported reversal patterns. */
+    val candlePattern: String = "any",
     val enableRsi: Boolean = false,
     /** Timeframe (in minutes) for RSI confirmation: 1, 3, 5, 15, 30, 60. */
     val rsiTimeframe: Int = 1,
@@ -57,10 +63,10 @@ data class StructureConfirmationConfig(
 ) {
     val isPlain1mMssOnly: Boolean
         get() = enableMss && mssTimeframe == 1 && !requireMss5m && !requireFvg5m &&
-            !enableFvg && !enableIfvg && !enableRsi
+            !enableFvg && !enableIfvg && !enableRsi && !enableCandle
 
     fun normalized(): StructureConfirmationConfig {
-        val anySelected = enableMss || enableFvg || enableIfvg || enableRsi
+        val anySelected = enableMss || enableFvg || enableIfvg || enableRsi || enableCandle
         return copy(
             zoneRadius = zoneRadius.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
             pivotLength = pivotLength.coerceIn(2, 50),
@@ -71,7 +77,11 @@ data class StructureConfirmationConfig(
             enableMss = if (anySelected) enableMss else true,
             mssTimeframe = normalizeTimeframe(mssTimeframe),
             fvgTimeframe = normalizeTimeframe(fvgTimeframe),
+            minFvgAtr = minFvgAtr.takeIf { it.isFinite() }?.coerceIn(0.0, 5.0) ?: 0.0,
+            minIfvgAtr = minIfvgAtr.takeIf { it.isFinite() }?.coerceIn(0.0, 5.0) ?: 0.0,
             ifvgTimeframe = normalizeTimeframe(ifvgTimeframe),
+            candleTimeframe = normalizeTimeframe(candleTimeframe),
+            candlePattern = candlePattern.takeIf { it in setOf("any", "pin", "engulfing", "strong") } ?: "any",
             rsiTimeframe = normalizeTimeframe(rsiTimeframe),
             rsiLength = rsiLength.coerceIn(2, 100),
             rsiBullLevel = rsiBullLevel.takeIf { it.isFinite() }?.coerceIn(1.0, 99.0) ?: 50.0,
@@ -82,27 +92,37 @@ data class StructureConfirmationConfig(
     /** Short human-readable summary of all active post-touch conditions. */
     fun summary(): String {
         val cfg = normalized()
-        if (cfg.isPlain1mMssOnly) return "1m MSS"
+        if (cfg.isPlain1mMssOnly && (cfg.minFvgAtr == 0.0 || !cfg.requireDisplacement)) return "1m MSS"
         val parts = mutableListOf<String>()
         if (cfg.enableMss) {
             parts += "${tfTag(cfg.mssTimeframe)} MSS" + (if (!cfg.requireDisplacement) " (no FVG)" else "")
             if (cfg.requireMss5m && cfg.mssTimeframe != 5) parts += "5m MSS"
             if (cfg.requireFvg5m) parts += "5m FVG"
         }
-        if (cfg.enableFvg) parts += "${tfTag(cfg.fvgTimeframe)} FVG"
-        if (cfg.enableIfvg) parts += "${tfTag(cfg.ifvgTimeframe)} IFVG"
+        if (cfg.enableMss && cfg.requireDisplacement && cfg.minFvgAtr > 0.0) parts += "${gapSizeName(cfg.minFvgAtr)} FVG minimum"
+        if (cfg.enableFvg) parts += "${tfTag(cfg.fvgTimeframe)} FVG" + if (cfg.minFvgAtr > 0.0) " (${gapSizeName(cfg.minFvgAtr)}+)" else ""
+        if (cfg.enableIfvg) parts += "${tfTag(cfg.ifvgTimeframe)} IFVG" + if (cfg.minIfvgAtr > 0.0) " (${gapSizeName(cfg.minIfvgAtr)}+)" else ""
+        if (cfg.enableCandle) parts += "${tfTag(cfg.candleTimeframe)} ${candlePatternName(cfg.candlePattern)}"
         if (cfg.enableRsi) parts += "${tfTag(cfg.rsiTimeframe)} RSI(${cfg.rsiLength})"
         return parts.distinct().joinToString(" + ").ifEmpty { "1m MSS" }
     }
+
+    private fun candlePatternName(pattern: String): String = when (pattern) {
+        "pin" -> "Pin bar"; "engulfing" -> "Engulfing"; "strong" -> "Strong candle"; else -> "Reversal candle"
+    }
+
+    private fun gapSizeName(value: Double): String = ConfirmationPresets.gapSizes.entries.firstOrNull { it.value == value }?.key ?: "Custom"
 
     /** Changing any structural input invalidates a persisted detector state. */
     fun fingerprint(): String = normalized().let {
         val base = "${it.pivotLength}|${it.displacementLookback}|${it.minPivotAtr}|${it.minPivotBars}|" +
             "${it.minBreakAtr}|${it.requireDisplacement}"
-        if (it.isPlain1mMssOnly) base
+        val key = if (it.isPlain1mMssOnly) base
         else "$base|${it.enableMss}|${it.mssTimeframe}|${it.requireMss5m}|${it.requireFvg5m}|" +
             "${it.enableFvg}|${it.fvgTimeframe}|${it.enableIfvg}|${it.ifvgTimeframe}|" +
             "${it.enableRsi}|${it.rsiTimeframe}|${it.rsiLength}|${it.rsiBullLevel}|${it.rsiBearLevel}"
+        val candleKey = if (it.enableCandle) "|candle:${it.candleTimeframe}:${it.candlePattern}" else ""
+        key + candleKey + if (it.minFvgAtr != 0.0 || it.minIfvgAtr != 0.0) "|gap:${it.minFvgAtr}:${it.minIfvgAtr}" else ""
     }
 
     companion object {
@@ -260,8 +280,8 @@ object MarketStructureDetector {
         var lastBearFvg = state.lastBearFvgIndex
         if (recent.size >= 3) {
             val twoBack = recent[recent.size - 3]
-            if (bar.low > twoBack.high) lastBullFvg = index - 1
-            if (bar.high < twoBack.low) lastBearFvg = index - 1
+            if (bar.low > twoBack.high && bar.low - twoBack.high >= cfg.minFvgAtr * atr) lastBullFvg = index - 1
+            if (bar.high < twoBack.low && twoBack.low - bar.high >= cfg.minFvgAtr * atr) lastBearFvg = index - 1
         }
 
         var high = state.high
@@ -450,7 +470,13 @@ object PostTouchConditionEvaluator {
             if (bucketStart + stepMs > newestClosedEnd) continue
             buckets.getOrPut(bucketStart) { mutableListOf() }.add(bar)
         }
-        return buckets.entries.map { (bucketStart, chunk) ->
+        // A timestamp at the end of a bucket is not proof that every minute
+        // arrived. Missing history must not fabricate a closed HTF confirmation.
+        return buckets.entries.filter { (bucketStart, chunk) ->
+            chunk.size == minutes && chunk.withIndex().all { (index, bar) ->
+                bar.time == bucketStart + index * MarketStructureDetector.INTERVAL_MS
+            }
+        }.map { (bucketStart, chunk) ->
             Candle(
                 time = bucketStart,
                 open = chunk.first().open,
@@ -491,12 +517,21 @@ object PostTouchConditionEvaluator {
         return null
     }
 
+    /** Mean true range of up to fourteen completed bars before gap formation. */
+    private fun priorAtr(bars: List<Candle>, index: Int): Double =
+        (maxOf(0, index - 14) until index).map { i ->
+            val bar = bars[i]
+            val previous = bars.getOrNull(i - 1)?.close ?: bar.open
+            maxOf(bar.high - bar.low, abs(bar.high - previous), abs(bar.low - previous))
+        }.average().takeIf { it.isFinite() } ?: 0.0
+
     /** 3-candle ICT Fair Value Gap formed in [expectedDirection] after touching the level. */
     fun detectFvg(
         bars: List<Candle>,
         stepMs: Long,
         armedAt: Long,
         expectedDirection: Int,
+        minGapAtr: Double = 0.0,
     ): ConditionHit? {
         if (bars.size < 3) return null
         for (i in 2 until bars.size) {
@@ -504,7 +539,8 @@ object PostTouchConditionEvaluator {
             if (!isPostTouch(bar.time, stepMs, armedAt)) continue
             val twoBack = bars[i - 2]
             val hit = if (expectedDirection > 0) bar.low > twoBack.high else bar.high < twoBack.low
-            if (hit) return ConditionHit(bar.time, bar.close)
+            val gap = if (expectedDirection > 0) bar.low - twoBack.high else twoBack.low - bar.high
+            if (hit && gap >= minGapAtr * priorAtr(bars, i)) return ConditionHit(bar.time, bar.close)
         }
         return null
     }
@@ -519,6 +555,7 @@ object PostTouchConditionEvaluator {
         stepMs: Long,
         armedAt: Long,
         expectedDirection: Int,
+        minGapAtr: Double = 0.0,
     ): ConditionHit? {
         if (bars.size < 3) return null
         val activeZones = mutableListOf<OpposingFvg>()
@@ -534,9 +571,9 @@ object PostTouchConditionEvaluator {
             }
             if (i >= 2) {
                 val twoBack = bars[i - 2]
-                if (expectedDirection > 0 && bar.high < twoBack.low) {
+                if (expectedDirection > 0 && bar.high < twoBack.low && twoBack.low - bar.high >= minGapAtr * priorAtr(bars, i)) {
                     activeZones += OpposingFvg(formedIndex = i, top = twoBack.low, bottom = bar.high)
-                } else if (expectedDirection < 0 && bar.low > twoBack.high) {
+                } else if (expectedDirection < 0 && bar.low > twoBack.high && bar.low - twoBack.high >= minGapAtr * priorAtr(bars, i)) {
                     activeZones += OpposingFvg(formedIndex = i, top = bar.low, bottom = twoBack.high)
                 }
                 while (activeZones.size > 32) activeZones.removeAt(0)
@@ -566,7 +603,11 @@ object PostTouchConditionEvaluator {
         avgGain /= period
         avgLoss /= period
         fun rsiOf(gain: Double, loss: Double): Double =
-            if (loss <= 1e-12) 100.0 else 100.0 - (100.0 / (1.0 + gain / loss))
+            when {
+                gain <= 1e-12 && loss <= 1e-12 -> 50.0
+                loss <= 1e-12 -> 100.0
+                else -> 100.0 - (100.0 / (1.0 + gain / loss))
+            }
 
         var prevRsi = rsiOf(avgGain, avgLoss)
         for (i in (period + 1) until bars.size) {
@@ -586,6 +627,33 @@ object PostTouchConditionEvaluator {
                 if (crossed) return ConditionHit(bar.time, bar.close)
             }
             prevRsi = rsi
+        }
+        return null
+    }
+
+    /** Closed reversal candles only; direction is the reversal away from the touched level.
+     * Pin: rejection wick >= 2 bodies, opposite wick <= 25% of range.
+     * Engulfing: opposite previous body fully covered by this body.
+     * Strong: body >= 70% of range, close in the outer 20%.
+     */
+    private fun detectCandle(bars: List<Candle>, stepMs: Long, armedAt: Long, direction: Int, pattern: String): ConditionHit? {
+        for ((i, bar) in bars.withIndex()) {
+            if (!isPostTouch(bar.time, stepMs, armedAt)) continue
+            val range = bar.high - bar.low
+            val body = kotlin.math.abs(bar.close - bar.open)
+            if (range <= 0.0 || body <= 0.0) continue
+            val bullish = direction > 0
+            if ((bar.close > bar.open) != bullish) continue
+            val upper = bar.high - maxOf(bar.open, bar.close)
+            val lower = minOf(bar.open, bar.close) - bar.low
+            val pin = if (bullish) lower >= 2 * body && upper <= range * .25
+                else upper >= 2 * body && lower <= range * .25
+            val prev = bars.getOrNull(i - 1)
+            val engulfing = prev != null && (if (bullish) prev.close < prev.open && bar.open <= prev.close && bar.close >= prev.open
+                else prev.close > prev.open && bar.open >= prev.close && bar.close <= prev.open)
+            val strong = body >= range * .7 && (if (bullish) bar.close >= bar.high - range * .2 else bar.close <= bar.low + range * .2)
+            val matches = when (pattern) { "pin" -> pin; "engulfing" -> engulfing; "strong" -> strong; else -> pin || engulfing || strong }
+            if (matches) return ConditionHit(bar.time, bar.close)
         }
         return null
     }
@@ -624,7 +692,7 @@ object PostTouchConditionEvaluator {
                 checks += ConditionCheck(
                     key = "fvg_5m_mss",
                     label = "5m FVG",
-                    hit = detectFvg(series(5), stepOf(5), armedAt, expectedDirection),
+                    hit = detectFvg(series(5), stepOf(5), armedAt, expectedDirection, cfg.minFvgAtr),
                 )
             }
         }
@@ -634,7 +702,7 @@ object PostTouchConditionEvaluator {
             checks += ConditionCheck(
                 key = "fvg_$tag",
                 label = "$tag FVG",
-                hit = detectFvg(series(tf), stepOf(tf), armedAt, expectedDirection),
+                hit = detectFvg(series(tf), stepOf(tf), armedAt, expectedDirection, cfg.minFvgAtr),
             )
         }
         if (cfg.enableIfvg) {
@@ -643,7 +711,7 @@ object PostTouchConditionEvaluator {
             checks += ConditionCheck(
                 key = "ifvg_$tag",
                 label = "$tag IFVG",
-                hit = detectIfvg(series(tf), stepOf(tf), armedAt, expectedDirection),
+                hit = detectIfvg(series(tf), stepOf(tf), armedAt, expectedDirection, cfg.minIfvgAtr),
             )
         }
         if (cfg.enableRsi) {
@@ -656,6 +724,12 @@ object PostTouchConditionEvaluator {
             )
         }
 
+        if (cfg.enableCandle) {
+            val tf = cfg.candleTimeframe
+            val tag = StructureConfirmationConfig.tfTag(tf)
+            checks += ConditionCheck(key = "candle_${tag}_${cfg.candlePattern}", label = "$tag ${when (cfg.candlePattern) { "pin" -> "Pin bar"; "engulfing" -> "Engulfing"; "strong" -> "Strong candle"; else -> "Reversal candle" }}",
+                hit = detectCandle(series(tf), stepOf(tf), armedAt, expectedDirection, cfg.candlePattern))
+        }
         val allMet = checks.isNotEmpty() && checks.all { it.hit != null }
         val latest = checks.mapNotNull { it.hit }.maxByOrNull { it.time }
         val dirPrefix = if (expectedDirection < 0) "bearish" else "bullish"
@@ -679,4 +753,22 @@ object PostTouchConditionEvaluator {
             checks = checks,
         )
     }
+}
+
+/** Named UI choices; raw values remain persisted so old/custom alerts survive. */
+object ConfirmationPresets {
+    val gapSizes = linkedMapOf("Any size" to 0.0, "Small" to 0.1, "Medium" to 0.25, "Large" to 0.5, "Very large" to 1.0)
+    val mssNames = listOf("Sensitive", "Balanced", "Strict")
+    fun mss(config: StructureConfirmationConfig, name: String): StructureConfirmationConfig = when (name) {
+        "Sensitive" -> config.copy(pivotLength = 2, minPivotAtr = 0.25, minPivotBars = 2, minBreakAtr = 0.05, displacementLookback = 15)
+        "Balanced" -> config.copy(pivotLength = 5, minPivotAtr = 0.75, minPivotBars = 5, minBreakAtr = 0.1, displacementLookback = 10)
+        "Strict" -> config.copy(pivotLength = 8, minPivotAtr = 1.25, minPivotBars = 8, minBreakAtr = 0.25, displacementLookback = 5)
+        else -> config
+    }
+    fun mssName(config: StructureConfirmationConfig): String = mssNames.firstOrNull { name ->
+        val preset = mss(config, name)
+        preset.pivotLength == config.pivotLength && preset.minPivotAtr == config.minPivotAtr &&
+            preset.minPivotBars == config.minPivotBars && preset.minBreakAtr == config.minBreakAtr &&
+            preset.displacementLookback == config.displacementLookback
+    } ?: "Custom"
 }

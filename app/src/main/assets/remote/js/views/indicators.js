@@ -356,7 +356,7 @@ export default async function indicatorsView(ctx, container, feature) {
     }
     // The code snapshot stays in the dialog (it is part of "settings" on the
     // phone too), but the declared inputs are what the user actually tunes.
-    const draft = { settings: { ...(full.settings || {}) }, code: full.code || '', codeTouched: false };
+    const draft = { settings: { ...(full.settings || {}) } };
     let specs = Array.isArray(full.inputs) ? full.inputs : [];
     const inputsRoot = el('div', { class: 'stack indicator-settings__groups' });
     const loading = mono('Reading the script inputs…');
@@ -453,17 +453,7 @@ export default async function indicatorsView(ctx, container, feature) {
           chip(full.visible ? 'visible' : 'hidden'),
           mono(`attached ${fmt.relative(full.createdAt)}`)),
         sectionLabel('', 'Inputs'),
-        loading, inputsRoot,
-        el('details', { class: 'indicator-settings__code' },
-          el('summary', { text: 'Code snapshot' }),
-          field({
-            label: 'Replaces the script this attachment runs',
-            value: draft.code,
-            rows: 10,
-            spellcheck: false,
-            placeholder: 'Paste a script here only to replace the stored snapshot',
-            onInput: (value) => { draft.code = value; draft.codeTouched = true; },
-          }))),
+        loading, inputsRoot),
       actions: [
         button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
         button('Run and save', {
@@ -473,7 +463,6 @@ export default async function indicatorsView(ctx, container, feature) {
             buttonEl.disabled = true;
             try {
               const patch = { settings: draft.settings };
-              if (draft.codeTouched && draft.code.trim()) patch.code = draft.code;
               await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, patch);
               // Running once here is what makes the change visible on the plot:
               // the phone redraws from the same stored settings on its own, but

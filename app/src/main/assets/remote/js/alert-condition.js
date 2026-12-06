@@ -1,4 +1,5 @@
-import { el, field } from './ui.js';
+import { namedConfirmationFields, syncNamedFields, GAP_SIZES } from './confirmation-presets.js';
+import { el } from './ui.js';
 
 /** Top-level alert conditions shared by the Alerts and chart forms. */
 export const ALERT_CONDITIONS = [
@@ -6,6 +7,8 @@ export const ALERT_CONDITIONS = [
   ['mss1m', 'Market structure shift'],
   ['fvg', 'Fair Value Gap (FVG)'],
   ['ifvg', 'Inverse FVG (IFVG)'],
+  ['rsi', 'RSI cross'],
+  ['candle', 'Candlestick pattern'],
 ];
 
 export const CONFIRMATION_TIMEFRAMES = [1, 3, 5, 15, 30, 60];
@@ -24,8 +27,11 @@ export const DEFAULT_CONFIRMATION_CONFIG = {
   requireFvg5m: false,
   enableFvg: false,
   fvgTimeframe: 1,
+  minFvgAtr: 0,
   enableIfvg: false,
   ifvgTimeframe: 1,
+  minIfvgAtr: 0,
+  enableCandle: false, candleTimeframe: 1, candlePattern: 'any',
   enableRsi: false,
   rsiTimeframe: 1,
   rsiLength: 14,
@@ -56,6 +62,8 @@ export function selectValueForDraft(draft) {
   const mss = boolVal(c.enableMss, true);
   const fvg = boolVal(c.enableFvg, false);
   const ifvg = boolVal(c.enableIfvg, false);
+  if (!mss && !fvg && !ifvg && !boolVal(c.enableRsi) && boolVal(c.enableCandle)) return 'candle';
+  if (!mss && !fvg && !ifvg && boolVal(c.enableRsi)) return 'rsi';
   if (!mss && fvg && !ifvg) return 'fvg';
   if (!mss && !fvg && ifvg) return 'ifvg';
   return 'mss1m';
@@ -75,7 +83,12 @@ export function applyConditionSelect(draft, selectVal) {
     return;
   }
   draft.confirmationMode = 'mss1m';
-  if (selectVal === 'fvg') {
+  c.enableCandle = selectVal === 'candle';
+  if (selectVal === 'candle') {
+    c.enableMss = false; c.enableFvg = false; c.enableIfvg = false; c.enableRsi = false;
+  } else if (selectVal === 'rsi') {
+    c.enableMss = false; c.enableFvg = false; c.enableIfvg = false; c.enableRsi = true;
+  } else if (selectVal === 'fvg') {
     c.enableMss = false;
     c.enableFvg = true;
     c.enableIfvg = false;
@@ -101,23 +114,26 @@ export function confirmationSummary(cfg) {
   const requireFvg5m = boolVal(c.requireFvg5m, false);
   const mssTf = Number(c.mssTimeframe) || 1;
 
-  if (enableMss && mssTf === 1 && requireDisp && !requireMss5m && !requireFvg5m && !enableFvg && !enableIfvg && !enableRsi) {
+  if (enableMss && mssTf === 1 && requireDisp && Number(c.minFvgAtr) === 0 && !requireMss5m && !requireFvg5m && !enableFvg && !enableIfvg && !enableRsi && !boolVal(c.enableCandle)) {
     return '1m MSS';
   }
   const parts = [];
+  if (boolVal(c.enableCandle)) parts.push(`${tfShort(c.candleTimeframe)} ${{pin: 'Pin bar', engulfing: 'Engulfing', strong: 'Strong candle', any: 'Reversal candle'}[c.candlePattern] || 'Reversal candle'}`);
   if (enableMss) {
     parts.push(`${tfShort(mssTf)} MSS${requireDisp ? '' : ' (no FVG)'}`);
     if (requireMss5m && mssTf !== 5) parts.push('5m MSS');
     if (requireFvg5m) parts.push('5m FVG');
   }
-  if (enableFvg) parts.push(`${tfShort(c.fvgTimeframe)} FVG`);
-  if (enableIfvg) parts.push(`${tfShort(c.ifvgTimeframe)} IFVG`);
+  const gapName = value => GAP_SIZES.find(([, size]) => size === Number(value))?.[0] || 'Custom';
+  if (enableMss && requireDisp && Number(c.minFvgAtr) > 0) parts.push(`${gapName(c.minFvgAtr)} FVG minimum`);
+  if (enableFvg) parts.push(`${tfShort(c.fvgTimeframe)} FVG${Number(c.minFvgAtr) > 0 ? ` (${gapName(c.minFvgAtr)}+)` : ''}`);
+  if (enableIfvg) parts.push(`${tfShort(c.ifvgTimeframe)} IFVG${Number(c.minIfvgAtr) > 0 ? ` (${gapName(c.minIfvgAtr)}+)` : ''}`);
   if (enableRsi) parts.push(`${tfShort(c.rsiTimeframe)} RSI(${Number(c.rsiLength) || 14})`);
   return [...new Set(parts)].join(' + ') || '1m MSS';
 }
 
 export const conditionHelp = (mode, cfg = null) => (mode === 'mss1m'
-  ? `After target touch, waits for ${confirmationSummary(cfg)} on closed 1-minute candles.`
+  ? `After target touch, waits for ${confirmationSummary(cfg)} on closed candles of each selected timeframe.`
   : 'Triggers immediately when price reaches the target.');
 
 function tipIcon(tip) {
@@ -200,24 +216,11 @@ export function buildConfirmationFields(draft, { selectNode = null, onSummaryCha
   function toggleTop(kind) {
     const active = draft.confirmationMode === 'mss1m';
     if (!active) {
-      draft.confirmationMode = 'mss1m';
-      cfg.enableMss = kind === 'mss';
-      cfg.enableFvg = kind === 'fvg';
-      cfg.enableIfvg = kind === 'ifvg';
-      if (kind !== 'mss') cfg.enableRsi = false;
-    } else {
-      const nextMss = kind === 'mss' ? !boolVal(cfg.enableMss, true) : boolVal(cfg.enableMss, true);
-      const nextFvg = kind === 'fvg' ? !boolVal(cfg.enableFvg, false) : boolVal(cfg.enableFvg, false);
-      const nextIfvg = kind === 'ifvg' ? !boolVal(cfg.enableIfvg, false) : boolVal(cfg.enableIfvg, false);
-      if (!nextMss && !nextFvg && !nextIfvg) {
-        draft.confirmationMode = 'none';
-      } else {
-        cfg.enableMss = nextMss;
-        cfg.enableFvg = nextFvg;
-        cfg.enableIfvg = nextIfvg;
-        if (!nextMss) cfg.enableRsi = false;
-      }
+      cfg.enableMss = false; cfg.enableFvg = false; cfg.enableIfvg = false; cfg.enableRsi = false; cfg.enableCandle = false;
     }
+    const key = { mss: 'enableMss', fvg: 'enableFvg', ifvg: 'enableIfvg', rsi: 'enableRsi', candle: 'enableCandle' }[kind];
+    cfg[key] = !boolVal(cfg[key], false);
+    draft.confirmationMode = ['enableMss', 'enableFvg', 'enableIfvg', 'enableRsi', 'enableCandle'].some(k => boolVal(cfg[k])) ? 'mss1m' : 'none';
     syncAll();
     onSummaryChange?.();
   }
@@ -235,7 +238,9 @@ export function buildConfirmationFields(draft, { selectNode = null, onSummaryCha
   const mssPill = topPill('mss', 'Market structure shift', 'Break of opposing swing high/low');
   const fvgPill = topPill('fvg', 'Fair Value Gap (FVG)', '3-candle gap in reversal direction');
   const ifvgPill = topPill('ifvg', 'Inverse FVG (IFVG)', 'Close flipping an opposing FVG');
-  const pillsRow = el('div', { class: 'cond-pills' }, mssPill, fvgPill, ifvgPill);
+  const rsiPill = topPill('rsi', 'RSI cross', 'Closed-candle RSI reversal');
+  const candlePill = topPill('candle', 'Candles', 'Pin bar, engulfing or strong reversal candle');
+  const pillsRow = el('div', { class: 'cond-pills' }, mssPill, fvgPill, ifvgPill, rsiPill, candlePill);
 
   const mssTfBar = buildTimeframeBar('TF', () => cfg.mssTimeframe, (v) => { cfg.mssTimeframe = v; }, () => { syncAll(); onSummaryChange?.(); });
   const reqFvgToggle = buildToggleRow('Require FVG for shift?', 'Breakout leg must leave an FVG', () => boolVal(cfg.requireDisplacement, true), (v) => { cfg.requireDisplacement = v; }, () => onSummaryChange?.());
@@ -244,76 +249,42 @@ export function buildConfirmationFields(draft, { selectNode = null, onSummaryCha
   const reqRsiToggle = buildToggleRow('Require RSI cross?', 'Wilder RSI crosses threshold', () => boolVal(cfg.enableRsi, false), (v) => { cfg.enableRsi = v; }, () => { syncAll(); onSummaryChange?.(); });
 
   const rsiTfBar = buildTimeframeBar('RSI TF', () => cfg.rsiTimeframe, (v) => { cfg.rsiTimeframe = v; }, () => onSummaryChange?.());
-  const rsiBox = el('div', { class: 'cond-box cond-span-2' },
-    rsiTfBar.node,
-    el('div', { class: 'row', style: { gap: '6px' } },
-      field({ label: 'RSI period', tip: 'Wilder RSI lookback (14)', value: String(cfg.rsiLength ?? 14), onInput: (v) => { cfg.rsiLength = v; onSummaryChange?.(); } }),
-      field({ label: 'Buy ≥', tip: '50 midline, 30 oversold', value: String(cfg.rsiBullLevel ?? 50), onInput: (v) => { cfg.rsiBullLevel = v; } }),
-      field({ label: 'Sell ≤', tip: '50 midline, 70 overbought', value: String(cfg.rsiBearLevel ?? 50), onInput: (v) => { cfg.rsiBearLevel = v; } })));
-
-  // Direct `<label class="field">` children inside `mssBox` keep exact label queries
-  // and `.parentElement.style.display` contracts intact in a compact 2-column grid.
+  const rsiBox = el('div', { class: 'cond-box' }, rsiTfBar.node, namedConfirmationFields('rsi', cfg, () => { syncAll(); onSummaryChange?.(); }));
   const mssBox = el('div', { class: 'cond-mss-grid' },
     el('div', { class: 'cond-span-2' }, mssTfBar.node),
-    el('div', { class: 'cond-toggles cond-span-2' },
-      reqFvgToggle.node,
-      req5mMssToggle.node,
-      req5mFvgToggle.node,
-      reqRsiToggle.node),
-    rsiBox,
-    field({
-      label: 'Zone radius (price units)',
-      tip: '0 = exact line, >0 = ±zone',
-      value: String(cfg.zoneRadius),
-      onInput: (value) => { cfg.zoneRadius = value; },
-    }),
-    field({
-      label: 'Pivot length (1m bars)',
-      tip: 'Candles per side of swing (4-5)',
-      value: String(cfg.pivotLength),
-      onInput: (value) => { cfg.pivotLength = value; },
-    }),
-    field({
-      label: 'Minimum pivot separation (ATR)',
-      tip: 'Min ATR gap from prior swing',
-      value: String(cfg.minPivotAtr),
-      onInput: (value) => { cfg.minPivotAtr = value; },
-    }),
-    field({
-      label: 'Minimum pivot separation (bars)',
-      tip: 'Min bars between two swings',
-      value: String(cfg.minPivotBars),
-      onInput: (value) => { cfg.minPivotBars = value; },
-    }),
-    field({
-      label: 'Minimum break distance (ATR)',
-      tip: 'Close past swing in ATR (0.08)',
-      value: String(cfg.minBreakAtr),
-      onInput: (value) => { cfg.minBreakAtr = value; },
-    }),
-    field({
-      label: 'FVG displacement lookback (bars)',
-      tip: 'Max bars from FVG to break',
-      value: String(cfg.displacementLookback),
-      onInput: (value) => { cfg.displacementLookback = value; },
-    }));
+    el('div', { class: 'cond-toggles cond-span-2' }, reqFvgToggle.node, req5mMssToggle.node, req5mFvgToggle.node, reqRsiToggle.node),
+    namedConfirmationFields('mss', cfg, () => { syncAll(); onSummaryChange?.(); }),
+    namedConfirmationFields('fvg', cfg, () => { syncAll(); onSummaryChange?.(); }));
 
   const fvgTfBar = buildTimeframeBar('FVG TF', () => cfg.fvgTimeframe, (v) => { cfg.fvgTimeframe = v; }, () => onSummaryChange?.());
-  const fvgBox = el('div', { class: 'cond-box' }, fvgTfBar.node);
+  const fvgBox = el('div', { class: 'cond-box' }, fvgTfBar.node, namedConfirmationFields('fvg', cfg, () => { syncAll(); onSummaryChange?.(); }));
 
   const ifvgTfBar = buildTimeframeBar('IFVG TF', () => cfg.ifvgTimeframe, (v) => { cfg.ifvgTimeframe = v; }, () => onSummaryChange?.());
-  const ifvgBox = el('div', { class: 'cond-box' }, ifvgTfBar.node);
+  const ifvgBox = el('div', { class: 'cond-box' }, ifvgTfBar.node, namedConfirmationFields('ifvg', cfg, () => { syncAll(); onSummaryChange?.(); }));
 
+  const candleTf = buildTimeframeBar('Candle timeframe', () => cfg.candleTimeframe, v => { cfg.candleTimeframe = v; }, () => { syncAll(); onSummaryChange?.(); });
+  const candleBox = el('div', { class: 'cond-box' }, candleTf.node, namedConfirmationFields('candle', cfg, () => { syncAll(); onSummaryChange?.(); }));
+  for (const [box, title] of [[mssBox, 'Market structure'], [fvgBox, 'Fair value gap'], [ifvgBox, 'Inverse fair value gap'], [rsiBox, 'RSI cross'], [candleBox, 'Candlestick reversal']]) {
+    box.classList.add('confirmation-card');
+    box.prepend(el('header', { class: 'confirmation-card__title', text: title }));
+    box.append(el('p', { class: 'hint', text: 'Must confirm on the selected timeframe after target touch. Enabled sections are all required.' }));
+  }
+  let advanced;
   function syncAll() {
     const active = draft.confirmationMode === 'mss1m';
+    if (advanced) { advanced.hidden = !active; syncNamedFields(advanced); }
     const mssOn = active && boolVal(cfg.enableMss, true);
     const fvgOn = active && boolVal(cfg.enableFvg, false);
     const ifvgOn = active && boolVal(cfg.enableIfvg, false);
-    const rsiOn = mssOn && boolVal(cfg.enableRsi, false);
+    const rsiOn = active && boolVal(cfg.enableRsi, false);
 
+    candlePill.dataset.active = String(active && boolVal(cfg.enableCandle));
+    candleBox.style.display = active && boolVal(cfg.enableCandle) ? '' : 'none';
+    candleTf.sync();
     mssPill.dataset.active = String(mssOn);
     fvgPill.dataset.active = String(fvgOn);
     ifvgPill.dataset.active = String(ifvgOn);
+    rsiPill.dataset.active = String(rsiOn);
 
     mssBox.style.display = mssOn ? '' : 'none';
     req5mMssToggle.node.style.display = (Number(cfg.mssTimeframe) || 1) === 5 ? 'none' : '';
@@ -336,8 +307,11 @@ export function buildConfirmationFields(draft, { selectNode = null, onSummaryCha
     }
   }
 
+  advanced = el('details', { class: 'cond-advanced', open: true },
+    el('summary', { text: 'Advanced confirmation' }), mssBox, fvgBox, ifvgBox, rsiBox, candleBox,
+    el('p', { class: 'hint', text: 'Sizes are minimums relative to recent volatility. Larger gaps also qualify. Custom saved values stay unchanged until you choose a preset.' }));
+  const root = el('div', { class: 'stack', style: { gap: '7px' } }, pillsRow, advanced);
   syncAll();
-  const root = el('div', { class: 'stack', style: { gap: '7px' } }, pillsRow, mssBox, fvgBox, ifvgBox);
   root.sync = syncAll;
   return root;
 }

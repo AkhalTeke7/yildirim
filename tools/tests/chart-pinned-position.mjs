@@ -20,7 +20,7 @@ const KEY_POS = 'yildirim.chart.pinnedToolsPosition';
 const KEY_TOOLS = 'yildirim.chart.pinnedTools';
 
 /** Mount the markets view in a fresh DOM. `width`/`height` simulate layout. */
-async function mount({ width = 900, height = 500, storage = {} } = {}) {
+async function mount({ width = 900, height = 500, storage = {}, split = false } = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://phone.test' });
   for (const key of ['window', 'document', 'navigator']) {
     Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
@@ -29,7 +29,12 @@ async function mount({ width = 900, height = 500, storage = {} } = {}) {
   globalThis.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
   globalThis.localStorage = dom.window.localStorage;
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+  globalThis.fetch = async (url) => ({ ok: true, status: 200,
+    json: async () => split && String(url).includes('/api/markets/panes')
+      ? { layout: 'split-v', count: 2, rows: 1, columns: 2, panes: [{ index: 1, symbol: 'XAUUSD', interval: '15', candles: [] }] }
+      : {}, text: async () => JSON.stringify(split && String(url).includes('/api/markets/panes')
+      ? { layout: 'split-v', count: 2, rows: 1, columns: 2, panes: [{ index: 1, symbol: 'XAUUSD', interval: '15', candles: [] }] }
+      : {}) });
   window.requestAnimationFrame = fn => window.setTimeout(fn, 1);
   window.cancelAnimationFrame = h => window.clearTimeout(h);
   dom.window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
@@ -151,3 +156,23 @@ console.log('OK — the pinned palette restores across reloads and layers under 
   assert.equal(after.palette.style.left, '260px', 'the position survives a full rebuild at real size');
   assert.equal(after.palette.style.top, '140px', 'and stays where the trader left it');
 }
+
+// Split layout reuses the same palette outside all plots, without duplicate
+// top-right symbol/fx controls. Its saved floating position stays untouched.
+{
+  const { container, palette } = await mount({ split: true, storage: {
+    [KEY_TOOLS]: JSON.stringify(['trend', 'rect']),
+    [KEY_POS]: JSON.stringify({ left: '260px', top: '140px' }),
+  } });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert(container.querySelector('.chart-card--split'), 'split payload applied');
+  assert.equal(palette.parentElement.className, 'chart-pinned-tools-dock');
+  assert.equal(palette.closest('.chart'), null, 'palette is outside every plot');
+  assert.equal(container.querySelectorAll('.chart-pinned-tools').length, 1);
+  assert.equal(container.querySelectorAll('.chart-pane__label, .chart-pane__indicators').length, 0);
+  const toggle = container.querySelector('.chart-drawing-toolbar__toggle');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true', 'full drawing tools remain accessible');
+  assert.deepEqual(JSON.parse(localStorage.getItem(KEY_POS)), { left: '260px', top: '140px' });
+}
+console.log('OK — split favourites dock outside plots and duplicate pane badges are absent');

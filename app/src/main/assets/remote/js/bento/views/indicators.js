@@ -1,4 +1,4 @@
-import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Indicators & Pine — the shared library, per-chart attachments and interpreter.
  *
@@ -177,15 +177,14 @@ export default async function indicatorsView(ctx) {
       onInput: (value) => { term = value; paintCards(); } });
     renderWorkspace(page, 'indicators',
       region('crumb', crumb('Markets', () => ctx.go('markets'))),
-      region('heading', titleRow('Indicators', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New script', onClick: () => scriptEditor(null) }) })),
+      region('heading', titleRow('Indicators')),
       region('intro', hint(`${target.symbol || 'No chart open'} ${target.interval || ''} · ${attached.length} on chart · Engine ${compatibility.engine || '—'}`)),
       region('issues', issues.length ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Run issues'), ...issues.map((issue) => hint(issue))) : null),
       region('tabs', tabs), region('search', search),
       region('attachments', tab === 'chart' ? cardsHost : null),
       region('library', tab === 'library' ? cardsHost : null),
-      region('add', tab === 'add' ? addForm() : null),
-      region('actions', btn('New script', { icon: 'plus', wide: true, onClick: () => scriptEditor(null) })),
-      region('editor', editorHost));
+      region('add', tab === 'add' && !editorHost.childElementCount ? addForm() : null),
+      region('editor', tab === 'add' && editorHost.childElementCount ? editorHost : null));
   }
 
   async function attach(script) {
@@ -267,6 +266,9 @@ export default async function indicatorsView(ctx) {
           const answer = await report(ctx, () => runIndicator({ code: code.value, ...target, paneIndex }), 'Script evaluated');
           if (answer.ok && answer.result?.error) ctx.toast(answer.result.error.message || 'Script failed', { tone: 'error' });
         } }));
+      tab = 'add';
+      term = '';
+      paint();
     } else editorSheet = openSheet({ eyebrow: script ? 'Edit script' : 'New script', title: full?.name || 'Pine Script', body });
   }
 
@@ -288,9 +290,6 @@ export default async function indicatorsView(ctx) {
     if (disposed) return;
     const draftSettings = { ...(full.settings || {}) };
     const targetAtOpen = { ...target, paneIndex };
-    const originalCode = full.code || '';
-    const code = textarea({ value: originalCode, label: 'Code snapshot' });
-    code.style.minHeight = '180px';
     // Paint the phone's declarations immediately; a slow live run must never
     // hold the settings sheet hostage. The run can enrich them afterwards.
     let specs = Array.isArray(full.inputs) ? full.inputs : [];
@@ -347,7 +346,7 @@ export default async function indicatorsView(ctx) {
     paintInputs();
     const sheetUi = openSheet({ eyebrow: 'Attached study', title: item.title || item.name || 'Settings',
       body: el('div', { class: 'b-stack' },
-        tile({ wide: true, pad: 'lg' }, label('Inputs'), controlsRoot, label('Code'), code),
+        tile({ wide: true, pad: 'lg' }, label('Inputs'), controlsRoot),
         btn('Overlay', { wide: true, variant: 'ghost', onClick: async () => {
           const answer = await act(() => updateAttachment(item.id, { overlay: !full.overlay }), 'Overlay updated');
           if (answer.ok) sheetUi.close();
@@ -359,12 +358,10 @@ export default async function indicatorsView(ctx) {
           if (answer.ok) sheetUi.close();
         } }),
         btn('Save settings', { icon: 'check', wide: true, onClick: async (event) => {
-          const changedCode = code.value !== originalCode;
-          if (changedCode && !code.value.trim()) { ctx.toast('Code cannot be empty', { tone: 'error' }); return; }
           const buttonEl = event.currentTarget;
           buttonEl.disabled = true;
           const answer = await report(ctx, () => updateAttachment(item.id,
-            { settings: draftSettings, ...(changedCode ? { code: code.value } : {}) }), 'Study settings saved');
+            { settings: draftSettings }), 'Study settings saved');
           if (!answer.ok) { buttonEl.disabled = false; return; }
           sheetUi.close();
           runIndicator({ attachmentId: item.id, ...targetAtOpen, settings: draftSettings }).catch(() => {});
@@ -389,7 +386,6 @@ export default async function indicatorsView(ctx) {
   }
 
   await reload();
-  if (window.matchMedia('(min-width: 721px)').matches) await scriptEditor(library[0] || null);
-  const off = [onDesktopEnter(() => { if (!editorHost.childElementCount) scriptEditor(library[0] || null); }),ctx.on?.('indicators.changed', () => reload().catch(() => {}))].filter(Boolean);
+  const off = [ctx.on?.('indicators.changed', () => reload().catch(() => {}))].filter(Boolean);
   return { node: page, dispose: () => { disposed = true; ++editorGeneration; ++reloadGeneration; off.forEach((dispose) => dispose()); } };
 }

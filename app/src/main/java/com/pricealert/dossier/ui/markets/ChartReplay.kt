@@ -520,14 +520,8 @@ internal class ChartReplayState(
                 // The chosen end date and the reserved day both bound the session.
                 val ceiling = if (newest > 0L) minOf(ReplayClock.sessionCeiling(newest), endExclusive) else endExclusive
                 val first = withContext(Dispatchers.IO) { store.atOrAfter(symbol, start) }
-                if (first == null || first.time >= ceiling) {
+                if (first == null || first.time >= ceiling || first.time - start > 4 * ReplayClock.DAY_MS) {
                     message = "No downloaded bars at or after this start within the chosen end date."
-                    return@launch
-                }
-                // Whatever date the user picks, it must carry its month of history.
-                if (oldest > 0L && !ReplayClock.hasPriorCoverage(oldest, first.time, ReplayClock.LOOKBACK_MONTHS)) {
-                    message = "That date needs ${ReplayClock.LOOKBACK_MONTHS} month of earlier history. The earliest start " +
-                        "with that context is ${dayLabel(ReplayClock.earliestStartWithLookback(oldest, ReplayClock.LOOKBACK_MONTHS))}."
                     return@launch
                 }
                 startMs = first.time
@@ -559,14 +553,9 @@ internal class ChartReplayState(
     }
 
     /**
-     * Opens the replay the way the Bento panel does: fetch whatever the chosen range
-     * is still missing, then open it.
-     *
-     * The calendar spans the provider's lifetime, so a date can sit outside the
-     * phone's cache. The context month before the start and the chosen range are
-     * fetched together, and only then does [open] judge the date — the same order the
-     * dashboard's `openReplay` uses. Classic's prompt keeps calling [open], which only
-     * ever offers what is already stored.
+     * Use the selected start from the phone first, even when it is the first
+     * saved day and there is no earlier context. Fetch the selected months only
+     * if the session cannot open from local bars.
      */
     fun openWithArchive(scope: CoroutineScope) {
         val zone = ZoneOffset.ofHours(-5)
@@ -582,25 +571,24 @@ internal class ChartReplayState(
             return
         }
         val start = startDay.atTime(startClock).toInstant(zone).toEpochMilli()
-        val contextStart = ReplayClock.lookbackStart(ReplayClock.reservedDayStart(start), ReplayClock.LOOKBACK_MONTHS)
-        val since = DukascopyProtocol.instrument(symbol)?.since
-        val contextDay = Instant.ofEpochMilli(contextStart).atOffset(zone).toLocalDate()
-        val from = if (since != null && contextDay.isBefore(since)) since else contextDay
+        val endExclusive = endDay.plusDays(1).atStartOfDay().toInstant(zone).toEpochMilli()
         // Undispatched: the flags are raised before the first suspension, so a second
         // tap on Open cannot start a second fetch, and a cancelled prompt leaves none set.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 busy = true
-                val oldest = withContext(Dispatchers.IO) { store.first(symbol)?.time } ?: 0L
-                val newest = withContext(Dispatchers.IO) { store.last(symbol)?.time } ?: 0L
-                val contextMissing = oldest == 0L || oldest > contextStart
-                val dateMissing = newest == 0L || start >= ReplayClock.reservedDayStart(newest) ||
-                    start < oldest - 4 * ReplayClock.DAY_MS
-                if (contextMissing || dateMissing) {
+                val (first, newest) = withContext(Dispatchers.IO) {
+                    store.atOrAfter(symbol, start) to store.last(symbol)?.time
+                }
+                val reserved = newest?.let { ReplayClock.reservedDayStart(it) }
+                val reservedStart = reserved != null && start >= reserved && start < reserved + ReplayClock.DAY_MS
+                val localStart = first != null && first.time - start <= 4 * ReplayClock.DAY_MS &&
+                    first.time < minOf(endExclusive, reserved ?: endExclusive)
+                if (!localStart && !reservedStart) {
                     // The prompt's Stop button cancels this job, exactly as it cancels
                     // the download button's own.
                     downloadJob = currentCoroutineContext()[Job]
-                    if (!downloadRange(from, endDay, snapStart = false)) return@launch
+                    if (!downloadRange(startDay, endDay, snapStart = false)) return@launch
                 }
             } catch (e: CancellationException) {
                 // A dismissed prompt or a tap on Stop: close the socket at once.

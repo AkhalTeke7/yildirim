@@ -1009,17 +1009,6 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     day.setUTCHours(0, 0, 0, 0);
     return day.getTime() + 5 * 3600_000;
   };
-  const calendarMonths = (ms, months) => {
-    const day = new Date(ms - 5 * 3600_000);
-    const date = day.getUTCDate();
-    // Date.setUTCMonth overflows Jan 31 into March. Match the phone's
-    // LocalDate.plusMonths/minusMonths by clamping to the target month's end.
-    day.setUTCDate(1);
-    day.setUTCMonth(day.getUTCMonth() + months);
-    const last = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
-    day.setUTCDate(Math.min(date, last));
-    return day.getTime() + 5 * 3600_000;
-  };
   const setMessage = (text) => { message = text; };
   const request = (action, extra = {}) => controlHistory({ symbol, action, ...extra });
 
@@ -1646,12 +1635,12 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     const run = ++downloadRun;
     progressTimer = window.setTimeout(() => pollProgress(run), 250);
     try {
-      setMessage(`Requesting ${months.length} month${months.length > 1 ? 's' : ''} from Dukascopy…`); paint();
+      setMessage(`Checking ${months.length} month${months.length > 1 ? 's' : ''} on the phone…`); paint();
       let imported = 0, emptyDays = 0;
       const missing = [];
       for (let i = 0; i < months.length && !stopDownload && !disposed; i += 1) {
         downloadMonth = i; downloadRatio = null;
-        setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`); paint();
+        setMessage(`Checking saved days ${i + 1}/${months.length} · ${months[i]}…`); paint();
         const result = await request('download', { period: months[i] });
         if (result?.cancelled) { stopDownload = true; break; }
         imported += Number(result?.imported) || 0;
@@ -1684,42 +1673,25 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     if (busy) return;
     const start = Date.parse(`${date.value}T${time.value || '00:00'}:00-05:00`);
     if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); paint(); return; }
-    const months = lookbackMonths;
     const endExclusive = Date.parse(`${endDate.value}T00:00:00-05:00`) + DAY_MS;
     if (!Number.isFinite(endExclusive) || endExclusive <= start || endDate.value < date.value || (endDate.max && endDate.value > endDate.max) || (endDate.min && endDate.value < endDate.min)) {
       setMessage('Choose an end date on or after the start, within the available history.'); paint(); return;
     }
-    const contextStart = calendarMonths(reservedDayStart(start), -months);
-    const contextStartDay = utcMinus5Day(contextStart);
-    const downloadFrom = providerSince && contextStartDay < providerSince ? providerSince : contextStartDay;
-    const contextMissing = !oldestMs || oldestMs > contextStart;
-    const replayDateMissing = !available || !lastMs || start >= reservedDayStart(lastMs) || start < oldestMs - 4 * DAY_MS;
-    // The date picker spans the provider's archive, not just the cached days.
-    // When Open is pressed, fetch the selected period and its required lookback
-    // context together so a date from another year is replayable immediately.
-    if (contextMissing || replayDateMissing) {
-      const completed = await download(rangeMonths(downloadFrom, endDate.value || date.value));
-      if (!completed || disposed) return;
-    }
-    if (!available || !oldestMs) {
-      setMessage(`No Dukascopy bars for ${symbol} on ${date.value}. Check the date and the instrument.`);
-      paint(); return;
-    }
-    if (oldestMs > contextStart) {
-      setMessage(`That date needs ${months} months of earlier history. Download the months before ${date.value} too.`);
-      paint(); return;
-    }
-    if (lastMs && start >= reservedDayStart(lastMs)) {
-      setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the final day stays on the chart.`);
-      paint(); return;
-    }
     busy = true; syncControls(); paint();
     try {
-      const data = await request('open', {
-        date: date.value, time: time.value || '00:00',
-        lookbackMonths, timeframeMinutes: timeframe, endExclusive,
-      });
+      // Ask the phone for actual bars before contacting the provider. A short
+      // lookback at the beginning of a saved range is not a missing replay.
+      const selectedEnd = endDate.value;
+      const selection = { date: date.value, time: time.value || '00:00', lookbackMonths, timeframeMinutes: timeframe, endExclusive };
+      let data = await request('open', selection);
       if (disposed) return;
+      if (!data.found && data.reason !== 'reserved-day') {
+        const completed = await download(rangeMonths(selection.date, selectedEnd));
+        if (!completed || disposed) return;
+        busy = true; syncControls();
+        data = await request('open', selection);
+        if (disposed) return;
+      }
       if (!data.found) {
         setMessage(data.reason === 'no-data-for-date'
           ? `No bars for ${date.value}. Pick a trading day, or download the months around it.`

@@ -11,6 +11,7 @@ import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.DrawingTool
+import com.pricealert.dossier.ui.markets.barIntervalMsOfLabel
 import com.pricealert.dossier.ui.markets.isPosition
 import java.io.File
 import java.text.SimpleDateFormat
@@ -103,31 +104,28 @@ internal object JournalChartRenderer {
         style: JournalChartStyle = JournalChartStyle(),
     ): String? = runCatching {
         val allBars = candles.filter { it.close.isFinite() && it.close > 0.0 }
-        if (allBars.size < 2) return@runCatching null
+        if (allBars.isEmpty()) return@runCatching null
         val focusPositions = drawings.filter { isPosition(it.tool) }
-        // Do not pair historical drawings with unrelated recent candles.
-        if (focusPositions.any { maxOf(it.t1, it.t2) < allBars.first().time || minOf(it.t1, it.t2) > allBars.last().time }) return@runCatching null
-        val step = allBars.zipWithNext().mapNotNull { (a, b) -> (b.time - a.time).takeIf { it > 0 } }.minOrNull() ?: 60_000L
+        // A candle's timestamp is its open, not the end of its coverage. In
+        // particular, an intraday position can fall inside the only daily bar.
+        val step = barIntervalMsOfLabel(timeframeLabel) ?: allBars.zipWithNext()
+            .mapNotNull { (a, b) -> (b.time - a.time).takeIf { it > 0 } }.minOrNull() ?: 60_000L
+        if (focusPositions.any { maxOf(it.t1, it.t2) < allBars.first().time || minOf(it.t1, it.t2) >= allBars.last().time + step }) return@runCatching null
         val centerTime = if (focusPositions.isEmpty()) null else focusPositions.map { it.t1 / 2.0 + it.t2 / 2.0 }.average()
         val maxDistance = centerTime?.let { center -> focusPositions.flatMap { listOf(kotlin.math.abs(it.t1 - center), kotlin.math.abs(it.t2 - center)) }.maxOrNull() } ?: 0.0
         val halfWindow = maxOf(35.0 * step, maxDistance * 1.4)
         val focusedBars = if (centerTime == null) allBars.takeLast(MAX_BARS) else allBars.filter { kotlin.math.abs(it.time - centerTime) <= halfWindow }
         val bars = focusedBars
-        if (bars.size < 2) return@runCatching null
+        if (bars.isEmpty()) return@runCatching null
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
-        // The bar length, derived from the data: session breaks are larger than
-        // the bar, so the smallest positive gap is the honest nominal step.
-        val barStepMs = bars.zipWithNext()
-            .mapNotNull { (a, b) -> (b.time - a.time).takeIf { it > 0L } }
-            .minOrNull() ?: 60_000L
         // A fractional bar index for a timestamp, linear past either edge — the
         // on-screen chart maps time the same way, so an anchor drawn between
         // two bars lands between them instead of on the nearest one.
         fun indexOfTime(time: Long): Float {
             val lastIdx = bars.lastIndex
             val index = when {
-                time <= bars.first().time -> (time - bars.first().time).toDouble() / barStepMs
-                time >= bars.last().time -> lastIdx + (time - bars.last().time).toDouble() / barStepMs
+                time <= bars.first().time -> (time - bars.first().time).toDouble() / step
+                time >= bars.last().time -> lastIdx + (time - bars.last().time).toDouble() / step
                 else -> {
                     var lo = 0
                     var hi = lastIdx
@@ -190,12 +188,15 @@ internal object JournalChartRenderer {
         val span = high - low
 
         val focusIndex = centerTime?.let { indexOfTime(it.toLong()) }
-        val halfSlots = if (focusIndex == null) 0f else maxOf(35f, focusPositions.flatMap {
+        val minFocusSlots = if (bars.size == 1) 4f else 35f
+        val halfSlots = if (focusIndex == null) 0f else maxOf(minFocusSlots, focusPositions.flatMap {
             listOf(kotlin.math.abs(indexOfTime(it.t1) - focusIndex), kotlin.math.abs(indexOfTime(it.t2) - focusIndex))
         }.maxOrNull()!! * 1.4f)
-        fun xAtIndex(index: Float): Float = if (focusIndex == null)
-            plot.left + plot.width() * index / bars.lastIndex.coerceAtLeast(1)
-        else plot.left + plot.width() * (0.5f + (index - focusIndex) / (2f * halfSlots))
+        fun xAtIndex(index: Float): Float = when {
+            focusIndex != null -> plot.left + plot.width() * (0.5f + (index - focusIndex) / (2f * halfSlots))
+            bars.size == 1 -> plot.centerX() + plot.width() * index / 70f
+            else -> plot.left + plot.width() * index / bars.lastIndex
+        }
         fun xOf(index: Int): Float = xAtIndex(index.toFloat())
 
         fun yOf(price: Double): Float = (plot.bottom - ((price - low) / span).toFloat() * plot.height())
@@ -229,15 +230,19 @@ internal object JournalChartRenderer {
             val y = plot.top + plot.height() * row / gridRows
             canvas.drawLine(plot.left, y, plot.right, y, paint)
         }
-        val dateTickCount = 6
+        val dateTickCount = min(6, bars.size)
         for (tick in 0 until dateTickCount) {
-            val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1)).roundToInt()
+            val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1).coerceAtLeast(1)).roundToInt()
             canvas.drawLine(xOf(index), plot.top, xOf(index), plot.bottom, paint)
         }
         paint.pathEffect = null
 
         // ---- candles: green against ink, like the reference skin
-        val slot = if (focusIndex == null) plot.width() / bars.size else plot.width() / (2f * halfSlots)
+        val slot = when {
+            focusIndex != null -> plot.width() / (2f * halfSlots)
+            bars.size == 1 -> plot.width() / 70f
+            else -> plot.width() / bars.size
+        }
         val body = (slot * 0.64f).coerceAtLeast(1f)
         canvas.save()
         canvas.clipRect(plot)
@@ -292,7 +297,7 @@ internal object JournalChartRenderer {
         // ---- day-of-month axis along the bottom, like the steel reference
         val dayFormat = SimpleDateFormat("d", Locale.US)
         for (tick in 0 until dateTickCount) {
-            val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1)).roundToInt()
+            val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1).coerceAtLeast(1)).roundToInt()
             paint.style = Paint.Style.FILL
             paint.color = style.axis ?: AXIS
             paint.typeface = typeface

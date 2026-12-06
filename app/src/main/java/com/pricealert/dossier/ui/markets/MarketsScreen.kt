@@ -1102,10 +1102,10 @@ private fun MarketCard(
                         // series still filling in, and one missing picture became
                         // the "N could not be rendered" toast. One retry reads the
                         // feed the first call already opened.
-                        if (!replaying && candles.count { it.close.isFinite() && it.close > 0.0 } < 2) {
+                        if (!replaying && candles.none { it.close.isFinite() && it.close > 0.0 }) {
                             candles = CandleSnapshotter.recent(context, market.symbol, timeframe)
                         }
-                        if (candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
+                        if (candles.none { it.close.isFinite() && it.close > 0.0 }) return@mapNotNull null
                         JournalTimeframeImage(
                             label = option.label + if (replaying) " REPLAY" else "",
                             candles = candles,

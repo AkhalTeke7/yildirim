@@ -176,6 +176,24 @@ function countNear(pixels, [r, g, b], tolerance) {
   }
   return hits;
 }
+// A replay may have revealed only one day's OHLC. Test the real PNG, not
+// merely that toDataURL returned a non-empty waiting-for-candles watermark.
+const { renderTimeframeImage } = await import('../../app/src/main/assets/remote/js/timeframe-capture.js');
+const day = Date.UTC(2025, 0, 6, 5), hour = 3_600_000;
+const daily = { symbol: 'XAUUSD', interval: '1D', precision: 2,
+  candles: [{ t: day, o: 100, h: 106, l: 98, c: 105 }],
+  drawings: [{ ...visibleDrawings.find(d => d.tool === 'long'), t1: day + hour, t2: day + 19 * hour,
+    p1: 101, p2: 105, stopPrice: 99 }] };
+for (const replay of [false, true]) {
+  const png = await renderTimeframeImage({ ...daily, replay });
+  assert(png, 'an intraday position inside the last daily candle is in range');
+  const raster = decodePixels(png);
+  assert(countNear(raster, [10, 179, 18], 26) > 100, 'the single daily candle is painted');
+  assert(countNear(raster, [74, 163, 255], 26) > 10, 'the intraday position is retained');
+}
+assert.equal(await renderTimeframeImage({ ...daily, candles: [] }), null);
+assert.equal(await renderTimeframeImage({ ...daily, drawings: [{ ...daily.drawings[0], t1: day + 24 * hour, t2: day + 25 * hour }] }), null,
+  'the next day is not covered by the last live candle');
 const timeframeImage = entry.images.find((img) => img.caption === '15M');
 assert(timeframeImage.src.length > 15000, `the 15M PNG is a real render (${timeframeImage.src.length} base64 chars)`);
 assert(entry.images[0].src.length > 15000, 'the snapshot PNG is a real render too');

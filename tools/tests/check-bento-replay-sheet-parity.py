@@ -169,13 +169,10 @@ check("fun openWithArchive(scope: CoroutineScope)" in state, "ChartReplayState m
 check("fun boundArchive()" in state, "ChartReplayState must expose boundArchive")
 check("private suspend fun downloadRange(from: LocalDate?, to: LocalDate, snapStart: Boolean = true): Boolean" in state,
       "the download must be one suspend function both the button and Open can run")
-check("val contextMissing = oldest == 0L || oldest > contextStart" in state
-      and "start >= ReplayClock.reservedDayStart(newest)" in state,
-      "Open must fetch the context month and the chosen date when either is missing")
-check("ReplayClock.lookbackStart(ReplayClock.reservedDayStart(start), ReplayClock.LOOKBACK_MONTHS)" in state,
-      "the context month must be the dashboard's calendar month before the start")
-check("downloadRange(from, endDay, snapStart = false)" in state,
-      "the automatic fetch must leave the chosen start date alone")
+check("store.atOrAfter(symbol, start)" in state and "if (!localStart && !reservedStart)" in state,
+      "Open must check the actual start candle and respect the reserved day")
+check("downloadRange(startDay, endDay, snapStart = false)" in state,
+      "an automatic fetch must not prepend an unselected context month")
 check("private fun startDownload()" in state and "downloadJob = workScope.launch(" in state,
       "the Download button must still run on the state's own scope")
 

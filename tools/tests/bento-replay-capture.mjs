@@ -67,7 +67,19 @@ globalThis.fetch = async (input, init) => {
   if (init?.body && /\/api\/journal\/trades$/.test(String(url))) {
     try { posted.push(JSON.parse(init.body)); } catch { posted.push(init.body); }
   }
-  return nodeFetch(url, init);
+  // First replay day: no earlier daily candles. Only the revealed minutes
+  // may supply the selected daily attachment.
+  if (body && String(url).endsWith('/api/markets/history')) {
+    const msg = JSON.parse(body);
+    if (msg.action === 'context' && msg.timeframeMinutes === 1440) return Response.json({context:[]});
+  }
+  const response = await nodeFetch(url, init);
+  if (!init?.body && /\/api\/markets\/history\?symbol=/.test(String(url))) {
+    const info = await response.json();
+    // Only two days saved: Open must not download an extra month for context.
+    return Response.json({ ...info, first: info.last - 2 * 86400000 });
+  }
+  return response;
 };
 globalThis.WebSocket = class { constructor() { this.readyState = 0; } addEventListener() {} send() {} close() {} };
 
@@ -118,6 +130,7 @@ openButton.click();
 await until(() => Boolean(window.document.querySelector('.b-replay-panel:not([hidden])')), 'the Bento replay panel');
 await wait(300);
 const openCall = historyCalls.map(call => { try { return JSON.parse(call.body); } catch { return null; } }).find(call => call?.action === 'open');
+assert(!historyCalls.some(call => /"action"\s*:\s*"download"/.test(call.body)), "a replayable start does not initiate a download");
 assert.equal(openCall.lookbackMonths, 1, 'one month of prior context is sent to the phone');
 assert(Number.isFinite(openCall.endExclusive) && openCall.endExclusive > 0, 'the chosen inclusive end is sent as an exclusive UTC-5 boundary');
 const nextButton = [...window.document.querySelectorAll('.b-replay-panel button')].find((b) => /\+1 candle/i.test(text(b)));
@@ -149,7 +162,7 @@ const chipIn = (label) => [...tile.querySelectorAll('.b-chip')].find((node) => t
 chipIn('1H').click();
 await wait(80);
 assert(chipIn('1H').classList.contains('b-chip--active'), 'the 1H chip turns on');
-assert([...tile.querySelectorAll('.b-chip--active')].map(text).join() === '1H', 'exactly one timeframe is picked');
+chipIn('1D').click();
 const pin = [...sheet.querySelectorAll('button')].find((node) => text(node) === 'Pin to journal');
 assert(pin, 'the sheet has a save button');
 pin.click();
@@ -158,10 +171,11 @@ await until(() => posted.length > 0, 'the journal POST', 15000);
 const entry = posted[0];
 const captions = entry.images.map((image) => image.caption);
 console.log('  image captions:', JSON.stringify(captions), '· slots:', entry.images.map((i) => i.slot).join(','));
-assert.equal(entry.images.length, 2, 'the replay snapshot plus the 1H capture');
+assert.equal(entry.images.length, 3, 'the replay snapshot plus both selected captures');
 assert(captions[0].includes('REPLAY'), 'the replay snapshot says so');
 assert.equal(captions[1], '1H REPLAY', 'the automatic capture is captioned as a replay');
-assert.deepEqual(entry.images.map((i) => i.slot), [0, 1], 'slots stay dense');
+assert.equal(captions[2], '1D REPLAY', 'one partial daily candle files with the selected label');
+assert.deepEqual(entry.images.map((i) => i.slot), [0, 1, 2], 'slots stay dense');
 assert(entry.images.every((image) => String(image.src).startsWith('data:image/png')), 'both pictures are PNGs');
 assert.equal(liveFeedCalls.length, 0, 'a replay capture never reads the live candle feed');
 const contextCalls = historyCalls.filter((call) => call.method === 'POST' && /"action"\s*:\s*"context"/.test(call.body));

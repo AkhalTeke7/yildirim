@@ -1,4 +1,5 @@
 import { createChart } from './chart.js';
+import { candleIntervalMs } from './candle-countdown.js';
 import { isPosition } from './drawing/geometry.js';
 
 /**
@@ -16,9 +17,12 @@ import { isPosition } from './drawing/geometry.js';
  */
 export async function renderTimeframeImage({ symbol, interval, intervalLabel, precision, replay = false, candles, drawings, style }) {
   const bars = Array.isArray(candles) ? candles.filter((c) => c && Number.isFinite(c.c) && c.c > 0) : [];
-  if (bars.length < 2) return null;
+  if (!bars.length) return null;
   const tools = Array.isArray(drawings) ? drawings : [];
-  const elsewhere = (d) => Math.max(d.t1, d.t2) < bars[0].t || Math.min(d.t1, d.t2) > bars[bars.length - 1].t;
+  // Position anchors within the final candle belong to that candle, even
+  // when a replay has revealed just one partial daily bucket.
+  const barMs = interval === '1D' ? 86_400_000 : candleIntervalMs(interval);
+  const elsewhere = (d) => Math.max(d.t1, d.t2) < bars[0].t || Math.min(d.t1, d.t2) >= bars[bars.length - 1].t + (barMs || 1);
   const stranded = (d) => isPosition(d.tool) && elsewhere(d);
   // A recent-only feed cannot honestly render a historical position elsewhere, so
   // that picture is refused rather than drawn with a tool parked off-screen.

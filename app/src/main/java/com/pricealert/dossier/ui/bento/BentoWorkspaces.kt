@@ -1041,7 +1041,7 @@ private fun BentoSessionsControls() {
                         BentoLabel(row.city)
                         BentoHint("${row.opensAt} – ${row.closesAt} · ${row.hint}")
                     }
-                    BentoChip(if (row.openNow) "Open" else "Closed", active = row.openNow, sm = true)
+                    SessionStatusBadge(row.openNow)
                 }
             }
         }

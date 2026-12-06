@@ -5054,6 +5054,15 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-session-arc:focus:not(:focus-visible), .b-session-card:focus:not(:focus-visible) { outline: none; }
 /* The tap flash on the SVG arc painted a black square over the dial. */
 .b-session-arc { -webkit-tap-highlight-color: transparent; }
+.b-session-status {
+  display: inline-flex; align-items: center; align-self: flex-start; width: fit-content;
+  gap: 6px; padding: 4px 10px; border-radius: 999px;
+  background: #eef0f3; color: #404650; font-size: 12px; line-height: 16px; font-weight: 700;
+}
+.b-session-status.is-open { background: #d6f6e3; color: #134633; }
+.b-session-status::before { content: ''; flex: none; width: 7px; height: 7px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%; }
+.b-session-status.is-open::before { background: currentColor; }
+.b-session-countdown { color: inherit; font-size: 12px; font-weight: 600; }
 .b-session-card { cursor: pointer; transition: filter .22s ease; }
 /* A tapped card brightens; it does not sprout a white inset rectangle. The ring
    was the "selected" marker on hover/click and read as a stray box drawn on the

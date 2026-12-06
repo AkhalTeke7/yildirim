@@ -107,3 +107,17 @@ assert.equal(clock.querySelectorAll('.b-clock__hand').length, 1, 'exactly one ha
 
 console.log('OK — the sessions clock points with a needle across the ring band, not a speck, '
   + 'and every session keeps its arcs');
+
+// The city title and state get separate lines, so a longer city name cannot
+// squeeze the badge down to its decorative dot (e.g. New York on a phone).
+const {api} = await import('../../app/src/main/assets/remote/js/api.js');
+api.get = async () => ({clock:'18:23', sessions:sessions.map(s => ({...s, open:s.id === 'nyc'}))});
+const {default: sessionsView} = await import('../../app/src/main/assets/remote/js/bento/views/sessions.js');
+const page = await sessionsView({});
+try {
+  const cards = [...page.node.querySelectorAll('.b-session-card')];
+  const badges = cards.map(card => card.querySelector(':scope > .b-session-status'));
+  assert.deepEqual(badges.map(b => b.textContent), ['Closed','Closed','Closed','Open']);
+  cards[0].click();
+  assert.deepEqual(badges.map(b => b.classList.contains('is-open')), [false,false,false,true]);
+} finally { page.dispose(); }

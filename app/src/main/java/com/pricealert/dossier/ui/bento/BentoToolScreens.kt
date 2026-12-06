@@ -1102,6 +1102,22 @@ fun BentoNewsScreen(
 
 /* ----------------------------------------------------------------- Sessions */
 
+/** A non-interactive label, independent of the tile's accent and selection state. */
+@Composable
+internal fun SessionStatusBadge(open: Boolean) {
+    val ink = if (open) Color(0xFF134633) else Color(0xFF404650)
+    val surface = if (open) Color(0xFFD6F6E3) else Color(0xFFEEF0F3)
+    Row(
+        Modifier.background(surface, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).then(if (open) Modifier.background(ink, CircleShape) else Modifier.border(1.dp, ink, CircleShape)))
+        Text(if (open) "Open" else "Closed", color = ink, fontFamily = Dossier.fonts.inter,
+            fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
 @Composable
 fun BentoSessionsScreen() {
     var selectedSession by remember { mutableStateOf<Int?>(null) }
@@ -1114,7 +1130,6 @@ fun BentoSessionsScreen() {
         }
     }
     val view = remember(now) { MarketSessions.view(now, ZoneId.systemDefault()) }
-    val b = Dossier.bento
     BentoPage {
         BentoTitleRow("Trading hours")
         BentoGrid {
@@ -1159,12 +1174,12 @@ fun BentoSessionsScreen() {
                             drawContent()
                             if (glow > 0f) drawRoundRect(Color.White.copy(alpha = glow), cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()))
                         }, onClick = { selectedSession = idx }) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            BentoValue(row.city, fontSize = 19.sp)
-                            BentoChip(if (row.openNow) "● Open" else "Closed", active = row.openNow, sm = true)
-                        }
+                        // Give the badge its own line, including on narrow two-column grids.
+                        BentoValue(row.city, fontSize = 19.sp)
+                        SessionStatusBadge(row.openNow)
                         BentoHint("${row.opensAt} – ${row.closesAt}")
-                        BentoMono(row.hint, color = if (row.openNow) b.accent else b.inkDim)
+                        Text(row.hint, color = bentoToneInk(tone), fontFamily = Dossier.fonts.inter,
+                            fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp)
                     }
                 }
             }

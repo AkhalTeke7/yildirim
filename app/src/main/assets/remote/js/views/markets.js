@@ -56,7 +56,7 @@ export default async function marketsView(ctx, container, feature) {
   // phone stores them. One global set made hiding an overlay on EURUSD also hide
   // it on XAUUSD, and switching tabs brought everything back.
   const hiddenByScope = new Map();
-  const scopeKey = (pane, index = 0) => `${index}|${pane?.symbol || ''}|${pane?.interval || ''}`;
+  const scopeKey = (pane, index = 0) => `${index}|${pane?.liveSymbol || pane?.symbol || ''}|${pane?.interval || ''}`;
   const hiddenFor = (pane, index = 0) => hiddenByScope.get(scopeKey(pane, index)) || new Set();
   const setHiddenFor = (pane, id, hidden, index = 0) => {
     const key = scopeKey(pane, index);
@@ -517,6 +517,7 @@ export default async function marketsView(ctx, container, feature) {
     if (indicatorDialog) return;
     if (paneIndex > 0 && focusedPane !== paneIndex) focusPane(paneIndex);
     const target = { ...(paneIndex > 0 ? (paneCharts.get(paneIndex)?.snapshot || {}) : snapshot), paneIndex };
+    target.symbol = target.liveSymbol || target.symbol;
     if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target, onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
     let closed = false;
     indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; scheduleInsights(0); } });
@@ -614,10 +615,17 @@ export default async function marketsView(ctx, container, feature) {
       },
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
+        if (!snapshot.replay || (payload.candles?.at(-1)?.t || 0) < (snapshot.candles?.at(-1)?.t || 0)) {
+          insightGeneration += 1;
+          primaryIndicatorResults = [];
+          chart.setInsights(null);
+          for (const entry of paneCharts.values()) { entry.indicatorResults = []; entry.chart.setInsights(null); }
+        }
         replaying = true;
         replayCode = bareCode(payload?.symbol) || replayCode;
         snapshot = { ...snapshot, ...payload, liveSymbol };
         chart.update(snapshot);
+        scheduleInsights(100);
         // Every other cell follows the same moment, at its own timeframe.
         paintReplayPanes();
         renderIntervals();
@@ -628,6 +636,10 @@ export default async function marketsView(ctx, container, feature) {
       /** Hand the chart back to the live feed when the replay closes. */
       exit: () => {
         replaying = false;
+        snapshot = { ...snapshot, replay: false };
+        insightGeneration += 1;
+        primaryIndicatorResults = [];
+        chart.setInsights(null);
         replayCode = '';
         replayPanePaint += 1;
         historyDialog = null;
@@ -637,6 +649,10 @@ export default async function marketsView(ctx, container, feature) {
         // drop them so the next live update repaints from the feed it belongs to.
         for (const [index, entry] of paneCharts.entries()) {
           delete entry.replaySnapshot;
+          delete entry.root.dataset.replay;
+          entry.root.dataset.source = entry.snapshot.symbol;
+          entry.indicatorResults = [];
+          entry.chart.setInsights(null);
           entry.label.textContent = paneLabelText(entry.snapshot, index);
         }
         // Ask the phone for the live chart again: applyChart resets the symbol,
@@ -1163,24 +1179,10 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
         undoButton, redoButton, clearDrawingsButton,
         el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
-  // The drawing toolbar lives in the top command row — between the bars-count
-  // select and the chart-settings button — instead of a rail down the side of
-  // the candles, so every pane keeps its full width. The wrapper is the
-  // positioning context; the sidebar itself floats over the plot.
-  const drawingToolsToggle = iconButton('brush', {
-    title: 'Drawing tools',
-    onClick: () => {
-      const open = drawingToolbarSlot.classList.toggle('is-open');
-      drawingToolsToggle.setAttribute('aria-expanded', String(open));
-    },
-  });
-  drawingToolsToggle.classList.add('chart-drawing-toolbar__toggle');
-  drawingToolsToggle.setAttribute('aria-expanded', 'false');
-  const drawingToolbarSlot = el('div', { class: 'chart-drawing-toolbar' }, drawingToolsToggle, drawingSidebar);
-  // One shared palette, outside every plot in split mode. Moving the actual
-  // node keeps stars and active-tool state identical when layouts change.
+  // The complete drawing rail stays at the left in every layout. Favourites
+  // are a separate palette: floating in single mode, centred above split panes.
   const pinnedToolsDock = el('div', { class: 'chart-pinned-tools-dock' });
-  const chartBody = el('div', { class: 'chart-body' }, paneGrid);
+  const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
   function selectDrawingTool(id) {
     chart.setTool(id);
     for (const e of paneCharts.values()) e.chart.setTool(id);
@@ -1727,7 +1729,8 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { class: 'chart-head__details' }, chartTicker,
           el('div', { class: 'chart-head__live' }, chartFeedStatus, chartActions)))),
     el('div', { class: 'chart-commandbar' },
-      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap, pinnedToolsDock, drawingToolbarSlot),
+      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+      pinnedToolsDock,
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
           settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
@@ -2236,7 +2239,13 @@ export default async function marketsView(ctx, container, feature) {
       const items = activeByPane.get(index) ?? activeIndicators;
       const expandedSet = expandedByPane.get(index) ?? new Set();
       const isOpen = indicatorListOpenByPane.get(index) ?? false;
-      if (!items.length) { render(list); list.hidden = true; continue; }
+      if (!items.length) {
+        list.hidden = !pane?.symbol;
+        render(list, el('button', { type: 'button', class: 'chart-active-indicators__toggle',
+          'aria-label': `Add indicators to pane ${index + 1}`, onClick: () => openIndicatorDialog(index) },
+          icon('indicators', 14), el('span', { text: 'Indicators +' })));
+        continue;
+      }
       list.hidden = false;
       list.classList.toggle('is-collapsed', !isOpen);
       const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
@@ -2285,7 +2294,7 @@ export default async function marketsView(ctx, container, feature) {
     if (!pane?.symbol || !pane?.interval) return;
     try {
       await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}/hidden`, {
-        symbol: pane.symbol, interval: pane.interval, hidden,
+        symbol: pane.liveSymbol || pane.symbol, interval: pane.interval, hidden,
       });
     } catch (error) {
       // Put the eye back: an unsaved hide would silently return on the next load.
@@ -2375,7 +2384,7 @@ export default async function marketsView(ctx, container, feature) {
     // Per-pane insights: each pane fetches its own attached list so multi-chart
     // panes are fully independent (adding an indicator to pane 0 must not appear
     // in pane 1, and expanding one list must not expand all).
-    const allPanes = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([paneIndex, entry]) => ({ index: paneIndex, chart: entry.chart, snapshot: entry.snapshot, entry }))].filter(t => t.snapshot?.symbol && t.snapshot?.interval && (t.snapshot.candles || []).length);
+    const allPanes = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([paneIndex, entry]) => ({ index: paneIndex, chart: entry.chart, snapshot: entry.replaySnapshot || entry.snapshot, entry }))].filter(t => t.snapshot?.symbol && t.snapshot?.interval && (t.snapshot.candles || []).length);
     if (!allPanes.length) { chart.setInsights(null); showIndicatorIssues([]); return; }
     const version = ++insightGeneration;
     insightLoading = true;
@@ -2384,7 +2393,7 @@ export default async function marketsView(ctx, container, feature) {
       for (const paneTarget of allPanes) {
         const { index, snapshot: paneSnap } = paneTarget;
         try {
-          const payload = await api.get(`/api/indicators/chart${query({ symbol: paneSnap.symbol, interval: paneSnap.interval, paneIndex: index })}`);
+          const payload = await api.get(`/api/indicators/chart${query({ symbol: paneSnap.liveSymbol || paneSnap.symbol, interval: paneSnap.interval, paneIndex: index })}`);
           if (disposed || version !== insightGeneration) return;
           const attached = (payload.attached || []).filter(item => item.visible !== false);
           activeByPane.set(index, attached);
@@ -2408,6 +2417,7 @@ export default async function marketsView(ctx, container, feature) {
           const dashboardInput = dashboardInputs.get(item.id);
           if (dashboardInput && expandedSet.has(item.id)) settings[dashboardInput] = 'true';
           const body = { attachmentId: item.id, symbol: pane.symbol, interval: pane.interval, settings };
+          if (pane.replay) { body.replay = true; body.candles = (pane.candles || []).slice(-10000); }
           if (target.index) body.paneIndex = target.index;
           try {
             const answer = await api.post('/api/indicators/run', body);
@@ -2428,6 +2438,8 @@ export default async function marketsView(ctx, container, feature) {
             issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
           }
         }
+        const current = target.entry ? (target.entry.replaySnapshot || target.entry.snapshot) : snapshot;
+        if (Boolean(current.replay) !== Boolean(pane.replay) || (pane.replay && current !== pane)) { insightPending = true; continue; }
         if (target.entry) target.entry.indicatorResults = results; else primaryIndicatorResults = results;
         paintIndicatorResults(target.chart, results, pane, target.index);
       }
@@ -2525,9 +2537,10 @@ export default async function marketsView(ctx, container, feature) {
         let candles = [];
         try { candles = await sharedWindow(minutes); } catch { candles = []; }
         if (disposed || stamp !== replayPanePaint || !replaying || paneCharts.get(index) !== entry) return;
-        if (!Array.isArray(candles) || candles.length === 0) return;
         entry.replaySnapshot = {
           ...(entry.snapshot || {}),
+          symbol: snapshot.symbol,
+          liveSymbol: entry.snapshot.symbol,
           candles,
           replay: true,
           loading: false,
@@ -2536,8 +2549,11 @@ export default async function marketsView(ctx, container, feature) {
           timeframeLabel: `${labelForMinutes(minutes)} REPLAY`,
         };
         entry.chart.update(entry.replaySnapshot);
-        entry.label.textContent = `${paneLabelText(entry.snapshot, index)} \u00b7 REPLAY`;
+        entry.label.textContent = `${paneLabelText(entry.replaySnapshot, index)} · REPLAY`;
+        entry.root.dataset.source = entry.replaySnapshot.symbol;
+        entry.root.dataset.replay = 'true';
       }));
+      scheduleInsights(100);
     } finally {
       replayPaintInFlight = false;
       if (replayPaintQueued) {
@@ -2753,8 +2769,6 @@ export default async function marketsView(ctx, container, feature) {
         pinnedToolsContainer.classList.remove('is-dragging');
       }
       host.appendChild(pinnedToolsContainer);
-      drawingToolbarSlot.classList.remove('is-open');
-      drawingToolsToggle.setAttribute('aria-expanded', 'false');
       closeGroupSheet();
       if (!split) restorePinnedPosition();
     }
@@ -3079,7 +3093,7 @@ export default async function marketsView(ctx, container, feature) {
       }
       showIndicatorIssues([]);
     }
-    snapshot = { ...snapshot, ...payload };
+    snapshot = { ...snapshot, ...payload, replay: Boolean(payload.replay), liveSymbol: payload.replay ? snapshot.liveSymbol : (payload.symbol || snapshot.liveSymbol) };
     if (focusedPane === 0 && payload.requestedBars) historySelect.value = String(payload.requestedBars);
     paintAlerts();
     chart.update(snapshot);

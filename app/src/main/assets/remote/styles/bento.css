@@ -5119,3 +5119,18 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-confirm .b-confirm-advanced { border: 0; padding: 0; background: transparent; }
 .b-confirm .b-confirm-advanced > summary { padding: 14px 0 2px; }
 @media (max-width: 420px) { .b-confirm .confirmation-card { padding: 12px; border-radius: 16px; } }
+
+/* Compact replay transport inherits the shared chart's bottom docking. */
+.b-replay-panel { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 7px 10px; border-radius: 12px; }
+.b-replay-transport__meta { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.b-replay-transport__meta > * { font-size: 9px; }
+.b-replay-transport__meta > :nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.b-replay-transport__meta > :last-child { display: none; }
+.b-replay-transport__progress { position: absolute; left: 8px; right: 8px; top: 0; height: 2px; overflow: hidden; }
+.b-replay-transport__progress > * { height: 2px; }
+.b-replay-transport__actions { min-width: 0; max-width: 100%; }
+.b-replay-transport__actions .b-scroll-x { flex-wrap: nowrap; overflow-x: auto; }
+.b-replay-panel .b-btn { min-height: 27px; padding: 5px 9px; font-size: 10px; flex: 0 0 auto; }
+.b-replay-transport__status { font-size: 9px; color: var(--ink-dim); }
+.b-replay-transport__status > summary { cursor: pointer; }
+.b-replay-transport__status[open] { flex-basis: 100%; }

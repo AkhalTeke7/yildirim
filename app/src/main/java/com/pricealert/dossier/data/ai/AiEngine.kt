@@ -39,12 +39,12 @@ class AiEngine(private val http: OkHttpClient) {
         onEvent: (ChatStreamEvent) -> Unit,
     ) {
         if (catalog.kind == "demo") {
-            runDemo(onEvent)
+            runGuide(history, onEvent)
             return
         }
         val key = config?.apiKey.orEmpty()
         if (key.isBlank()) {
-            onEvent(ChatStreamEvent.Failed("No API key saved — open Settings → AI provider keys"))
+            runGuide(history, onEvent)
             return
         }
         val model = config?.model?.ifBlank { catalog.defaultModel } ?: catalog.defaultModel
@@ -251,41 +251,16 @@ class AiEngine(private val http: OkHttpClient) {
         }
     }
 
-    // ---- Offline demo channel --------------------------------------------
-
-    private fun runDemo(onEvent: (ChatStreamEvent) -> Unit) {
-        val reply = """
-            # Dossier demo · offline channel
-
-            You are reading the built-in **demo response** — no network or API key is used.
-            Save a provider key in **Settings → AI provider keys** to stream live model answers.
-
-            | Section | What to do |
-            | --- | --- |
-            | Bias | Pick a tracked pair and ask for bull / bear / neutral bias |
-            | Levels | Request support, resistance and invalidation levels |
-            | Alerts | Turn an idea into a target-price alert ladder |
-            | Journal | Paste a trade summary for a process review |
-
-            > Risk note: this channel is a static sample, not market advice.
-        """.trimIndent()
-        val tokens = reply.split(" ")
-        val buffer = StringBuilder()
-        tokens.forEachIndexed { i, token ->
-            if (i > 0) buffer.append(' ')
-            buffer.append(token)
-            if (i % 3 == 2 || i == tokens.lastIndex) {
-                onEvent(ChatStreamEvent.Delta(buffer.toString()))
-                buffer.setLength(0)
-                Thread.sleep(45)
-            }
-        }
+    // ---- Bundled app guide: no network or credentials -------------------
+    private fun runGuide(history: List<Pair<String, String>>, onEvent: (ChatStreamEvent) -> Unit) {
+        val questions = history.filter { it.first == "user" }
+        onEvent(ChatStreamEvent.Delta(AppGuide.answer(questions.lastOrNull()?.second.orEmpty(), questions.dropLast(1).lastOrNull()?.second.orEmpty())))
         onEvent(ChatStreamEvent.Done)
     }
 
     /** Lightweight credential check used by the Settings "Test" button. */
     fun testKey(catalog: ProviderCatalog, config: ProviderConfig?): Result<String> {
-        if (catalog.kind == "demo") return Result.success("Demo channel always works offline")
+        if (catalog.kind == "demo") return Result.success("Offline app guide is available without a key")
         val key = config?.apiKey.orEmpty()
         if (key.isBlank()) return Result.failure(IllegalStateException("Paste an API key first"))
         val base = (config?.baseUrl?.ifBlank { catalog.baseUrl } ?: catalog.baseUrl).trimEnd('/')

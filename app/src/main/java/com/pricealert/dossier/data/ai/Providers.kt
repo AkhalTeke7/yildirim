@@ -23,8 +23,8 @@ data class ProviderCatalog(
 val PROVIDER_CATALOG: List<ProviderCatalog> = listOf(
     ProviderCatalog(
         id = "demo",
-        name = "Demo channel",
-        hint = "offline · no key required",
+        name = "Offline app guide",
+        hint = "app help · offline · no key required",
         kind = "demo",
         baseUrl = "",
         keyless = true,

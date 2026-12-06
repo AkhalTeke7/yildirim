@@ -153,8 +153,18 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         scheduleRecompute()
     }
 
-    fun setCandles(list: List<Candle>) {
-        if (list == candles) return
+    private var candleSource = "live"
+    fun setCandles(list: List<Candle>, source: String = "live") {
+        val reset = source != candleSource || (list.lastOrNull()?.time ?: Long.MAX_VALUE) < (candles.lastOrNull()?.time ?: Long.MIN_VALUE)
+        if (reset) {
+            // Never leave today's (or a later replay cursor's) drawings on history.
+            recomputeJob?.cancel()
+            recomputeJob = null
+            cache.clear()
+            _runtimes.value = emptyList()
+        }
+        candleSource = source
+        if (list == candles && !reset) return
         candles = list
         scheduleRecompute()
     }

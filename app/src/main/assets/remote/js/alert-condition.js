@@ -267,7 +267,6 @@ export function buildConfirmationFields(draft, { selectNode = null, onSummaryCha
   for (const [box, title] of [[mssBox, 'Market structure'], [fvgBox, 'Fair value gap'], [ifvgBox, 'Inverse fair value gap'], [rsiBox, 'RSI cross'], [candleBox, 'Candlestick reversal']]) {
     box.classList.add('confirmation-card');
     box.prepend(el('header', { class: 'confirmation-card__title', text: title }));
-    box.append(el('p', { class: 'hint', text: 'Must confirm on the selected timeframe after target touch. Enabled sections are all required.' }));
   }
   let advanced;
   function syncAll() {
@@ -309,7 +308,7 @@ export function buildConfirmationFields(draft, { selectNode = null, onSummaryCha
 
   advanced = el('details', { class: 'cond-advanced', open: true },
     el('summary', { text: 'Advanced confirmation' }), mssBox, fvgBox, ifvgBox, rsiBox, candleBox,
-    el('p', { class: 'hint', text: 'Sizes are minimums relative to recent volatility. Larger gaps also qualify. Custom saved values stay unchanged until you choose a preset.' }));
+    el('span'));
   const root = el('div', { class: 'stack', style: { gap: '7px' } }, pillsRow, advanced);
   syncAll();
   root.sync = syncAll;

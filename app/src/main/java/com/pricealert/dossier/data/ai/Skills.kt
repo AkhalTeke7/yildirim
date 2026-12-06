@@ -18,6 +18,11 @@ data class Skill(
  */
 val BUILTIN_SKILLS: List<Skill> = listOf(
     Skill(
+        id = "app-guide", name = "App Guide", tagline = "How to use the app · offline or online",
+        rune = "?", builtin = true,
+        systemPrompt = "Help the user use Yildirim. Answer in their language with short, practical steps from the app usage reference. Do not invent buttons, live state or successful actions. If the reference is insufficient, say so. Never ask for API keys in chat.",
+    ),
+    Skill(
         id = "daily-brief",
         name = "Daily Brief",
         tagline = "Today's calendar — AI brief",

@@ -122,7 +122,7 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val marker = AiAttachments.historyMarker(attachments)
         val stored = if (marker.isBlank()) effectivePrompt else (effectivePrompt + "\n\n" + marker).trim()
         dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = stored, time = clock()))
-        val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
+        val systemPrompt = skill.systemPrompt + AppGuide.systemContext() + LocalTools.systemPromptAddon()
         var rounds = 0
         var lastAnswer = ""
         var indicatorInstalled = false

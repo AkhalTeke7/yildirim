@@ -71,7 +71,7 @@ const ctx = {
 
 api.get = async (path) => {
   if (path === '/api/markets/panes') return { layout: 'split-h', label: 'Two rows', count: 3, rows: 2, columns: 2, panes };
-  if (path.startsWith('/api/indicators/chart')) return { attached: [] };
+  if (path.startsWith('/api/indicators/chart')) return { attached: [{ id: 'study', title: 'Test study', visible: true }] };
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold', symbol: 'XAUUSD' }] };
   if (path.endsWith('/chart')) return { ...panes[0], status: 'Live', intervals: [{ value: '1', label: '1M' }, { value: '5', label: '5M' }] };
   if (path.endsWith('/skins')) return { skins: [] };
@@ -79,7 +79,10 @@ api.get = async (path) => {
   return { themes: [] };
 };
 api.put = async () => ({});
-api.post = async () => ({});
+const runs = [], scopes = [];
+const originalGet = api.get;
+api.get = async path => { if(path.startsWith('/api/indicators/chart')) scopes.push(path); return originalGet(path); };
+api.post = async (path, body) => { if (path === '/api/indicators/run') { runs.push(body); return { result: { overlay: true, labels: [] } }; } return {}; };
 
 const root = document.createElement('main');
 document.body.append(root);
@@ -94,7 +97,7 @@ const textsOn = (index) => {
   const canvases = new Set(paneCanvas(index));
   return drawn.filter((entry) => canvases.has(entry.canvas)).map((entry) => entry.text);
 };
-const paneLabel = (index) => root.querySelector(`[data-pane="${index}"] .chart-pane__label`)?.textContent || '';
+const paneLabel = (index) => { const pane = root.querySelector(`[data-pane="${index}"]`); return `${pane?.dataset.source || ''} ${pane?.dataset.replay === 'true' ? 'REPLAY' : ''}`; };
 const showsReplay = (index) => textsOn(index).some((text) => /40\d\d\.\d/.test(text));
 const showsLive = (index) => textsOn(index).some((text) => /10[0-9]\.\d/.test(text));
 
@@ -122,7 +125,13 @@ await new Promise((r) => setTimeout(r, 60));
 
 assert(askedMinutes.includes(5), 'the pane asked the replay for its own interval');
 assert.equal(showsReplay(1), true, 'the extra pane shows the replay’s moment, not today');
-assert.match(paneLabel(1), /REPLAY/, 'the pane says it is revealed history');
+assert.match(paneLabel(1), /DUKASCOPY:XAUUSD.*REPLAY/, 'the pane names the actual source, without a duplicate label');
+assert(textsOn(1).includes('DUKASCOPY:XAUUSD'), 'canvas names the replay provider');
+await new Promise(r => setTimeout(r, 1200));
+assert(runs.some(b => b.replay && b.symbol === 'DUKASCOPY:XAUUSD' && b.interval === '1' && b.candles.every(c => c.c > 4000)), 'primary study uses revealed history');
+assert(runs.some(b => b.replay && b.paneIndex === 1 && b.interval === '5' && b.candles.every(c => c.c > 4000)), 'extra study uses its own aggregated revealed tape');
+assert(runs.some(b => b.paneIndex === 2 && !b.replay && !b.candles), 'different-instrument pane remains on its live feed');
+assert(!scopes.some(path => decodeURIComponent(path).includes('DUKASCOPY:')), 'attachment storage remains on the original chart scope');
 assert.equal(showsReplay(2), false, 'a pane on another instrument stays live');
 
 /* --------------------------------- 2. a live tick must not undo the replay pane */

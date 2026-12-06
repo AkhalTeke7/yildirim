@@ -20,6 +20,11 @@ import {
 } from '../kit.js';
 
 const SKILL_PROMPTS = {
+  'app-guide': [
+    ['How do I set the FVG timeframe?', 'Independent timeframe and minimum gap size.'],
+    ['How do I enable candle confirmations?', 'Pin bar, engulfing and strong candle.'],
+    ['How do I cancel an alert line?', 'Temporary placement versus saved alerts.'],
+  ],
   'daily-brief': [
     ['Build today’s cross-market brief', 'Three drivers, upcoming catalysts, and an impact table for Gold, indices, FX and BTC.'],
     ['Which catalysts matter most today?', 'Rank today’s market-moving events and explain what would change the current bias.'],
@@ -68,7 +73,7 @@ function promptsForSkill(skill) {
 }
 
 const MODEL_LABELS = {
-  'dossier-demo': 'Dossier Demo',
+  'dossier-demo': 'Offline app guide',
   'claude-sonnet-4-5': 'Claude Sonnet 4.5',
   'claude-haiku-4-5': 'Claude Haiku 4.5',
   'claude-opus-4-1': 'Claude Opus 4.1',
@@ -664,7 +669,7 @@ export default async function aiView(ctx) {
         label(`${skills.find((entry) => entry.id === active)?.name || 'AI'} · READY`),
         el('h1', {}, 'What should ', el('em', { text: skills.find((entry) => entry.id === active)?.name || 'the market' }), ' explore?'),
         hint(activeProvider === 'demo'
-          ? 'Choose a prompt to add it to your message. Demo replies are examples; activate a provider for live AI.'
+          ? 'Ask about app features. Local topic-based help needs no key or external AI connection. Select an online provider for general AI.'
           : 'Choose a prompt or write your own. Replies stream securely from your phone.'),
         el('div', { class: 'b-ai-prompts' }, ...prompts.map(([title, description], index) =>
           el('button', { class: 'b-ai-prompt', type: 'button', onClick: () => {

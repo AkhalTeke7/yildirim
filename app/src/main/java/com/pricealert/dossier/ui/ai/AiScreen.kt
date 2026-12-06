@@ -310,7 +310,7 @@ fun AiScreen(
     // the reply's credit is never ambiguous.
     val activeKeyName = settings.activeKeyOrNull?.name
         ?.takeIf { settings.keysFor(settings.activeProviderId).size > 1 }
-    val modelLabel = listOfNotNull(activeKeyName, activeCatalog?.name ?: "Demo channel")
+    val modelLabel = listOfNotNull(activeKeyName, activeCatalog?.name ?: "Offline app guide")
         .joinToString(" · ")
 
     Box(Modifier.fillMaxSize().background(palette.bg).drawBehind {
@@ -580,6 +580,10 @@ private fun Hero(skill: Skill?, onSuggest: (String) -> Unit) {
 private data class Suggestion(val num: String, val title: String, val hint: String)
 
 private fun suggestionsFor(skillId: String?): List<Suggestion> = when (skillId) {
+    "app-guide" -> listOf(
+        Suggestion("01", "How do I set the FVG timeframe?", "Offline app help"),
+        Suggestion("02", "How do I enable candle confirmations?", "No API key needed for the offline guide"),
+    )
     "global-macro" -> listOf(
         Suggestion("01", "How could today's news move Gold / USD?", ""),
         Suggestion("02", "Summarize this week's biggest macro risks", ""),

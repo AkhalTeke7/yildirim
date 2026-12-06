@@ -450,11 +450,12 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     // the focused pane could only paint overlays on that one chart, and its
     // hidden eyes applied to the whole grid. Keyed by pane index, each model
     // follows that pane's symbol|interval and its own candle feed.
+    val replayState = rememberChartReplay(selectedMarket?.symbol ?: chart.symbol)
     val paneIndicators = mutableListOf<PaneIndicators>()
     for (index in 0 until paneLayout.count) {
         key(index) {
             val snapshot = paneSnapshot(index, chart, paneFeeds)
-            paneIndicators += rememberPaneIndicators(index, snapshot)
+            paneIndicators += rememberPaneIndicators(index, rememberReplaySnapshot(snapshot, replayState, primary = index == 0))
         }
     }
     val focusedUi = paneIndicators.getOrNull(focusedPane)?.ui
@@ -540,6 +541,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                             else chart.copy(candles = emptyList(), loading = true, failed = false),
                         interval = interval,
                         paneIndicators = paneIndicators,
+                        replay = replayState,
                         settings = settings,
                         onInterval = {
                             if (focusedPane == 0) {
@@ -650,11 +652,12 @@ fun BentoChartWorkspace(
     // One indicator view model per pane, exactly as Classic builds them. key()
     // keeps them stable across layout changes; without it Compose reuses the same
     // model for every cell and the hidden eyes apply to the whole grid.
+    val replayState = rememberChartReplay(selectedMarket?.symbol ?: chart.symbol)
     val paneIndicators = mutableListOf<PaneIndicators>()
     for (index in 0 until paneLayout.count) {
         key(index) {
             val snapshot = paneSnapshot(index, chart, paneFeeds)
-            paneIndicators += rememberPaneIndicators(index, snapshot)
+            paneIndicators += rememberPaneIndicators(index, rememberReplaySnapshot(snapshot, replayState, primary = index == 0))
         }
     }
 
@@ -666,6 +669,7 @@ fun BentoChartWorkspace(
                     else chart.copy(candles = emptyList(), loading = true, failed = false),
                 interval = interval,
                 paneIndicators = paneIndicators,
+                replay = replayState,
                 settings = settings,
                 onInterval = { chosen ->
                     if (focusedPane == 0) {
@@ -814,7 +818,7 @@ private fun rememberPaneIndicators(index: Int, snapshot: ChartSnapshot): PaneInd
     LaunchedEffect(vm, symbol, interval, snapshot.candles) {
         if (symbol.isNotBlank() && interval.isNotBlank()) {
             vm.bindChart(symbol, interval, index)
-            vm.setCandles(snapshot.candles)
+            vm.setCandles(snapshot.candles, if (snapshot.status == "Replay") "replay" else "live")
         }
     }
     // A pane's view model is keyed by index, so it outlives a layout change.
@@ -905,6 +909,7 @@ private fun MarketCard(
     chart: ChartSnapshot,
     interval: String,
     paneIndicators: List<PaneIndicators>,
+    replay: ChartReplayState?,
     settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
@@ -1045,7 +1050,6 @@ private fun MarketCard(
     // next tool is one tap away rather than two.
     var toolsOpen by remember(market.symbol) { mutableStateOf(false) }
     // A replay borrows *this* chart: no second chart, no second window.
-    val replay = rememberChartReplay(market.symbol)
     var replayPrompt by remember(market.symbol) { mutableStateOf(false) }
     // Send to journal: the file write runs on the card's scope, and the flag keeps
     // a second tap from filing the same chart twice while the first is encoding.
@@ -1840,12 +1844,12 @@ private fun MarketCard(
                 )
 
                 if (replaying && replay != null) {
-                    // Floating *over* the chart it drives: progress, play/pause, one bar.
+                    // Compact bottom transport: progress, play/pause, one bar.
                     ReplayOverlay(
                         state = replay,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 8.dp),
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
                         // Send to journal — same sheet the chart rail uses; during a replay
                         // it files the replay candles with the REPLAY label.
                         onSendToJournal = openJournalSheet,
@@ -1985,8 +1989,7 @@ private fun MarketCard(
             targetText = targetText,
             precision = marketMeta.fixed,
             onTargetText = { targetText = it },
-            // Dismissing the editor keeps the armed line in place so it can still be adjusted.
-            onClose = { alertEditorOpen = false },
+            onClose = { alertEditorOpen = false; drawOpen = false; targetText = "" },
             onSaved = {
                 alertEditorOpen = false
                 drawOpen = false
@@ -3591,8 +3594,8 @@ private fun FullscreenChartDialog(
                             ReplayOverlay(
                                 state = replay,
                                 modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 8.dp, end = 8.dp),
+                                    .align(Alignment.BottomCenter)
+                                    .padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
                                 onSendToJournal = onSendToJournal,
                             )
                         }
@@ -3749,11 +3752,9 @@ private fun FullscreenChartDialog(
             if (alertEditorOpen) {
                 BackHandler {
                     alertEditorOpen = false
-                    if (alertSaved) {
-                        alertArmed = false
-                        targetText = ""
-                        alertSaved = false
-                    }
+                    alertArmed = false
+                    targetText = ""
+                    alertSaved = false
                 }
                 Box(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f))
@@ -3773,11 +3774,9 @@ private fun FullscreenChartDialog(
                             onTargetText = { targetText = it },
                             onClose = {
                                 alertEditorOpen = false
-                                if (alertSaved) {
-                                    alertArmed = false
-                                    targetText = ""
-                                    alertSaved = false
-                                }
+                                alertArmed = false
+                                targetText = ""
+                                alertSaved = false
                             },
                             onCreate = { target, note, channel, condition, callback ->
                                 onCreate(market.pair, target, note, channel, condition) { ok, message ->
@@ -3869,8 +3868,7 @@ private fun AlertSheet(
                     onClose = onClose,
                     onCreate = { target, note, channel, condition, callback ->
                         onCreate(target, note, channel, condition) { ok, message ->
-                            // The saved alert drops the line; dismissing without saving
-                            // leaves it armed so the user can return and adjust it.
+                            // Saving or cancelling ends this temporary placement.
                             if (ok) onSaved()
                             callback(ok, message)
                         }
@@ -3921,23 +3919,20 @@ private fun AlertDrawPanel(
     }
 
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        MonoLabel(
-            eyebrow ?: if (live == null) "NO QUOTE YET — TYPE A PRICE OR WAIT FOR STREAM" else "DRAG THE DASHED LINE OR TYPE A TARGET",
-            if (live == null) palette.red else palette.dim,
-        )
-        Spacer(Modifier.height(10.dp))
+        if (!Dossier.bentoMode) {
+            MonoLabel(
+                eyebrow ?: if (live == null) "NO QUOTE YET — TYPE A PRICE OR WAIT FOR STREAM" else "DRAG THE DASHED LINE OR TYPE A TARGET",
+                if (live == null) palette.red else palette.dim,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
         DossierTextField(
             value = targetText,
             onValueChange = { onTargetText(normalizeNumber(it)) },
             label = "Alert price",
             placeholder = "e.g. ${market.quote?.display ?: "—"}",
         )
-        Text(
-            hint ?: if (inOverlay) "Close this form to adjust the line on the chart." else "Tap or drag on the chart to place the line.",
-            fontFamily = Dossier.fonts.inter,
-            fontSize = 10.5.sp,
-            color = palette.muted,
-        )
+        if (!hint.isNullOrBlank()) Text(hint, fontFamily = Dossier.fonts.inter, fontSize = 10.5.sp, color = palette.muted)
         Spacer(Modifier.height(10.dp))
         AlertConditionPicker(
             mode = confirmationMode,
@@ -4251,6 +4246,20 @@ private fun SplitChartGrid(
     }
 }
 
+/** Indicator and chart inputs share the replay tape, never the future/live feed. */
+@Composable
+private fun rememberReplaySnapshot(snapshot: ChartSnapshot, replay: ChartReplayState?, primary: Boolean = false): ChartSnapshot {
+    val follows = replay?.active == true && (primary || DukascopyProtocol.resolve(snapshot.symbol) == replay.symbol)
+    val replayInterval = if (primary && follows && replay != null) ReplayClock.timeframeForMinutes(replay.timeframe).value else snapshot.interval
+    val bars by produceState(emptyList<Candle>(), replay?.candles, replay?.sessionStartMs, replayInterval, follows) {
+        value = emptyList()
+        value = if (follows && replay != null) withContext(Dispatchers.IO) {
+            runCatching { replay.candlesAt(ReplayClock.minutesForInterval(replayInterval)) }.getOrDefault(emptyList())
+        } else emptyList()
+    }
+    return if (follows) snapshot.copy(candles = bars, interval = replayInterval, status = "Replay", loading = false, failed = false) else snapshot
+}
+
 /** One pane backed by an extra chart feed. RowScope, so a missing pane still holds its column. */
 @Composable
 private fun RowScope.FeedPane(
@@ -4279,30 +4288,12 @@ private fun RowScope.FeedPane(
     val replaying = replay != null && replay.active
     val follows = replaying && replay != null &&
         DukascopyProtocol.resolve(snapshot.symbol) == replay.symbol
-    // The aggregate is a cached SQLite bucket plus an in-memory fold, so it runs
-    // off the main thread and re-runs once per revealed bar (the keys below).
-    val replayBars by produceState(emptyList<Candle>(), replay?.candles, replay?.sessionStartMs, snapshot.interval, follows) {
-        value = if (follows && replay != null) {
-            withContext(Dispatchers.IO) {
-                runCatching { replay.candlesAt(ReplayClock.minutesForInterval(snapshot.interval)) }
-                    .getOrDefault(emptyList())
-            }
-        } else {
-            emptyList()
-        }
-    }
-    // Same rule as pane 0: the candles change, the symbol does not — the pane's
-    // drawings live under `symbol|interval` and must survive the replay.
-    val shown = if (follows && replay != null && replayBars.isNotEmpty()) snapshot.copy(
-        candles = replayBars,
-        status = "Replay",
-        loading = false,
-        failed = false,
-    ) else snapshot
+    val shown = rememberReplaySnapshot(snapshot, replay)
     PaneChart(
         shown, index, style, paneUi, tool, onTool, settings, onDrawings,
         suppressPositionPriceLabels = suppressPositionPriceLabels,
-        replayLabel = if (follows && replayBars.isNotEmpty()) replayLabel else null,
+        replayLabel = if (follows) "${intervalLabel(snapshot.interval)} REPLAY" else null,
+        displaySymbol = if (follows && replay != null) "DUKASCOPY:${replay.symbol}" else snapshot.symbol,
     )
 }
 
@@ -4322,6 +4313,7 @@ private fun RowScope.PaneChart(
     onPlaceAlert: ((Double) -> Unit)? = null,
     /** Non-null while this cell shows revealed history instead of the live feed. */
     replayLabel: String? = null,
+    displaySymbol: String = snapshot.symbol,
 ) {
     val palette = Dossier.colors
     val focused = index == style.focused
@@ -4388,7 +4380,7 @@ private fun RowScope.PaneChart(
             onToggleSelection = toggleSelection,
             onUpdateDrawing = updateDrawing,
             onUpdateDrawingGroup = updateDrawingGroup,
-            symbol = snapshot.symbol,
+            symbol = displaySymbol,
             // "1M REPLAY" and no live countdown: these are closed history bars.
             timeframeLabel = replayLabel ?: intervalLabel(snapshot.interval),
             intervalMs = if (replayLabel != null) 0L else intervalMillis(snapshot.interval),
@@ -4400,7 +4392,7 @@ private fun RowScope.PaneChart(
             alertLine = alertLine, onPlaceAlert = onPlaceAlert,
         )
         Text(
-            "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}" +
+            "${displaySymbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}" +
                 if (replayLabel != null) " · REPLAY" else "",
             Modifier.align(Alignment.TopEnd).padding(4.dp),
             fontFamily = Dossier.fonts.jetbrainsMono,

@@ -1435,11 +1435,10 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     // controls disappeared instead of firing.
     if (!overlay.firstElementChild) {
       render(overlay,
-        el('div', { class: 'b-row b-row--between' }, overlayTitle, overlayPercent),
-        overlayProgress,
-        el('div', { class: 'b-row b-row--between' }, overlayStamp, overlayCount),
-        controlRow(),
-        overlayMessage);
+        el('div', { class: 'b-replay-transport__meta' }, overlayTitle, overlayStamp, overlayPercent, overlayCount),
+        el('div', { class: 'b-replay-transport__progress' }, overlayProgress),
+        el('div', { class: 'b-replay-transport__actions' }, controlRow()),
+        el('details', { class: 'b-replay-transport__status' }, el('summary', { text: 'Status' }), overlayMessage));
     }
     const percent = Math.max(0, Math.min(100, ratio * 100));
     overlayTitle.textContent = `REPLAY · ${labelForMinutes(timeframe)}`;

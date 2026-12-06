@@ -201,7 +201,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     progressBar,
     el('div', { class: 'history-row' }, playButton, nextButton, speedButton, gapButton, journalButton, exitButton),
     gapNote,
-    message,
+    el('details', { class: 'chart-replay__status' }, el('summary', { text: 'Status' }), message),
   );
 
   function mountOverlay() {

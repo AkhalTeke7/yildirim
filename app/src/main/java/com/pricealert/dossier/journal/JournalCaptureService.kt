@@ -202,7 +202,6 @@ object JournalCaptureService {
         // never dropped and never replaced by bare candles. The labels (`15M`,
         // `1H REPLAY`) are what the gallery shows under the picture.
         val timeframeImages = capture.extraTimeframes.mapNotNull { tf ->
-            if (tf.candles.count { it.close.isFinite() && it.close > 0.0 } < 2) return@mapNotNull null
             withContext(Dispatchers.IO) {
                 JournalChartRenderer.render(
                     context = context,

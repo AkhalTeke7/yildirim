@@ -2082,7 +2082,7 @@ function buildDrawing(kind, a, b) {
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = style.background;
     ctx.fillRect(0, 0, width, height);
-    if (total() < 2) {
+    if (!total()) {
       geometry = null;
       watermark(width, height, snapshot.status || 'Waiting for candles…');
       return;
@@ -2968,12 +2968,12 @@ function buildDrawing(kind, a, b) {
     // leave sufficient context around their combined time and price extents.
     focusPositionsForCapture() {
       const boxes = drawings.filter((d) => isPosition(d.tool) && Number.isFinite(d.t1) && Number.isFinite(d.t2) && Number.isFinite(d.p1) && Number.isFinite(d.p2));
-      if (!boxes.length || total() < 2) return;
+      if (!boxes.length || !total()) return;
       const g = makeGeometry(1280, 720);
       const centers = boxes.map((d) => (g.indexForTime(d.t1) + g.indexForTime(d.t2)) / 2);
       const center = centers.reduce((a, b) => a + b, 0) / centers.length;
       const edges = boxes.flatMap((d) => [g.indexForTime(d.t1), g.indexForTime(d.t2)]);
-      barsVisible = Math.max(70, Math.ceil(Math.max(...edges.map((v) => Math.abs(v - center))) * 2.8));
+      barsVisible = Math.max(total() === 1 ? 8 : 70, Math.ceil(Math.max(...edges.map((v) => Math.abs(v - center))) * 2.8));
       manualTimeScale = true;
       const base = total() - Math.ceil(barsVisible) / 2 - 0.5 - center;
       if (base + 0.5 * RIGHT_GAP_BARS <= 0) offsetBars = base + 0.5 * RIGHT_GAP_BARS;

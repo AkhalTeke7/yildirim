@@ -67,9 +67,12 @@ api.post = async (_path, body) => {
     return {imported: 20, missing: []};
   }
   if (body.action === 'cancel') return {ok: true, cancelled: true};
-  if (body.action === 'open') return {found: true, gap: false, candles: [bar(1577836800000)],
-    context: [bar(1577836800000 - 60000)], contextStart: 1577836800000 - 60000,
-    start: 1577836800000, end: 1577836800000 + 86400000};
+  if (body.action === 'open') {
+    const start = Date.parse(`${body.date}T${body.time}:00-05:00`);
+    const {first, last} = stored[body.symbol];
+    if (start < first || start > last) return {found:false, reason:'no-data-for-date'};
+    return {found:true, candles:[bar(start)], start, end:last, context:[], contextStart:start};
+  }
   if (body.action === 'next') return {found: true, gap: false, candles: [bar(1577836800000 + 60000)]};
   if (body.action === 'context') return {context: [bar(1577836800000 - 60000)], contextStart: 1577836800000 - 60000};
   throw Error(`unexpected action ${body.action}`);
@@ -142,7 +145,7 @@ assert(statuses.at(-1).includes('symbol=XAGUSD'), 'the archive is re-read for th
 assert(panel.node.textContent.includes('Instrument set to XAGUSD'), 'the panel says what it did');
 
 // ... and the replay itself goes to that series. A date the phone has never
-// stored is replayable too: Start downloads the session and its lookback month
+// stored is replayable too: after a local miss Start downloads the session
 // first, then opens — the bento sheet's behaviour, and the phone's
 // `openWithArchive`. One click covers both, because a started replay hands the
 // prompt over and its button is spent.
@@ -152,10 +155,10 @@ startField.value = '2010-05-05';
 endField.value = '2010-06-05';
 posted.length = 0;
 openButton.click();
-await waitFor(() => posted.some((c) => c.action === 'open'));
+await waitFor(() => posted.filter((c) => c.action === 'open').length === 2);
 assert.deepEqual(posted.filter((c) => c.action === 'download').map((c) => c.period),
-  ['201004', '201005', '201006'],
-  'Start fetches the lookback month and the chosen session, in order');
+  ['201005', '201006'],
+  'Start fetches only the chosen months, in order');
 const started = posted.find((c) => c.action === 'open');
 assert.equal(started.symbol, 'XAGUSD', 'open posts the picked code, not the chart symbol');
 assert.equal(started.date, '2010-05-05',

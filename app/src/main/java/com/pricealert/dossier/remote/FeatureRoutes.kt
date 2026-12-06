@@ -335,7 +335,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         val to = month?.atEndOfMonth() ?: day!!
                         historyDownloadStops.remove(symbol)
                         historyDownloadCounts.remove(symbol)
-                        historyDownloadProgress[symbol] = "Waiting to download $period from Dukascopy…"
+                        historyDownloadProgress[symbol] = "Checking saved days for $period on the phone…"
                         try {
                             historyDownloadMutex.withLock {
                                 withContext(Dispatchers.IO) {
@@ -410,7 +410,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
                                 val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
                                 val end = store.last(symbol)?.time
-                                val ceiling = end?.let { minOf(ReplayClock.reservedDayStart(it), requestedEnd) }
+                                val reservedDay = end?.let { ReplayClock.reservedDayStart(it) }
+                                val ceiling = reservedDay?.let { minOf(it, requestedEnd) }
                                 require(requestedEnd > start) { "Replay end must be after start" }
                                 val first = if (ceiling != null && start < ceiling) store.atOrAfter(symbol, start) else null
                                 // The chosen date must actually be the date the replay opens on.
@@ -422,8 +423,9 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 val covered = first != null && first.time - start <= 4L * 86_400_000L
                                 if (first == null || !covered || ceiling == null || first.time >= ceiling) {
                                     val reason = when {
+                                        reservedDay != null && start in reservedDay until (reservedDay + ReplayClock.DAY_MS) -> "reserved-day"
                                         first == null -> "no-data"
-                                        !covered -> "no-data-for-date"
+                                        !covered || first.time >= requestedEnd -> "no-data-for-date"
                                         else -> "reserved-day"
                                     }
                                     JSONObject().put("found", false).put("gap", false)

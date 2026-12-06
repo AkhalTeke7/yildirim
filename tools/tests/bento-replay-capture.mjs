@@ -67,7 +67,13 @@ globalThis.fetch = async (input, init) => {
   if (init?.body && /\/api\/journal\/trades$/.test(String(url))) {
     try { posted.push(JSON.parse(init.body)); } catch { posted.push(init.body); }
   }
-  return nodeFetch(url, init);
+  const response = await nodeFetch(url, init);
+  if (!init?.body && /\/api\/markets\/history\?symbol=/.test(String(url))) {
+    const info = await response.json();
+    // Only two days saved: Open must not download an extra month for context.
+    return Response.json({ ...info, first: info.last - 2 * 86400000 });
+  }
+  return response;
 };
 globalThis.WebSocket = class { constructor() { this.readyState = 0; } addEventListener() {} send() {} close() {} };
 
@@ -118,6 +124,7 @@ openButton.click();
 await until(() => Boolean(window.document.querySelector('.b-replay-panel:not([hidden])')), 'the Bento replay panel');
 await wait(300);
 const openCall = historyCalls.map(call => { try { return JSON.parse(call.body); } catch { return null; } }).find(call => call?.action === 'open');
+assert(!historyCalls.some(call => /"action"\s*:\s*"download"/.test(call.body)), "a replayable start does not initiate a download");
 assert.equal(openCall.lookbackMonths, 1, 'one month of prior context is sent to the phone');
 assert(Number.isFinite(openCall.endExclusive) && openCall.endExclusive > 0, 'the chosen inclusive end is sent as an exclusive UTC-5 boundary');
 const nextButton = [...window.document.querySelectorAll('.b-replay-panel button')].find((b) => /\+1 candle/i.test(text(b)));

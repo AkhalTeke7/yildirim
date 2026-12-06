@@ -64,7 +64,7 @@ assert(!document.body.textContent.includes('HistData'), 'no HistData text reache
 assert(![...document.querySelectorAll('.history-warning')].some(n=>n.textContent.includes('VPN')),
   'the HistData VPN note is not shown for Dukascopy');
 assert(document.body.textContent.includes('Dukascopy bid M1'), 'the panel names the real source');
-assert(document.body.textContent.includes('One calendar month of earlier history is included automatically'),
+assert(document.body.textContent.includes('Up to one calendar month of saved earlier history is included automatically'),
   'the context month is fixed, not an editable field');
 assert(document.body.textContent.includes('End date (inclusive, UTC−5)'), 'the end date is offered');
 
@@ -163,6 +163,28 @@ assert(!btn('Stop download'),'the button returns to its idle label');
 assert.equal(btn('Download range').disabled,false,'download is usable after stopping');
 assert(calls.length>0 && second,'the panel survives a stop');
 second.close();
+
+// The reported range begins on a Saturday. The first stored Monday is a valid
+// replay start, even with no October context at all. A real local miss retries
+// the selected month only; a reserved day must not start a provider request.
+const edge = Date.parse('2003-11-03T05:00:00Z');
+api.get=async()=>({symbol:'XAUUSD',available:true,first:edge,last:Date.UTC(2026,10,30),since:'2003-05-05'});
+for (const outcome of ['saved','missing','reserved-day']) {
+  const actions=[];
+  api.post=async(path,body)=>{
+    actions.push(body.action === 'download' ? body.period : body.action);
+    if (body.action==='download') return {ok:true,imported:1,missing:[]};
+    if (body.action==='open' && (outcome==='reserved-day' || (outcome==='missing' && actions.length===1)))
+      return {found:false,reason:outcome==='missing'?'no-data-for-date':outcome};
+    return {found:true,symbol:'XAUUSD',start:edge,context:[],candles:[{...first,t:edge}]};
+  };
+  const local=openHistoricalBacktest('OANDA:XAUUSD', replayHost);await wait();
+  const [from,to]=document.querySelectorAll('input[type="date"]');
+  from.value='2003-11-01';to.value=outcome==='saved'?'2026-11-29':'2003-11-05';
+  btn('Start replay').click();await wait();
+  assert.deepEqual(actions,outcome==='missing'?['open','200311','open']:['open'],outcome);
+  if(outcome==='reserved-day') local.close(); else { overlayBtn('Exit').click();await wait(); }
+}
 
 api.get=async()=>({symbol:'XAUUSD',available:false,differentFeed:false});
 api.post=async(path,body)=>body.action==='cancel'?{ok:true,cancelled:true}:{ok:true,imported:0,missing:['2009-01-01','2009-01-02']};

@@ -260,9 +260,9 @@ check(note is not None, "the bento sheet must explain the window it offers")
 if note:
     check(f"rangeNote.textContent = {note.group(1)};" in classic_web,
           "the classic dashboard must state its range in the bento sheet's own words")
-check("await runDownload(rangeMonths(downloadFrom, endDate.input.value || date.input.value))" in classic_web,
+check("await runDownload(rangeMonths(selection.date, selectedEnd))" in classic_web,
       "the classic dashboard must fetch a session its store does not cover when Start is pressed")
-check("await download(rangeMonths(downloadFrom, endDate.value || date.value))" in bento_web,
+check("await download(rangeMonths(selection.date, selectedEnd))" in bento_web,
       "the bento sheet must fetch a session its store does not cover when Open is pressed")
 
 # ------------------------------------------------- 7. the range helper, executed

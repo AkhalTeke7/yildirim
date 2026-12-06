@@ -55,15 +55,6 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     d.setUTCHours(0, 0, 0, 0);
     return d.getTime() + 5 * 3600_000;
   };
-  const calendarMonths = (ms, months) => {
-    const d = new Date(ms - 5 * 3600_000);
-    const day = d.getUTCDate();
-    d.setUTCDate(1);
-    d.setUTCMonth(d.getUTCMonth() + months);
-    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-    d.setUTCDate(Math.min(day, last));
-    return d.getTime() + 5 * 3600_000;
-  };
   const lookbackMonths = 1;
   /** Provider code from the phone (`XAUUSD`), used for the chart title. */
   let providerSymbol = '';
@@ -327,9 +318,8 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
    * `periods` list. The phone and bento only ever fetch the two date fields, so
    * the classic panel fetched ~280 months where the other surfaces fetched one.
    *
-   * `monthsOverride` is what Start replay passes: the calendar spans the whole
-   * archive, so a session can need months the two fields do not cover (its own
-   * lookback context). Answers whether anything new was saved.
+   * Start replay passes a snapshot of the selected months on a local miss.
+   * Returns whether the check/download finished without a missing day.
    */
   async function runDownload(monthsOverride = null) {
     if (downloading) {
@@ -352,12 +342,12 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     const run = ++downloadRun;
     progressTimer = window.setTimeout(() => pollDownloadProgress(run), 250);
     try {
-      setMessage(`Requesting ${months.length} month${months.length === 1 ? '' : 's'} from Dukascopy…`);
+      setMessage(`Checking ${months.length} month${months.length === 1 ? '' : 's'} on the phone…`);
       let imported = 0, emptyDays = 0;
       const missing = [];
       for (let i = 0; i < months.length && !stopDownload && !disposed; i++) {
         downloadMonth = i; downloadRatio = null;
-        setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`);
+        setMessage(`Checking saved days ${i + 1}/${months.length} · ${months[i]}…`);
         const result = await request('download', { period: months[i] });
         if (result?.cancelled) { stopDownload = true; break; }
         imported += Number(result?.imported) || 0;
@@ -410,51 +400,27 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       if (busy) return;
       const start = Date.parse(`${date.input.value}T${time.input.value || '00:00'}:00-05:00`);
       if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); return; }
-      const months = lookbackMonths;
       const endExclusive = Date.parse(`${endDate.input.value}T00:00:00-05:00`) + DAY_MS;
       if (!Number.isFinite(endExclusive) || endExclusive <= start || endDate.input.value < date.input.value ||
           (endDate.input.min && endDate.input.value < endDate.input.min) || (endDate.input.max && endDate.input.value > endDate.input.max)) {
         setMessage('Choose an end date on or after the start, within the available history.'); return;
       }
-      // The calendar spans the provider's whole archive, so the chosen session can
-      // sit outside the phone's cache. Start therefore fetches that range and its
-      // lookback context first — a date from another year is replayable at once,
-      // exactly like the bento sheet's Open and the phone's `openWithArchive`.
-      // `contextFloor`, not `contextStart`: that name is the session's own mutable
-      // context anchor further down, and shadowing it made the assignment after
-      // `open` returned throw "Assignment to constant variable".
-      const contextFloor = calendarMonths(reservedDayStart(start), -months);
-      const contextStartDay = utcMinus5Day(contextFloor);
-      const downloadFrom = providerSince && contextStartDay < providerSince ? providerSince : contextStartDay;
-      const contextMissing = !oldestMs || oldestMs > contextFloor;
-      const replayDateMissing = !available || !lastMs || start >= reservedDayStart(lastMs) || start < oldestMs - 4 * DAY_MS;
-      if (contextMissing || replayDateMissing) {
-        const completed = await runDownload(rangeMonths(downloadFrom, endDate.input.value || date.input.value));
-        if (!completed || disposed) return;
-      }
-      if (!available || !oldestMs) {
-        setMessage(`No Dukascopy bars for ${symbol} on ${date.input.value}. Check the date and the instrument.`); return;
-      }
-      // Whatever date the user picks, it must carry its months of prior data.
-      if (oldestMs > contextFloor) {
-        setMessage(`That date needs ${months} months of earlier history. Download the months before ${date.input.value} too.`);
-        return;
-      }
-      // The reserved day stays on the live chart; the replay never starts on it.
-      if (lastMs && start >= reservedDayStart(lastMs)) {
-        setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)} — the final day stays on the chart.`);
-        return;
-      }
       busy = true;
       syncDownloadButton();
       try {
-        const data = await request('open', {
-          date: date.input.value,
-          time: time.input.value || '00:00',
-          lookbackMonths,
-          timeframeMinutes: timeframe,
-          endExclusive,
-        });
+        // Ask the phone for actual bars before contacting the provider. A short
+        // lookback at the beginning of a saved range is not a missing replay.
+        const selectedEnd = endDate.input.value;
+        const selection = { date: date.input.value, time: time.input.value || '00:00', lookbackMonths, timeframeMinutes: timeframe, endExclusive };
+        let data = await request('open', selection);
+        if (disposed) return;
+        if (!data.found && data.reason !== 'reserved-day') {
+          const completed = await runDownload(rangeMonths(selection.date, selectedEnd));
+          if (!completed || disposed) return;
+          busy = true; syncDownloadButton();
+          data = await request('open', selection);
+          if (disposed) return;
+        }
         if (!data.found) {
           setMessage(data.reason === 'no-data-for-date'
             ? `No bars for ${date.input.value}. Pick a trading day, or download the months around it.`
@@ -667,7 +633,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     el('div', { class: 'history-row' }, download),
     el('p', { class: 'history-note', text: DOWNLOAD_SENTENCE }),
     el('div', { class: 'history-row' }, date, time, endDate),
-    el('p', { class: 'history-note', text: 'One calendar month of earlier history is included automatically; the end date is inclusive.' }),
+    el('p', { class: 'history-note', text: 'Up to one calendar month of saved earlier history is included automatically; the end date is inclusive.' }),
     rangeNote,
     open,
     el('p', { class: 'history-note', text: 'The replay runs on the main chart behind this panel. Its own top timeframe selector drives the replay; Play, +1 candle, Speed and Exit live in the floating controls over the candles.' }));

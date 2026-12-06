@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'app/build.gradle.kts'
+      - 'app/src/debug/AndroidManifest.xml'
       - 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt'
       - 'app/src/androidTest/**/MarketCardVerifierTest.kt'
       - '.github/workflows/markets-api30.yml'

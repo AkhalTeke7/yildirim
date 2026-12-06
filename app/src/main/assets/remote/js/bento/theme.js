@@ -261,7 +261,7 @@ function paintCustom(backgroundHex, filledHex) {
   if (!derived) return false;
   const root = document.documentElement;
   for (const [key, value] of Object.entries(derived)) {
-    if (key === 'colorScheme') root.style.colorScheme = value;
+    if (key === 'colorScheme') root.style.colorScheme = `only ${value}`;
     else root.style.setProperty(key, String(value));
   }
   root.dataset.bentoTheme = 'custom';
@@ -287,7 +287,6 @@ export function applyBentoTheme(id = getBentoTheme(), draft = null) {
   } else {
     clearTokens();
     root.dataset.bentoTheme = value;
-    root.style.colorScheme = value === 'day' ? 'light' : 'dark';
     const preset = BENTO_THEMES.find((theme) => theme.id === value);
     syncMeta(preset?.page);
   }

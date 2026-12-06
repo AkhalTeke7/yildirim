@@ -63,7 +63,7 @@
     --shadow: 0 18px 50px rgba(0, 0, 0, .55);
     --ease: cubic-bezier(.2, .72, .24, 1);
   }
-.err-page--classic { color-scheme: dark; }
+:root { color-scheme: only dark; }
 .err-page--classic {
     margin: 0;
     min-height: 100vh;
@@ -545,7 +545,6 @@
     --wash-b: color-mix(in srgb, var(--navy) 42%, transparent);
     --art-glow: color-mix(in srgb, var(--mint) 11%, transparent);
   }
-.err-page--bento { color-scheme: dark; }
 .err-page--bento {
     margin: 0;
     min-height: 100vh;

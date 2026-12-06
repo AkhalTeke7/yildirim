@@ -1,7 +1,7 @@
 package com.pricealert.dossier.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -94,6 +94,7 @@ fun PriceAlertTheme(
             primary = palette.filled,
             onPrimary = palette.onFilled,
             secondary = palette.accent,
+            onSecondary = palette.onAccent,
             background = palette.bg,
             onBackground = palette.bone,
             surface = palette.panel,
@@ -102,12 +103,14 @@ fun PriceAlertTheme(
             onSurfaceVariant = palette.muted,
             outline = palette.lineStrong,
             error = palette.red,
+            onError = palette.onDanger,
         )
     } else {
         lightColorScheme(
             primary = palette.filled,
             onPrimary = palette.onFilled,
             secondary = palette.accent,
+            onSecondary = palette.onAccent,
             background = palette.bg,
             onBackground = palette.bone,
             surface = palette.panel,
@@ -116,6 +119,7 @@ fun PriceAlertTheme(
             onSurfaceVariant = palette.muted,
             outline = palette.lineStrong,
             error = palette.red,
+            onError = palette.onDanger,
         )
     }
     val bodyFont = AppFonts.inter
@@ -135,6 +139,7 @@ fun PriceAlertTheme(
         labelMedium = TextStyle(fontFamily = labelFont, fontSize = 12.sp, lineHeight = 17.sp),
     )
     CompositionLocalProvider(
+        LocalContentColor provides palette.bone,
         LocalDossier provides classicPalette,
         LocalBentoMode provides (uiStyle == UiStyle.BENTO),
         LocalBentoColors provides bento,

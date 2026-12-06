@@ -121,7 +121,7 @@
   --bento-field-focus: color-mix(in srgb, var(--ink) 8%, var(--surface-2));
   --bento-field-ring: color-mix(in srgb, var(--accent) 16%, transparent);
   --bento-field-ring-error: color-mix(in srgb, var(--rose) 16%, transparent);
-  color-scheme: dark;
+  color-scheme: only dark;
 }
 
 /* Day — a pale paper ground. The tiles keep their saturated voices and black
@@ -182,7 +182,7 @@
   --bento-icon-danger-ink: #4b1229;
   --bento-icon-off: #e7e2d8;
   --bento-icon-off-ink: #8e8778;
-  color-scheme: light;
+  color-scheme: only light;
 }
 
 /* Dawn — warm plum dusk with an amber action colour and a lighter violet. */
@@ -242,7 +242,7 @@
   --bento-icon-danger-ink: #ffa3bd;
   --bento-icon-off: #241a2b;
   --bento-icon-off-ink: #776774;
-  color-scheme: dark;
+  color-scheme: only dark;
 }
 
 /* Navy — deep blue instrument panel; cyan action, cool tiles. */
@@ -302,7 +302,7 @@
   --bento-icon-danger-ink: #ff9fbe;
   --bento-icon-off: #0e1f31;
   --bento-icon-off-ink: #5a7689;
-  color-scheme: dark;
+  color-scheme: only dark;
 }
 
 /* Custom sets the same tokens as inline properties from theme.js. */

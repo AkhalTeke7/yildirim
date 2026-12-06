@@ -231,7 +231,7 @@ export function applyCustomTheme(backgroundHex, filledHex) {
   if (!derived) return null;
   const root = document.documentElement;
   for (const [key, value] of Object.entries(derived)) {
-    if (key === 'colorScheme') root.style.colorScheme = value;
+    if (key === 'colorScheme') root.style.colorScheme = `only ${value}`;
     else root.style.setProperty(key, String(value));
   }
   root.dataset.theme = 'custom';

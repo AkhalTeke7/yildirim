@@ -34,9 +34,9 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
   let instruments = [];
   /** What the dialog heading names: the symbol it opened on, then the picked code. */
   let titleSymbol = openedSymbol;
-  let downloadMonth = 0, downloadMonths = 0, downloadRatio = null;
+  let downloadMonth = 0, downloadMonths = 0, downloadRatio = null, downloadRun = 0;
   let disposed = false, downloading = false, stopDownload = false, busy = false, running = false;
-  let timer = null, progressTimer = null;
+  let timer = null, progressTimer = null, runToken = 0;
   let historySupported = false, available = false, bars = [], context = [], position = null, trades = [];
   let pendingGap = false, uncertain = false, uncertainCount = 0;
   let timeframe = 1, speed = 1;
@@ -174,17 +174,18 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     message.replaceChildren(...(downloading ? [downloadRing(el, downloadRatio)] : []), document.createTextNode(text));
   }
 
-  async function pollDownloadProgress() {
+  async function pollDownloadProgress(run) {
+    if (run !== downloadRun) return;
     if (!downloading || stopDownload || disposed) return;
     try {
       const polledMonth = downloadMonth;
       const state = await api.get(`/api/markets/history/progress?symbol=${encodeURIComponent(symbol)}`);
-      if (polledMonth === downloadMonth && downloading && !stopDownload && !disposed && state.active) {
+      if (run === downloadRun && polledMonth === downloadMonth && downloading && !stopDownload && !disposed && state.active) {
         downloadRatio = downloadFraction(downloadMonth, downloadMonths, state.completed, state.total);
         setMessage(state.message || 'Downloading archive…');
       }
     } catch { /* the period request remains authoritative */ }
-    if (downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(pollDownloadProgress, 1000);
+    if (run === downloadRun && downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(() => pollDownloadProgress(run), 1000);
   }
 
   // ------------------------------------------------------------- the overlay
@@ -239,7 +240,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       symbol: `DUKASCOPY:${providerSymbol || symbol}`,
       interval: intervalForMinutes(timeframe),
       candles: visible,
-      replay: true,
+      replay: true, replaySpeed: speed,
       timeframeLabel: `${labelForMinutes(timeframe)} REPLAY`,
     });
     title.textContent = `REPLAY · ${labelForMinutes(timeframe)}`;
@@ -348,16 +349,19 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     downloadMonth = 0; downloadMonths = months.length; downloadRatio = null;
     stopDownload = false;
     syncDownloadButton();
-    progressTimer = window.setTimeout(pollDownloadProgress, 250);
+    const run = ++downloadRun;
+    progressTimer = window.setTimeout(() => pollDownloadProgress(run), 250);
     try {
       setMessage(`Requesting ${months.length} month${months.length === 1 ? '' : 's'} from Dukascopy…`);
-      let imported = 0;
+      let imported = 0, emptyDays = 0;
       const missing = [];
       for (let i = 0; i < months.length && !stopDownload && !disposed; i++) {
         downloadMonth = i; downloadRatio = null;
         setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`);
         const result = await request('download', { period: months[i] });
+        if (result?.cancelled) { stopDownload = true; break; }
         imported += Number(result?.imported) || 0;
+        emptyDays += Number(result?.emptyDays) || 0;
         missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
         if (Number(result?.imported) > 0) available = true;
         paint();
@@ -365,10 +369,11 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       if (!disposed) setMessage(stopDownload
         ? 'Download stopped; completed days kept.'
         : missing.length
-          ? `Downloaded ${imported} day${imported === 1 ? '' : 's'}. Dukascopy had no file for ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`
+          ? `Downloaded ${imported} day${imported === 1 ? '' : 's'}. Could not fetch ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`
+          : emptyDays ? `Download finished · ${imported} days saved; no bars for ${emptyDays} days.`
           : !imported ? 'Nothing new: every day of this range is already saved.'
             : `History ready · ${imported} day${imported === 1 ? '' : 's'} saved. Choose a start date and time.`);
-      return imported > 0;
+      return !stopDownload && !disposed && !missing.length;
     } catch (e) {
       // A failed month can still have committed the days before it.
       try { available = (await api.get(`/api/markets/history?symbol=${encodeURIComponent(symbol)}`)).available; } catch { /* keep the last answer */ }
@@ -424,8 +429,8 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       const contextMissing = !oldestMs || oldestMs > contextFloor;
       const replayDateMissing = !available || !lastMs || start >= reservedDayStart(lastMs) || start < oldestMs - 4 * DAY_MS;
       if (contextMissing || replayDateMissing) {
-        await runDownload(rangeMonths(downloadFrom, endDate.input.value || date.input.value));
-        if (disposed) return;
+        const completed = await runDownload(rangeMonths(downloadFrom, endDate.input.value || date.input.value));
+        if (!completed || disposed) return;
       }
       if (!available || !oldestMs) {
         setMessage(`No Dukascopy bars for ${symbol} on ${date.input.value}. Check the date and the instrument.`); return;
@@ -498,7 +503,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     pendingGap = true; running = false; gapButton.hidden = false;
     setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
   }
-  async function advance(allowGap = false, steps = 1) {
+  async function advance(allowGap = false) {
     if (busy || !bars.length || disposed) return false;
     // However long the session plays, the reserved day is never revealed.
     if (bars[bars.length - 1].t >= sessionEnd) {
@@ -510,14 +515,12 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     busy = true;
     try {
       const previous = bars[bars.length - 1];
-      // During Play the phone ships the whole speed burst in one response,
-      // so speed is real speed, not a half-second HTTP handshake per candle.
       const data = await request('next', {
         after: previous.t,
         timeframeMinutes: timeframe,
         positionOpen: !!position,
         allowGap,
-        steps,
+        steps: 1,
         endExclusive: sessionEnd,
       });
       if (disposed) return false;
@@ -576,20 +579,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
     }
   }
 
-  /**
-   * Play / pause.
-   *
-   * One tick asks for [speed] candles in a single response — the phone ships the
-   * burst, so speed is real speed and not one HTTP handshake per candle. The
-   * chart then reveals that burst one candle after another (see the staggered
-   * reveal in chart.js), which is why high speeds no longer splat a block of
-   * candles onto the plot at once.
-   *
-   * The dwell is measured from the *start* of the tick, so the wait is the
-   * remaining part of [REPLAY_STEP_MS] rather than an extra full step on top of
-   * a request that already took time. Pausing is immediate: `advance` checks
-   * `running` and the timer is cleared on the spot.
-   */
+  // Never catch up after a slow request by revealing extra candles.
   function togglePlay() {
     if (running) {
       running = false;
@@ -599,14 +589,16 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       return;
     }
     running = true;
+    const token = ++runToken;
     paint();
     const step = async () => {
-      if (!running || disposed) return;
-      const begun = window.performance.now();
-      const ok = await advance(false, speed);
+      if (!running || disposed || token !== runToken) return;
+      const ok = await advance();
+      if (token !== runToken) return;
       if (!ok || !running || disposed) { running = false; paint(); return; }
-      const spent = window.performance.now() - begun;
-      timer = window.setTimeout(step, Math.max(0, REPLAY_STEP_MS - spent));
+      // A slow display may extend a step, but never merge two steps into one frame.
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+      if (running && !disposed && token === runToken) timer = window.setTimeout(step, REPLAY_STEP_MS / speed);
     };
     step();
   }

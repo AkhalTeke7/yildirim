@@ -81,11 +81,22 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
     /** Message line under the pane; the Compose side clears it after a few seconds. */
     fun note(message: String) { _flash.value = message }
 
-    private suspend fun updatePairing() = pairingMutex.withLock {
-        val url = runCatching { manager.pairingUrl() }.getOrNull()
+    private suspend fun updatePairing(rotate: Boolean = false) = pairingMutex.withLock {
+        val current = manager.status.value
+        val code = if (!current.running) null else try {
+            if (rotate) manager.auth.newPairingCode() else manager.auth.ensurePairingCode()
+        } catch (_: java.io.IOException) {
+            note("Could not read pairing settings")
+            null
+        }
+        // A browser on this phone can redeem the code over loopback without Wi-Fi.
+        // Only generate something to share (link / QR) when another device can use it.
+        val url = current.ipUrl?.let { base -> code?.let { "$base/#pair=${it.code}" } }
+        _pairing.value = code
         _pairingUrl.value = url
-        _pairing.value = if (url != null) manager.auth.activePairingCode() else null
         renderQr(url)
+        if (rotate && code != null) note("Pairing code ${code.code} — it is single use")
+        if (rotate && !current.running) note("Start Desktop Mode before pairing")
     }
 
     fun refresh() = viewModelScope.launch {
@@ -98,15 +109,7 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
     fun newPairingCode() = viewModelScope.launch {
         _busy.value = true
         try {
-            pairingMutex.withLock {
-                val code = manager.auth.newPairingCode()
-                val url = runCatching { manager.pairingUrl() }.getOrNull()
-                _pairing.value = if (url != null) code else null
-                _pairingUrl.value = url
-                renderQr(url)
-                _flash.value = if (url != null) "Pairing code ${code.code} — it is single use"
-                    else "Start Desktop Mode and connect to Wi-Fi before pairing"
-            }
+            updatePairing(rotate = true)
         } finally {
             _busy.value = false
         }

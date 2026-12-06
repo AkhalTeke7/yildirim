@@ -102,13 +102,13 @@ check("retryOnConnectionFailure(true)" in client, "a dropped connection must be 
 
 # ------------------------------------------------------------ 3. in order
 check("todo.chunked(fanOut)" in walk, "the walk must fetch in bounded batches")
-check("await(futures[slot])" in walk,
+check("await(futures[slot], checkCancelled)" in walk,
       "imports must be awaited by position, so they stay in calendar order")
 check("for ((slot, entry) in batch.withIndex())" in walk,
       "the batch must be walked in order, not as futures complete")
 check("batch.map { (day, _) ->" in walk, "the batch's fetches are submitted in calendar order")
-if "await(futures[slot])" in walk and "importDay(label, bars)" in walk:
-    check(walk.index("await(futures[slot])") < walk.index("importDay(label, bars)"),
+if "await(futures[slot], checkCancelled)" in walk and "importDay(label, bars)" in walk:
+    check(walk.index("await(futures[slot], checkCancelled)") < walk.index("importDay(label, bars)"),
           "a day is imported only after the fetch it awaits")
 
 # -------------------------------------------------------- 4. Stop cancels all

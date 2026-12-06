@@ -69,7 +69,7 @@ internal fun ReplayOverlay(
             color = palette.red, trackColor = palette.muted.copy(alpha = .2f))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            OverlayButton(if (state.running) "Pause" else "Play", accent = true, enabled = state.running || !state.busy) { state.togglePlay(scope, state.digits) }
+            OverlayButton(if (state.running) "Pause" else "Play", accent = true, enabled = state.running || !state.busy) { state.togglePlay(scope) }
             OverlayButton("+1", enabled = !state.running && !state.busy) { state.next(scope) }
             OverlayButton("${state.speed}×") { state.cycleSpeed() }
             if (state.pendingGap) OverlayButton("Continue gap", accent = true) { state.next(scope, allowOpenPositionGap = true) }
@@ -259,7 +259,7 @@ internal fun ReplayStartDialog(
                 DossierButton("Close", onDismiss, enabled = !state.downloading && !state.busy)
             }
             Text(
-                "Play and +1 candle reveal one candle of the chart's selected timeframe; Speed reveals more candles per tick. " +
+                "Play and +1 candle reveal one candle of the chart's selected timeframe; Speed shortens the time between candles. " +
                     "Positions still use every M1 bar, and a stop wins when both levels are hit inside one bar. " +
                     "Downloaded periods are skipped on the next run; the newest month is a snapshot.",
                 color = palette.muted, fontSize = 9.sp,

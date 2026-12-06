@@ -13,6 +13,10 @@ fun main() {
     )
     check(LocalNetwork.selectAddresses(candidates).map { it.host } == listOf("192.168.10.4", "192.168.42.1"))
     check(LocalNetwork.selectAddresses(candidates.take(2)).isEmpty())
+    val tunnel = LocalNetwork.Address("10.8.0.2", "vendor0", "VPN", false)
+    val wifi = candidates[2]
+    check(LocalNetwork.selectAddresses(listOf(tunnel, tunnel.copy(transport = "network"), wifi)) == listOf(wifi))
+    check(LocalNetwork.selectAddresses(listOf(tunnel, wifi.copy(host = tunnel.host))) == listOf(wifi.copy(host = tunnel.host)))
     for (peer in listOf("127.0.0.1", "192.168.10.2", "10.0.0.8", "172.16.2.1", "100.64.4.2", "fd00::3")) check(LocalNetwork.isLocalClient(peer)) { peer }
     for (peer in listOf("8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "0.0.0.0", "224.0.0.1", "")) check(!LocalNetwork.isLocalClient(peer)) { peer }
     val network = Network()

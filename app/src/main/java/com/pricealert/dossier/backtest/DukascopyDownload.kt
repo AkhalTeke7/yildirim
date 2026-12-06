@@ -19,7 +19,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** What one month of downloading produced. */
-internal data class DukascopyImportResult(val imported: Int, val missing: List<String>)
+internal data class DukascopyImportResult(val imported: Int, val missing: List<String>, val emptyDays: Int = 0)
 
 /**
  * Downloads Dukascopy M1 day files and hands the decoded candles to the store.
@@ -251,7 +251,6 @@ internal class DukascopyDownload(
     private fun download(
         code: String,
         days: List<LocalDate>,
-        announceSkips: Boolean,
         alreadyDownloaded: (String) -> Boolean,
         importDay: (String, List<Candle>) -> Unit,
         report: (String) -> Unit,
@@ -261,33 +260,28 @@ internal class DukascopyDownload(
     ): DukascopyImportResult {
         val todo = ArrayList<Pair<LocalDate, String>>(days.size)
         for (day in days) {
+            checkCancelled(); checkpoint()
             val label = day.toString()
-            if (alreadyDownloaded(label)) {
-                if (announceSkips) report("Already saved $label; skipping…")
-            } else {
-                todo += day to label
-            }
+            if (!alreadyDownloaded(label)) todo += day to label
         }
-        var completed = 0
-        onProgress(0, todo.size)
-        fun completedDay() { completed += 1; onProgress(completed, todo.size) }
+        // Progress covers the requested days, not just the remaining requests.
+        // A cached month is complete immediately (N/N, not indeterminate 0/0).
+        var completed = days.size - todo.size
+        onProgress(completed, days.size)
+        fun completedDay() { completed += 1; onProgress(completed, days.size) }
         if (todo.isEmpty()) return DukascopyImportResult(0, emptyList())
 
+        var emptyDays = 0
         var imported = 0
         val missing = mutableListOf<String>()
         val pool = Executors.newFixedThreadPool(fanOut) { runnable ->
             Thread(runnable, "dukascopy-fetch").apply { isDaemon = true }
         }
         try {
-            for ((batchIndex, batch) in todo.chunked(fanOut).withIndex()) {
+            for (batch in todo.chunked(fanOut)) {
                 checkCancelled(); checkpoint()
-                if (batch.size > 1) {
-                    val reached = minOf((batchIndex + 1) * fanOut, todo.size)
-                    report(
-                        "Downloading ${batch.first().second} → ${batch.last().second} · " +
-                            "$reached/${todo.size} days, $fanOut at a time…",
-                    )
-                }
+                val span = if (batch.size == 1) batch.first().second else "${batch.first().second} → ${batch.last().second}"
+                report("Downloading $span · $completed/${days.size} days complete…")
                 pause()
                 val futures: List<Future<Fetched>> = batch.map { (day, _) ->
                     pool.submit(Callable { fetchWithin(code, day) })
@@ -295,7 +289,7 @@ internal class DukascopyDownload(
                 for ((slot, entry) in batch.withIndex()) {
                     val label = entry.second
                     checkCancelled(); checkpoint()
-                    val fetched = await(futures[slot])
+                    val fetched = await(futures[slot], checkCancelled)
                     if (fetched.failed) {
                         missing.add(label)
                         completedDay()
@@ -303,18 +297,21 @@ internal class DukascopyDownload(
                         continue
                     }
                     val bars = fetched.candles
-                    if (bars.isNullOrEmpty()) { completedDay(); continue }
+                    if (bars.isNullOrEmpty()) { emptyDays++; completedDay(); continue }
                     importDay(label, bars)
                     imported += 1
                     completedDay()
                     report("Saved $label · ${bars.size} candles.")
                 }
             }
+        } catch (error: Throwable) {
+            cancel() // Interrupt any parallel socket reads before releasing their workers.
+            throw error
         } finally {
             // Never leaves a fetch thread alive behind a Stop.
             pool.shutdownNow()
         }
-        return DukascopyImportResult(imported, missing)
+        return DukascopyImportResult(imported, missing, emptyDays)
     }
 
     /** One day, mapped to what the walk needs to know. Cancellation always wins. */
@@ -327,19 +324,24 @@ internal class DukascopyDownload(
         Fetched(null, true)
     }
 
-    private fun await(future: Future<Fetched>): Fetched = try {
-        future.get()
-    } catch (e: ExecutionException) {
-        when (val cause = e.cause) {
-            is CancellationSignal -> throw cause
-            is IOException -> {
-                if (cancelled) throw CancellationSignal()
-                Fetched(null, true)
+    private fun await(future: Future<Fetched>, checkCancelled: () -> Unit): Fetched {
+        while (true) try {
+            checkCancelled(); checkpoint()
+            return future.get(250, TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            // Also observe a browser Stop while its outstanding day is waiting on I/O.
+        } catch (e: ExecutionException) {
+            return when (val cause = e.cause) {
+                is CancellationSignal -> throw cause
+                is IOException -> {
+                    if (cancelled) throw CancellationSignal()
+                    Fetched(null, true)
+                }
+                else -> throw cause ?: e
             }
-            else -> throw cause ?: e
+        } catch (e: InterruptedException) {
+            throw CancellationSignal()
         }
-    } catch (e: InterruptedException) {
-        throw CancellationSignal()
     }
 
     /**
@@ -375,7 +377,6 @@ internal class DukascopyDownload(
         return download(
             code = instrument.code,
             days = days,
-            announceSkips = true,
             alreadyDownloaded = alreadyDownloaded,
             importDay = importDay,
             report = report,
@@ -407,7 +408,6 @@ internal class DukascopyDownload(
         return download(
             code = instrument.code,
             days = days,
-            announceSkips = false,
             alreadyDownloaded = alreadyDownloaded,
             importDay = importDay,
             report = report,

@@ -125,6 +125,12 @@ overlayBtn('Speed 20×').click();await wait();
 assert(overlayBtn('Speed 60×'),'and again to 60×');
 overlayBtn('Speed 60×').click();await wait();
 assert(overlayBtn('Speed 120×'),'and again to 120×');
+const fastStart = calls.length;
+overlayBtn('Play').click();
+await new Promise(r => setTimeout(r, 72));
+overlayBtn('Pause').click();
+const fastSteps = calls.slice(fastStart).filter(call => call.action === 'next');
+assert(fastSteps.length >= 2 && fastSteps.every(call => call.steps === 1), '120× spaces single buckets across frames');
 overlayBtn('Speed 120×').click();await wait();
 assert(overlayBtn('Speed 1×'),'then wraps back to 1×');
 await dialog.setTimeframe('1H');await wait();
@@ -162,7 +168,7 @@ api.get=async()=>({symbol:'XAUUSD',available:false,differentFeed:false});
 api.post=async(path,body)=>body.action==='cancel'?{ok:true,cancelled:true}:{ok:true,imported:0,missing:['2009-01-01','2009-01-02']};
 const partial=openHistoricalBacktest('OANDA:XAUUSD', replayHost);await wait();
 btn('Download range').click();await new Promise(r=>setTimeout(r,400));
-assert(document.body.textContent.includes('Dukascopy had no file for 2 days (2009-01-01, 2009-01-02)'),
+assert(document.body.textContent.includes('Could not fetch 2 days (2009-01-01, 2009-01-02)'),
   'unavailable days are named, from the months that were requested');
 partial.close();
 

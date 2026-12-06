@@ -994,7 +994,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   let disposed = false, keepRunning = false, started = false;
   let downloading = false, stopDownload = false, busy = false, running = false, pendingGap = false;
   let timer = null, progressTimer = null, runToken = 0;
-  let downloadMonth = 0, downloadMonths = 0, downloadRatio = null;
+  let downloadMonth = 0, downloadMonths = 0, downloadRatio = null, downloadRun = 0;
   let available = false, bars = [], context = [], position = null, trades = [];
   let uncertain = false, uncertainCount = 0;
   let oldestMs = 0, lastMs = 0, providerSymbol = '', providerSince = '';
@@ -1285,9 +1285,9 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   const playButton = btn('Play', { sm: true, onClick: () => togglePlay() });
   playButton.classList.add('b-replay-play');
   playButton.setAttribute('aria-label', 'Play or pause replay');
-  const nextButton = btn('+1 candle', { sm: true, variant: 'ghost', onClick: () => advance(false, 1).then(paint) });
+  const nextButton = btn('+1 candle', { sm: true, variant: 'ghost', onClick: () => advance().then(paint) });
   const speedButton = btn('Speed 1×', { sm: true, variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
-  const gapButton = btn('Continue across gap', { sm: true, variant: 'violet', onClick: () => advance(true, 1).then(paint) });
+  const gapButton = btn('Continue across gap', { sm: true, variant: 'violet', onClick: () => advance(true).then(paint) });
   const journalButton = btn('Journal', { sm: true, variant: 'ghost', onClick: () => sendJournal() });
   const exitButton = btn('Exit', { sm: true, variant: 'quiet', onClick: () => exitReplay() });
   const buttonText = (node, text) => { const span = node.querySelector(':scope > span:last-of-type') || node.querySelector('span'); if (span) span.textContent = text; };
@@ -1538,7 +1538,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
         symbol: `DUKASCOPY:${providerSymbol || symbol}`,
         interval: intervalForMinutes(timeframe),
         candles: visible,
-        replay: true,
+        replay: true, replaySpeed: speed,
         timeframeLabel: `${labelForMinutes(timeframe)} REPLAY`,
       });
       paintOverlay(visible);
@@ -1604,18 +1604,19 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     syncControls();
     paint();
   }
-  async function pollProgress() {
+  async function pollProgress(run) {
+    if (run !== downloadRun) return;
     if (disposed || !downloading || stopDownload) return;
     try {
       const polledMonth = downloadMonth;
       const state = await getHistoryProgress(symbol);
-      if (polledMonth === downloadMonth && downloading && !stopDownload && !disposed && state.active) {
+      if (run === downloadRun && polledMonth === downloadMonth && downloading && !stopDownload && !disposed && state.active) {
         downloadRatio = downloadFraction(downloadMonth, downloadMonths, state.completed, state.total);
         if (state.message) setMessage(state.message);
         paint();
       }
     } catch { /* the download request itself is authoritative */ }
-    if (downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(pollProgress, 1000);
+    if (run === downloadRun && downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(() => pollProgress(run), 1000);
   }
   /**
    * Downloads the months covering the chosen start→end range.
@@ -1642,24 +1643,28 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     downloading = true; stopDownload = false;
     downloadMonth = 0; downloadMonths = months.length; downloadRatio = null;
     syncControls();
-    progressTimer = window.setTimeout(pollProgress, 250);
+    const run = ++downloadRun;
+    progressTimer = window.setTimeout(() => pollProgress(run), 250);
     try {
       setMessage(`Requesting ${months.length} month${months.length > 1 ? 's' : ''} from Dukascopy…`); paint();
-      let imported = 0;
+      let imported = 0, emptyDays = 0;
       const missing = [];
       for (let i = 0; i < months.length && !stopDownload && !disposed; i += 1) {
         downloadMonth = i; downloadRatio = null;
         setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`); paint();
         const result = await request('download', { period: months[i] });
+        if (result?.cancelled) { stopDownload = true; break; }
         imported += Number(result?.imported) || 0;
+        emptyDays += Number(result?.emptyDays) || 0;
         missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
         if (Number(result?.imported) > 0) available = true;
       }
       if (stopDownload) setMessage('Download stopped; completed days are kept.');
-      else if (missing.length) setMessage(`Downloaded ${imported} day${imported === 1 ? '' : 's'}. Dukascopy had no file for ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`);
+      else if (missing.length) setMessage(`Downloaded ${imported} day${imported === 1 ? '' : 's'}. Could not fetch ${missing.length} day${missing.length === 1 ? '' : 's'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}).`);
+      else if (emptyDays) setMessage(`Download finished · ${imported} days saved; no bars for ${emptyDays} days.`);
       else if (!imported) setMessage('Nothing new: every day of this range is already saved.');
       else setMessage(`History ready · ${imported} day${imported === 1 ? '' : 's'} saved.`);
-      return imported > 0;
+      return !stopDownload && !disposed && !missing.length;
     } catch (error) {
       setMessage(`${error.message}. Saved days are kept; retry to resume.`);
       return false;
@@ -1693,8 +1698,8 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     // When Open is pressed, fetch the selected period and its required lookback
     // context together so a date from another year is replayable immediately.
     if (contextMissing || replayDateMissing) {
-      await download(rangeMonths(downloadFrom, endDate.value || date.value));
-      if (disposed) return;
+      const completed = await download(rangeMonths(downloadFrom, endDate.value || date.value));
+      if (!completed || disposed) return;
     }
     if (!available || !oldestMs) {
       setMessage(`No Dukascopy bars for ${symbol} on ${date.value}. Check the date and the instrument.`);
@@ -1752,7 +1757,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     pendingGap = true; running = false;
     setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
   }
-  async function advance(allowGap = false, steps = 1) {
+  async function advance(allowGap = false) {
     if (busy || !bars.length || disposed) return false;
     if (bars[bars.length - 1].t >= sessionEnd) {
       running = false;
@@ -1764,7 +1769,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       const previous = bars[bars.length - 1];
       const data = await request('next', {
         after: previous.t, timeframeMinutes: timeframe, positionOpen: !!position,
-        allowGap, steps, endExclusive: sessionEnd,
+        allowGap, steps: 1, endExclusive: sessionEnd,
       });
       if (disposed) return false;
       const hitGap = Boolean(data.gap);
@@ -1827,8 +1832,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     paint();
     const step = async () => {
       if (!running || disposed || token !== runToken) return;
-      const begun = window.performance.now();
-      const ok = await advance(false, speed);
+      const ok = await advance();
       if (!running || disposed || token !== runToken) return;
       if (!ok) {
         // Our own step was still finishing (+1 candle, a gap retry): wait for it
@@ -1836,7 +1840,9 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
         if (busy) { timer = window.setTimeout(step, 120); return; }
         running = false; paint(); return;
       }
-      timer = window.setTimeout(step, Math.max(0, REPLAY_STEP_MS - (window.performance.now() - begun)));
+      // A slow display may extend a step, but never merge two steps into one frame.
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+      if (running && !disposed && token === runToken) timer = window.setTimeout(step, REPLAY_STEP_MS / speed);
     };
     step();
   }

@@ -3,6 +3,9 @@ package com.pricealert.dossier.ui.markets
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.focusable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -149,6 +151,7 @@ internal fun PriceChart(
     onPlaceAlert: ((Double) -> Unit)? = null,
     /** Replay only: newly revealed candles grow/fade in instead of popping onto the plot. */
     barReveal: Boolean = false,
+    replaySpeed: Int = 1,
     /** Horizontal inset pushed onto the top-left OHLC legend when a left tool rail is open. */
     legendStartOffset: Dp = 0.dp,
     /** Journal-only capture mode omits position price chips without changing the visible chart. */
@@ -223,8 +226,8 @@ internal fun PriceChart(
     var visualClose by remember(resetKey) { mutableStateOf<Pair<Long, Double>?>(null) }
     val positionTraceCache = remember(candles, barIntervalMs, barReveal) { mutableMapOf<List<Any?>, PositionTrace?>() }
     val liveCandle = candles.lastOrNull()
-    LaunchedEffect(resetKey, liveCandle?.time, liveCandle?.close) {
-        if (liveCandle == null || !liveCandle.close.isFinite()) {
+    LaunchedEffect(resetKey, barReveal, liveCandle?.time, liveCandle?.close) {
+        if (barReveal || liveCandle == null || !liveCandle.close.isFinite()) {
             liveTransition.reset()
             visualClose = null
         } else {
@@ -240,48 +243,16 @@ internal fun PriceChart(
 
     val total = candles.size
 
-    /**
-     * Replay: the tail of bars added by the latest commit eases in, ~220 ms
-     * cubic-out — but **staggered**, one bar after another.
-     *
-     * A play tick hands the chart [speed] candles at once (20x–120x), and
-     * animating that whole chunk as a single block is exactly the "many candles
-     * appear at once" report. Each bar now starts its own ease, offset by
-     * [revealStaggerMs] — a full painted frame at minimum, never less.
-     * `revealElapsedMs` is the burst clock; a bar's own progress is derived from
-     * it per index, so one state object drives every bar.
-     */
-    val reveal = remember(resetKey) { mutableFloatStateOf(1f) }
-    val revealElapsedMs = remember(resetKey) { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
-    val pendingRevealBars = remember(resetKey) { mutableIntStateOf(0) }
-    var lastCommittedBars by remember(resetKey) { mutableIntStateOf(total) }
-    LaunchedEffect(resetKey, barReveal, total) {
-        if (!barReveal) {
-            lastCommittedBars = total; pendingRevealBars.intValue = 0
-            reveal.floatValue = 1f; revealElapsedMs.floatValue = Float.POSITIVE_INFINITY
-            return@LaunchedEffect
-        }
-        if (total > lastCommittedBars) {
-            val added = total - lastCommittedBars
-            pendingRevealBars.intValue = added
-            lastCommittedBars = total
-            val stagger = revealStaggerMs(added)
-            val duration = REVEAL_PER_BAR_MS + stagger * (added - 1)
-            val started = androidx.compose.runtime.withFrameNanos { it }
-            while (true) {
-                val frame = androidx.compose.runtime.withFrameNanos { it }
-                val elapsed = (frame - started) / 1_000_000f
-                revealElapsedMs.floatValue = elapsed
-                // Kept for callers that only want "how far is the newest bar".
-                reveal.floatValue = revealProgressAt(elapsed, added - 1, stagger)
-                if (elapsed >= duration) break
-            }
-            pendingRevealBars.intValue = 0
-            reveal.floatValue = 1f
-            revealElapsedMs.floatValue = Float.POSITIVE_INFINITY
-        } else {
-            lastCommittedBars = total
-        }
+    // Key by timestamp, not list size: a rolling chart window can stay full.
+    val tailTime = liveCandle?.time
+    var previousTime by remember(resetKey, barReveal) { mutableStateOf(tailTime) }
+    val formation = remember(resetKey, barReveal, tailTime) {
+        val advance = barReveal && previousTime?.let { tailTime != null && tailTime > it } == true
+        Animatable(if (advance) 0f else 1f)
+    }
+    LaunchedEffect(formation) {
+        previousTime = tailTime
+        if (formation.value < 1f) formation.animateTo(1f, tween(850 / replaySpeed.coerceAtLeast(1), easing = LinearEasing))
     }
 
     LaunchedEffect(total, resetKey, loading) {
@@ -1282,6 +1253,7 @@ internal fun PriceChart(
         if (end - start < 2) return@Canvas
         val window: List<Candle> = candles.subList(start, end)
         val fitted = fittedRange(window) ?: return@Canvas
+        val forming = if (barReveal && liveCandle != null) replayFrame(liveCandle, formation.value) else null
         val range = effectiveRange(fitted, userSpan, userMid)
         val low = range.first
         val span = range.second
@@ -1337,11 +1309,12 @@ internal fun PriceChart(
         }
 
         clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = indBottom) {
-            window.forEachIndexed { index, candle ->
+            window.forEachIndexed { index, source ->
+                val candle = if (start + index == total - 1) forming ?: source else source
                 val rawX = plotLeft + slot * (index + 0.5f + shift)
                 val cx = if (wickPx % 2 == 1) floor(rawX) + 0.5f else rawX.roundToInt().toFloat()
                 val absolute = start + index
-                val shownClose = if (absolute == total - 1) {
+                val shownClose = if (!barReveal && absolute == total - 1) {
                     visualClose?.takeIf { it.first == candle.time }?.second ?: candle.close
                 } else candle.close
                 val previous = candles.getOrNull(absolute - 1)?.close
@@ -1350,41 +1323,20 @@ internal fun PriceChart(
                 val body = Color(if (up) candleStyle.bodyUp else candleStyle.bodyDown)
                 val border = Color(if (up) candleStyle.borderUp else candleStyle.borderDown)
                 val wick = Color(if (up) candleStyle.wickUp else candleStyle.wickDown)
-                // Replay only: a candle revealed by the latest commit grows from
-                // its open row outward and fades in. At revealP == 1 every value
-                // below is exactly the pre-reveal number.
-                val openY = yOf(candle.open)
-                val revealCount = pendingRevealBars.intValue
-                val tail = revealCount > 0 && absolute >= total - revealCount
-                val revealP = when {
-                    !tail -> 1f
-                    // Each bar in the burst starts after its own stagger, so a
-                    // 120x tick still plays as a run of single candles.
-                    else -> revealProgressAt(
-                        revealElapsedMs.floatValue,
-                        absolute - (total - revealCount),
-                        revealStaggerMs(revealCount),
-                    )
-                }
-                val scaleFrom = { y: Float -> openY + (y - openY) * revealP }
-                val wickTopFull = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
-                val wickBottomFull = maxOf(wickTopFull + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
-                val bodyTopFull = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
-                val bodyBottomFull = maxOf(bodyTopFull + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
-                val wickTop = scaleFrom(wickTopFull)
-                val wickBottom = maxOf(wickTop + 1f, scaleFrom(wickBottomFull))
-                val bodyTop = scaleFrom(bodyTopFull)
-                val bodyBottom = maxOf(bodyTop + 1f, scaleFrom(bodyBottomFull))
-                if (candleStyle.showWick) drawRect(wick.copy(alpha = wick.alpha * revealP), Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
+                val wickTop = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
+                val wickBottom = maxOf(wickTop + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
+                val bodyTop = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
+                val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
+                if (candleStyle.showWick) drawRect(wick, Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
                 val left = cx - bodyPx / 2f
                 val height = bodyBottom - bodyTop
-                if (candleStyle.showBody) drawRect(body.copy(alpha = body.alpha * revealP), Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
+                if (candleStyle.showBody) drawRect(body, Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
                 if (candleStyle.showBorder && (!candleStyle.showBody || border != body)) {
                     val edge = minOf(1f, height)
-                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
-                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
-                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyTop), Size(1f, height))
-                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
+                    drawRect(border, Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
+                    drawRect(border, Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
+                    drawRect(border, Offset(left, bodyTop), Size(1f, height))
+                    drawRect(border, Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
                 }
             }
 
@@ -1431,7 +1383,7 @@ internal fun PriceChart(
                     selected = drawing.id in selectedDrawingIds,
                     suppressPositionPriceLabels = suppressPositionPriceLabels,
                     trace = trace,
-                    visualPrice = visualClose?.takeIf { it.first == candles.lastOrNull()?.time }?.second,
+                    visualPrice = forming?.close ?: visualClose?.takeIf { it.first == candles.lastOrNull()?.time }?.second,
                     rewardDefault = rewardDefault,
                     riskDefault = riskDefault,
                     chartFurniture = chartFurniture,
@@ -1453,7 +1405,7 @@ internal fun PriceChart(
         // windows, expired bars and replay never masquerade as a live countdown.
         val last = window.last()
         val lastPrice = last.close
-        val shownLastPrice = if (end == total) visualClose?.takeIf { it.first == last.time }?.second ?: lastPrice else lastPrice
+        val shownLastPrice = if (end == total) forming?.close ?: visualClose?.takeIf { it.first == last.time }?.second ?: lastPrice else lastPrice
         val lastY = yOf(shownLastPrice).coerceIn(plotTop, indBottom)
         val tagColor = if (shownLastPrice < last.open) bear else bull
         val countdown = if (end == total && !loading) candleCountdown(last.time, intervalMs, nowTick) else null
@@ -1633,7 +1585,8 @@ internal fun PriceChart(
 
         // ── Legend: symbol · timeframe · O H L C · change · volume ────────────
         val legendBarIndex = crossIndex ?: (window.size - 1)
-        val legendBar = window[legendBarIndex.coerceIn(window.indices)]
+        val selectedBar = window[legendBarIndex.coerceIn(window.indices)]
+        val legendBar = forming?.takeIf { it.time == selectedBar.time } ?: selectedBar
         val legendUp = legendBar.close >= legendBar.open
         val legendColor = if (legendUp) bull else bear
         var lx = plotLeft + (7.dp + legendStartOffset).toPx()
@@ -2096,36 +2049,23 @@ private const val GESTURE_TIME_AXIS = 2
 private val AXIS_WIDTH = 62.dp
 private val TIME_BAND = 26.dp
 
+/** Display-only OHLC path. The simulation never consumes interpolated prices. */
+private fun replayFrame(bar: Candle, progress: Float): Candle {
+    if (progress >= 1f) return bar
+    val up = bar.close >= bar.open
+    val first = if (up) bar.low else bar.high
+    val second = if (up) bar.high else bar.low
+    val phase = progress.toDouble() * 3
+    val from = if (phase < 1) bar.open else if (phase < 2) first else second
+    val to = if (phase < 1) first else if (phase < 2) second else bar.close
+    val t = phase % 1.0
+    val close = from + (to - from) * t * t * (3 - 2 * t)
+    val a = if (phase >= 1) first else bar.open
+    val b = if (phase >= 2) second else bar.open
+    return bar.copy(close = close, high = maxOf(bar.open, close, a, b), low = minOf(bar.open, close, a, b))
+}
+
 /** Empty bars reserved on the right so the live candle is never under the axis. */
-// Replay reveal: one ease per bar, staggered so a speed burst still plays as a
-// run of single candles instead of a block appearing at once.
-//
-// The stagger is kept between one 60 Hz frame and REVEAL_MAX_STAGGER_MS. A sub-frame
-// offset put several bars in the *same* painted frame — which is the "many candles
-// at once" report — so the floor is a real frame, not a millisecond. These are the
-// same numbers the browser uses (`revealStagger` in replay-timeframes.js), so both
-// surfaces animate a burst identically.
-private const val REVEAL_PER_BAR_MS = 220f
-private const val REVEAL_MIN_FRAME_MS = 16f
-private const val REVEAL_MAX_STAGGER_MS = 34f
-
-/** Milliseconds between one bar and the next in a [count]-bar reveal burst. */
-private fun revealStaggerMs(count: Int): Float {
-    if (count <= 1) return 0f
-    val even = REVEAL_PER_BAR_MS / count
-    return minOf(REVEAL_MAX_STAGGER_MS, maxOf(REVEAL_MIN_FRAME_MS, even))
-}
-
-/** Ease-out cubic progress of burst bar [index] at [elapsedMs] since the commit. */
-private fun revealProgressAt(elapsedMs: Float, index: Int, staggerMs: Float): Float {
-    val own = elapsedMs - staggerMs * index
-    if (own >= REVEAL_PER_BAR_MS) return 1f
-    if (own <= 0f) return 0f
-    val t = own / REVEAL_PER_BAR_MS
-    val u = 1f - t
-    return 1f - u * u * u
-}
-
 private const val RIGHT_GAP_BARS = 9f
 
 /** Pixel geometry shared by the gesture handlers and the renderer. */

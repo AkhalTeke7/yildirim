@@ -28,7 +28,7 @@ object ReplayClock {
     /**
      * One Play tick per second. At 80 ms a "1×" replay revealed twelve candles a
      * second and the panel was rebuilt between the press and the release of a
-     * tap, so Pause often never fired. Speed multiplies candles per tick.
+     * tap, so Pause often never fired. Speed shortens this interval, never the number of bars in a step.
      */
     const val STEP_MS = 1_000L
 

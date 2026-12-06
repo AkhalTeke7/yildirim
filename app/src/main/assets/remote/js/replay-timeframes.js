@@ -12,14 +12,7 @@ export const REPLAY_LOOKBACK_MONTHS = 1;
 export const REPLAY_MAX_LOOKBACK_MONTHS = 12;
 export const REPLAY_SEED_BARS = 6;
 export const REPLAY_CONTEXT_MAX_BARS = 5_000;
-/**
- * One Play tick every second, on both surfaces.
- *
- * 80 ms meant twelve candles a second at 1×: the panel repainted twelve times a
- * second, so a tap on Pause (or on any control) could land between two repaints
- * and be swallowed, and a "1×" replay of M1 history ran at 750× wall time.
- * Speed multiplies the candles *per tick*, not the tick rate.
- */
+/** One displayed candle per step; speed divides its display interval. */
 export const REPLAY_STEP_MS = 1000;
 export const REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120];
 
@@ -73,27 +66,16 @@ export function rangeMonths(fromDay, toDay) {
   return out;
 }
 
-/**
- * The reveal cadence for a burst of [count] candles — shared by the chart and the
- * replay view so "one candle at a time" means the same thing on both sides.
- *
- * A speed burst hands the chart many bars in one snapshot. The chart reveals them
- * one after another instead of as a block: each bar starts its own ease-out,
- * offset by `stagger`. The stagger is never allowed below one 60 Hz frame — a
- * 2 ms offset puts several bars in the *same* painted frame, which is exactly the
- * "many candles at once" the report is about.
- */
-export const REVEAL_PER_BAR_MS = 220;
-export const REVEAL_MIN_FRAME_MS = 16;
-export const REVEAL_MAX_STAGGER_MS = 34;
-export function revealStagger(count) {
-  if (count <= 1) return 0;
-  const even = Math.round(REVEAL_PER_BAR_MS / count);
-  return Math.min(REVEAL_MAX_STAGGER_MS, Math.max(REVEAL_MIN_FRAME_MS, even));
-}
-/** Total wall time a [count]-bar burst takes, stagger + the last bar's own ease. */
-export function revealDuration(count) {
-  return REVEAL_PER_BAR_MS + revealStagger(count) * Math.max(0, count - 1);
+/** Visual interpolation only, not a claimed tick sequence or a trade input. */
+export function replayFrame(bar, progress) {
+  if (progress >= 1) return bar;
+  const up = bar.c >= bar.o;
+  const first = up ? bar.l : bar.h, second = up ? bar.h : bar.l;
+  const phase = Math.max(0, progress) * 3;
+  const [from, to] = phase < 1 ? [bar.o, first] : phase < 2 ? [first, second] : [second, bar.c];
+  const t = phase % 1, c = from + (to - from) * t * t * (3 - 2 * t);
+  return { ...bar, c, h: Math.max(bar.o, c, phase >= 1 ? first : bar.o, phase >= 2 ? second : bar.o),
+    l: Math.min(bar.o, c, phase >= 1 ? first : bar.o, phase >= 2 ? second : bar.o) };
 }
 export const SUPPORTED_MINUTES = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, MAX_MINUTES];
 

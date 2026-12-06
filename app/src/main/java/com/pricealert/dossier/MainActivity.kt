@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.admin.AdminNav
+import com.pricealert.dossier.ui.markets.FullscreenChartHost
 import com.pricealert.dossier.ui.CrashScreen
 import com.pricealert.dossier.ui.nav.AppScaffold
 import com.pricealert.dossier.ui.nav.AppViewModel
@@ -69,7 +70,7 @@ class MainActivity : ComponentActivity() {
         // side edge — so a strip of the page (the brand header) stays visible around the
         // full-screen chart and rotation never reaches the glass edge. ALWAYS (Android
         // 11+) / SHORT_EDGES (9–10) makes the activity itself full-bleed in both
-        // orientations; the chart dialog sets the same mode on its own window.
+        // orientations.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode =
@@ -137,7 +138,7 @@ class MainActivity : ComponentActivity() {
                     // so a composition failure cannot be caught at this level. The
                     // global handler in CrashReport persists it instead, and the
                     // next launch renders the trace above.
-                    AppScaffold(appViewModel)
+                    FullscreenChartHost { AppScaffold(appViewModel) }
                 }
             }
         }

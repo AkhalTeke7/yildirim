@@ -1,3 +1,4 @@
+import { namedConfirmationFields, syncNamedFields } from '../confirmation-presets.js';
 /**
  * The alert confirmation editor, in Bento's own hand.
  *
@@ -7,7 +8,7 @@
  * `<input>`s and a floating `?` badge. Rendered inside the Bento sheet it read
  * as a foreign panel (the review's images 12 and 13), so this builds the same
  * model out of the kit's pieces instead: one row of equal chips, switches for
- * the yes/no rows, and the approved field tile for every number.
+ * the yes/no rows, and named presets for signal strength.
  *
  * Nothing here re-implements the confirmation logic. `applyConditionSelect`,
  * `conditionHelp`, `confirmationSummary` and `DEFAULT_CONFIRMATION_CONFIG` come
@@ -18,7 +19,7 @@ import {
   CONFIRMATION_TIMEFRAMES, DEFAULT_CONFIRMATION_CONFIG, applyConditionSelect,
   conditionHelp, confirmationSummary,
 } from '../alert-condition.js';
-import { chip, el, hint, input, label, toggle } from './kit.js';
+import { chip, el, hint, label, toggle } from './kit.js';
 
 const tfCap = (minutes) => {
   const value = Number(minutes) || 1;
@@ -67,14 +68,6 @@ function timeframeBar(title, get, set, onChange) {
   return { node: el('div', { class: 'b-confirm-tfs' }, label(title), ...buttons), sync };
 }
 
-/** One number: the approved field tile, with its own badge and mono value. */
-function numberField(title, detail, get, set) {
-  const field = input({ value: String(get() ?? ''), label: title, hint: detail, mono: true,
-    onInput: (value) => set(value) });
-  field.classList.add('b-confirm-field');
-  return field;
-}
-
 export function bentoConfirmation(draft, { onChange = null } = {}) {
   draft.confirmationConfig = { ...DEFAULT_CONFIRMATION_CONFIG, ...(draft.confirmationConfig || {}) };
   const cfg = draft.confirmationConfig;
@@ -88,17 +81,16 @@ export function bentoConfirmation(draft, { onChange = null } = {}) {
       cfg.enableMss = kind === 'mss';
       cfg.enableFvg = kind === 'fvg';
       cfg.enableIfvg = kind === 'ifvg';
-      if (kind !== 'mss') cfg.enableRsi = false;
+      cfg.enableRsi = false; cfg.enableCandle = false;
     } else {
       const nextMss = kind === 'mss' ? !bool(cfg.enableMss, true) : bool(cfg.enableMss, true);
       const nextFvg = kind === 'fvg' ? !bool(cfg.enableFvg, false) : bool(cfg.enableFvg, false);
       const nextIfvg = kind === 'ifvg' ? !bool(cfg.enableIfvg, false) : bool(cfg.enableIfvg, false);
-      if (!nextMss && !nextFvg && !nextIfvg) draft.confirmationMode = 'none';
+      if (!nextMss && !nextFvg && !nextIfvg && !bool(cfg.enableRsi, false) && !bool(cfg.enableCandle, false)) draft.confirmationMode = 'none';
       else {
         cfg.enableMss = nextMss;
         cfg.enableFvg = nextFvg;
         cfg.enableIfvg = nextIfvg;
-        if (!nextMss) cfg.enableRsi = false;
       }
     }
     notify();
@@ -110,13 +102,25 @@ export function bentoConfirmation(draft, { onChange = null } = {}) {
   const ifvgChip = chip('iFVG', { onClick: () => toggleStructure('ifvg') });
   const rsiChip = chip('RSI', { onClick: () => {
     const active = draft.confirmationMode !== 'none' && bool(cfg.enableRsi, false);
-    draft.confirmationMode = 'mss1m';
-    cfg.enableMss = true;
+    if (draft.confirmationMode === 'none') {
+      cfg.enableMss = false;
+      cfg.enableFvg = false;
+      cfg.enableIfvg = false; cfg.enableCandle = false;
+    }
     cfg.enableRsi = !active;
+    draft.confirmationMode = [cfg.enableMss, cfg.enableFvg, cfg.enableIfvg, cfg.enableRsi, cfg.enableCandle]
+      .some(value => bool(value, false)) ? 'mss1m' : 'none';
+    notify();
+  } });
+  const candleChip = chip('Candles', { onClick: () => {
+    const was = draft.confirmationMode !== 'none' && bool(cfg.enableCandle);
+    if (draft.confirmationMode === 'none') { cfg.enableMss = false; cfg.enableFvg = false; cfg.enableIfvg = false; cfg.enableRsi = false; }
+    cfg.enableCandle = !was;
+    draft.confirmationMode = [cfg.enableMss, cfg.enableFvg, cfg.enableIfvg, cfg.enableRsi, cfg.enableCandle].some(v => bool(v)) ? 'mss1m' : 'none';
     notify();
   } });
   const structureChips = el('div', { class: 'b-confirm-chips', role: 'group', 'aria-label': 'Confirmation' },
-    immediate, mssChip, fvgChip, ifvgChip, rsiChip);
+    immediate, mssChip, fvgChip, ifvgChip, rsiChip, candleChip);
 
   const mssTf = timeframeBar('MSS timeframe', () => cfg.mssTimeframe,
     (value) => { cfg.mssTimeframe = value; }, notify);
@@ -131,57 +135,45 @@ export function bentoConfirmation(draft, { onChange = null } = {}) {
 
   const rsiTf = timeframeBar('RSI timeframe', () => cfg.rsiTimeframe,
     (value) => { cfg.rsiTimeframe = value; }, notify);
-  const rsiBox = el('div', { class: 'b-confirm-group' }, rsiTf.node,
-    el('div', { class: 'b-confirm-fields' },
-      numberField('RSI period', 'Wilder lookback — 14', () => cfg.rsiLength ?? 14,
-        (value) => { cfg.rsiLength = value; notify(); }),
-      numberField('Buy at', '50 midline · 30 oversold', () => cfg.rsiBullLevel ?? 50,
-        (value) => { cfg.rsiBullLevel = value; notify(); }),
-      numberField('Sell at', '50 midline · 70 overbought', () => cfg.rsiBearLevel ?? 50,
-        (value) => { cfg.rsiBearLevel = value; notify(); })));
-
-  const mssBox = el('div', { class: 'b-confirm-group' },
-    mssTf.node,
+  const rsiBox = el('div', { class: 'b-confirm-group' }, rsiTf.node, namedConfirmationFields('rsi', cfg, notify));
+  const mssBox = el('div', { class: 'b-confirm-group' }, mssTf.node,
     el('div', { class: 'b-confirm-rows' }, requireFvg.node, confirm5mMss.node, require5mFvg.node, requireRsi.node),
-    rsiBox,
-    el('div', { class: 'b-confirm-fields' },
-      numberField('Zone radius', 'Price units · 0 = exact line', () => cfg.zoneRadius,
-        (value) => { cfg.zoneRadius = value; }),
-      numberField('Pivot length', '1m bars each side of a swing', () => cfg.pivotLength,
-        (value) => { cfg.pivotLength = value; }),
-      numberField('Min pivot separation · ATR', 'ATR from the prior swing', () => cfg.minPivotAtr,
-        (value) => { cfg.minPivotAtr = value; }),
-      numberField('Min pivot separation · bars', 'Bars between two swings', () => cfg.minPivotBars,
-        (value) => { cfg.minPivotBars = value; }),
-      numberField('Min break distance', 'Close past the swing, in ATR', () => cfg.minBreakAtr,
-        (value) => { cfg.minBreakAtr = value; }),
-      numberField('FVG lookback', 'Max bars from gap to break', () => cfg.displacementLookback,
-        (value) => { cfg.displacementLookback = value; })));
+    namedConfirmationFields('mss', cfg, notify), namedConfirmationFields('fvg', cfg, notify));
 
   const fvgTf = timeframeBar('FVG timeframe', () => cfg.fvgTimeframe,
     (value) => { cfg.fvgTimeframe = value; }, notify);
-  const fvgBox = el('div', { class: 'b-confirm-group' }, fvgTf.node);
+  const fvgBox = el('div', { class: 'b-confirm-group' }, fvgTf.node, namedConfirmationFields('fvg', cfg, notify));
 
   const ifvgTf = timeframeBar('iFVG timeframe', () => cfg.ifvgTimeframe,
     (value) => { cfg.ifvgTimeframe = value; }, notify);
-  const ifvgBox = el('div', { class: 'b-confirm-group' }, ifvgTf.node);
+  const ifvgBox = el('div', { class: 'b-confirm-group' }, ifvgTf.node, namedConfirmationFields('ifvg', cfg, notify));
 
+  const candleTf = timeframeBar('Candle timeframe', () => cfg.candleTimeframe, v => { cfg.candleTimeframe = v; }, notify);
+  const candleBox = el('div', { class: 'b-confirm-group' }, candleTf.node, namedConfirmationFields('candle', cfg, notify));
+  for (const [box, title] of [[mssBox, 'Market structure'], [fvgBox, 'Fair value gap'], [ifvgBox, 'Inverse fair value gap'], [rsiBox, 'RSI cross'], [candleBox, 'Candlestick reversal']]) {
+    box.classList.add('confirmation-card');
+    box.prepend(el('header', { class: 'confirmation-card__title', text: title }));
+    box.append(hint('Must confirm on the selected timeframe after target touch. Enabled sections are all required.'));
+  }
   const help = hint('');
-  const advanced = el('details', { class: 'b-confirm-advanced' },
+  const advanced = el('details', { class: 'b-confirm-advanced', open: true },
     el('summary', { text: 'Confirmation settings' }),
-    el('div', { class: 'b-confirm-body' }, mssBox, fvgBox, ifvgBox));
+    el('div', { class: 'b-confirm-body' }, mssBox, fvgBox, ifvgBox, rsiBox, candleBox, hint('Sizes are minimums relative to recent volatility. Larger gaps also qualify. Custom saved values stay unchanged until you choose a preset.')));
 
   function sync() {
+    syncNamedFields(advanced);
     const active = draft.confirmationMode === 'mss1m';
     const mssOn = active && bool(cfg.enableMss, true);
     const fvgOn = active && bool(cfg.enableFvg, false);
     const ifvgOn = active && bool(cfg.enableIfvg, false);
-    const rsiOn = mssOn && bool(cfg.enableRsi, false);
-    [[immediate, !active], [mssChip, mssOn], [fvgChip, fvgOn], [ifvgChip, ifvgOn], [rsiChip, rsiOn]]
+    const rsiOn = active && bool(cfg.enableRsi, false);
+    [[immediate, !active], [mssChip, mssOn], [fvgChip, fvgOn], [ifvgChip, ifvgOn], [rsiChip, rsiOn], [candleChip, active && bool(cfg.enableCandle)]]
       .forEach(([node, on]) => {
         node.classList.toggle('b-chip--active', on);
         node.setAttribute('aria-pressed', String(on));
       });
+    candleBox.hidden = !(active && bool(cfg.enableCandle));
+    candleTf.sync();
     mssBox.hidden = !mssOn;
     fvgBox.hidden = !fvgOn;
     ifvgBox.hidden = !ifvgOn;

@@ -165,47 +165,56 @@ internal fun IndicatorsPanel(
                 )
                 .padding(top = 6.dp),
         ) {
-            // header
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // A real, labelled close control at the top of the panel — the
-                // old bare glyph was both hard to hit and easy to miss.
-                if (!Dossier.bentoMode) {
-                    Row(
-                        Modifier
-                            .clip(Dossier.corner(6.dp))
-                            .background(palette.panel2)
-                            .border(1.dp, palette.lineStrong, Dossier.corner(6.dp))
-                            .clickable { onClose() }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                            .semantics { contentDescription = "Close indicator settings" },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        BentoIcon(Icons.Filled.Close, contentDescription = null, tint = palette.bone, modifier = Modifier.size(16.dp))
+            if (Dossier.bentoMode) {
+                com.pricealert.dossier.ui.bento.BentoCornerHeader(
+                    onClose = onClose,
+                    label = "Close indicator settings",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    MonoLabel("PINE PLATFORM", palette.red)
+                    Text("Indicators", fontFamily = Dossier.fonts.fraunces,
+                        fontSize = 22.sp, color = palette.bone)
+                }
+            } else {
+                // header
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // A real, labelled close control at the top of the panel — the
+                    // old bare glyph was both hard to hit and easy to miss.
+                    if (!Dossier.bentoMode) {
+                        Row(
+                            Modifier
+                                .clip(Dossier.corner(6.dp))
+                                .background(palette.panel2)
+                                .border(1.dp, palette.lineStrong, Dossier.corner(6.dp))
+                                .clickable { onClose() }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .semantics { contentDescription = "Close indicator settings" },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            BentoIcon(Icons.Filled.Close, contentDescription = null, tint = palette.bone, modifier = Modifier.size(16.dp))
+                            Text(
+                                "Close",
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 1.sp,
+                                color = palette.bone,
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        MonoLabel("PINE PLATFORM", palette.red)
                         Text(
-                            "Close",
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 9.5.sp,
-                            letterSpacing = 1.sp,
+                            "Indicators",
+                            fontFamily = Dossier.fonts.fraunces,
+                            fontSize = 22.sp,
                             color = palette.bone,
                         )
                     }
-                }
-                Column(Modifier.weight(1f)) {
-                    MonoLabel("PINE PLATFORM", palette.red)
-                    Text(
-                        "Indicators",
-                        fontFamily = Dossier.fonts.fraunces,
-                        fontSize = 22.sp,
-                        color = palette.bone,
-                    )
-                }
-                if (Dossier.bentoMode) {
-                    com.pricealert.dossier.ui.bento.BentoCornerClose(onClose, label = "Close indicator settings")
                 }
             }
             Text(

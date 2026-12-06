@@ -221,7 +221,7 @@ export function art(variant = 'ab') {
     const second = CARD_ART_POOL[(firstIndex + 1 + Math.floor(random() * (CARD_ART_POOL.length - 1))) % CARD_ART_POOL.length];
     return el('div', { class: 'b-tile__art b-tile__art--duet', 'aria-hidden': 'true' },
       motif(first, { seed: `tile-${ART_SEED}-${seat}-a`, corner: corners[0], contain: true }),
-      motif(second, { seed: `tile-${ART_SEED}-${seat}-b`, corner: corners[1], contain: true }));
+      motif(second, { seed: `tile-${ART_SEED}-${seat}-b`, corner: corners[0] ^ 3, contain: true }));
   }
   // One pool for every card, so the calendar draws the plants, the geometric
   // marks and the Orkhon line art exactly as often as the rest of Bento does.
@@ -973,20 +973,20 @@ export function motif(name = 'random', options = {}) {
   // `contain` keeps the whole ornament inside the card: no negative bleed and a
   // size budget that leaves room for the seeded tilt, so a big motif can never
   // stick out of the tile it decorates (the news duet relies on this).
-  const width = Math.round(options.contain ? 38 + random() * 18 : 62 + random() * 26);
+  const width = Math.round(options.contain ? 34 + random() * 8 : 62 + random() * 26);
   const height = Math.round(options.contain ? 46 + random() * 20 : 76 + random() * 28);
   const anchors = options.contain
     ? [
-      { top: '4%', right: '4%', bottom: null, left: null },
-      { top: '4%', right: null, bottom: null, left: '4%' },
-      { top: null, right: '4%', bottom: '4%', left: null },
-      { top: null, right: null, bottom: '4%', left: '4%' },
+      { top: '4%', right: '4%', bottom: 'auto', left: 'auto' },
+      { top: '4%', right: 'auto', bottom: 'auto', left: '4%' },
+      { top: 'auto', right: '4%', bottom: '4%', left: 'auto' },
+      { top: 'auto', right: 'auto', bottom: '4%', left: '4%' },
     ]
     : [
-      { top: '-8%', right: '-7%', bottom: null, left: null },
-      { top: '-8%', right: null, bottom: null, left: '-7%' },
-      { top: null, right: '-7%', bottom: '-12%', left: null },
-      { top: null, right: null, bottom: '-12%', left: '-7%' },
+      { top: '-8%', right: '-7%', bottom: 'auto', left: 'auto' },
+      { top: '-8%', right: 'auto', bottom: 'auto', left: '-7%' },
+      { top: 'auto', right: '-7%', bottom: '-12%', left: 'auto' },
+      { top: 'auto', right: 'auto', bottom: '-12%', left: '-7%' },
     ];
   const corner = Number.isInteger(options.corner) ? ((options.corner % 4) + 4) % 4 : drawnCorner;
   // Every ornament is dealt a corner, a size and a rotation from the same seeded
@@ -994,7 +994,7 @@ export function motif(name = 'random', options = {}) {
   // fixed −6° tilt, so on a column of equal-height cards — the news calendar —
   // every mark landed on one fixed line.
   const ornamentStyle = isOrkhon
-    ? { ...anchors[corner], width: `${Math.round(options.contain ? 36 + random() * 16 : 44 + random() * 22)}%`,
+    ? { ...anchors[corner], width: `${Math.round(options.contain ? 34 + random() * 8 : 44 + random() * 22)}%`,
         height: `${Math.round(options.contain ? 46 + random() * 18 : 58 + random() * 26)}%`, opacity: (.09 + random() * .05).toFixed(3) }
     : { ...anchors[corner], width: `${width}%`, height: `${height}%`, opacity: isLeaf ? '.18' : '.2' };
   const ornament = el('div', {

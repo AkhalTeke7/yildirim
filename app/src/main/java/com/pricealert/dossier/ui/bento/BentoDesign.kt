@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.widthIn
@@ -61,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -438,48 +440,31 @@ fun BentoTileCard(
             // Deal once per card: recomposition must not move the artwork.
             // The original 3 silhouettes and 24 journal motifs share one pool.
             val motifs = remember(art) { BentoCardPatternField.deal(art.length) }
-            val leafDrawable = motifs.first().leafDrawable
-            val journalPattern = motifs.first().motifName
-            if (leafDrawable != null) {
-                // Use a regular Box rather than BoxWithConstraints here. Bento
-                // tiles can sit inside IntrinsicSize rows; BoxWithConstraints is
-                // a SubcomposeLayout and cannot answer those intrinsic queries.
-                Box(Modifier.matchParentSize()) {
-                    Image(
-                        painter = painterResource(leafDrawable),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(fg),
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxWidth(0.78f)
-                            .fillMaxHeight(0.92f)
-                            .alpha(motifs.first().opacity),
-                    )
-                }
-            } else if (journalPattern != null) {
-                Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
-                    drawBentoCardMotif(journalPattern, fg)
-                }
-            } else {
-                // Composite overlapping flowers once so they remain one quiet silhouette.
-                Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
-                    val dimension = size.minDimension
-                    motifs.forEach { motif ->
-                        // A wide, shallow card should not reduce a silhouette to a tiny dot.
-                        val diameter = (motif.size * size.width).coerceAtMost(150.dp.toPx())
-                        if (dimension > 0f && diameter > 0f) {
-                            withTransform({
-                                translate(size.width * motif.x - diameter / 2f, size.height * motif.y - diameter / 2f)
-                                scale(diameter / dimension, diameter / dimension, pivot = Offset.Zero)
-                            }) {
-                                drawBentoBadgeShape(motif.shape, fg)
-                            }
-                        }
+            if (art == "news") {
+                // Diagonally opposite bounded slots cannot overlap, even on a
+                // narrow phone. Remember the deal across recompositions.
+                val pair = remember(art) {
+                    listOf(motifs, BentoCardPatternField.deal(1)).map { marks ->
+                        // One silhouette per slot, including classic shapes.
+                        listOf(marks.first().copy(x = 0.5f, y = 0.5f, size = 0.8f))
                     }
                 }
+                val flip = remember { kotlin.random.Random.nextBoolean() }
+                Box(Modifier.matchParentSize().padding(8.dp)) {
+                    pair.forEachIndexed { index, marks ->
+                        val start = (index == 0) == flip
+                        Box(
+                            Modifier.align(if (start) Alignment.TopStart else Alignment.BottomEnd)
+                                .fillMaxWidth(0.42f).fillMaxHeight(0.64f)
+                                .clipToBounds(),
+                        ) { BentoTileArtwork(marks, fg) }
+                    }
+                }
+            } else {
+                BentoTileArtwork(motifs, fg)
             }
         }
+
         if (ornament != null) {
             Canvas(Modifier.matchParentSize()) { ornament() }
         }
@@ -488,6 +473,52 @@ fun BentoTileCard(
                 Modifier.padding(pad.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) { content() }
+        }
+    }
+}
+
+/** Draw into the caller's bounded artwork slot, never over another slot. */
+@Composable
+private fun BoxScope.BentoTileArtwork(motifs: List<BentoCardMotif>, fg: Color) {
+    val leafDrawable = motifs.first().leafDrawable
+    val journalPattern = motifs.first().motifName
+    if (leafDrawable != null) {
+        // Use a regular Box rather than BoxWithConstraints here. Bento
+        // tiles can sit inside IntrinsicSize rows; BoxWithConstraints is
+        // a SubcomposeLayout and cannot answer those intrinsic queries.
+        Box(Modifier.matchParentSize()) {
+            Image(
+                painter = painterResource(leafDrawable),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(fg),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxWidth(0.78f)
+                    .fillMaxHeight(0.92f)
+                    .alpha(motifs.first().opacity),
+            )
+        }
+    } else if (journalPattern != null) {
+        Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
+            drawBentoCardMotif(journalPattern, fg)
+        }
+    } else {
+        // Composite overlapping flowers once so they remain one quiet silhouette.
+        Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
+            val dimension = size.minDimension
+            motifs.forEach { motif ->
+                // A wide, shallow card should not reduce a silhouette to a tiny dot.
+                val diameter = (motif.size * size.width).coerceAtMost(150.dp.toPx())
+                if (dimension > 0f && diameter > 0f) {
+                    withTransform({
+                        translate(size.width * motif.x - diameter / 2f, size.height * motif.y - diameter / 2f)
+                        scale(diameter / dimension, diameter / dimension, pivot = Offset.Zero)
+                    }) {
+                        drawBentoBadgeShape(motif.shape, fg)
+                    }
+                }
+            }
         }
     }
 }
@@ -1095,6 +1126,28 @@ class BentoCornerCutoutShape(
             }
         }
         return Outline.Generic(path)
+    }
+}
+
+/** Shared header for native chart overlays that need the sheet's cut-out X. */
+@Composable
+fun BentoCornerHeader(
+    onClose: () -> Unit,
+    label: String = "Close",
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val b = Dossier.bento
+    val shape = remember { BentoCornerCutoutShape(topStart = 26.dp, bottomCorners = 16.dp) }
+    Box(modifier.fillMaxWidth()) {
+        Spacer(Modifier.matchParentSize().background(b.surface, shape).border(1.dp, b.hairline, shape))
+        Column(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 76.dp)
+                .padding(start = 18.dp, top = 14.dp, end = 78.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
+        BentoCornerClose(onClose, Modifier.align(Alignment.TopEnd), label = label)
     }
 }
 
@@ -2461,10 +2514,9 @@ fun BentoDrawer(
                                             fontSize = 14.sp,
                                             color = if (isActive) b.onAccent else b.inkSoft,
                                         )
-                                        if (route.id == "capabilities") BentoMono("API", color = if (isActive) b.onAccent else b.inkDim)
-                                        else if (route.id == "inbox" && unread > 0) BentoMono("$unread NEW", color = if (isActive) b.onAccent else b.accent)
-                                        // Every row keeps its arrow: the API and unread badges
-                                        // sit *beside* the chevron, never in its place — a row
+                                        if (route.id == "inbox" && unread > 0) BentoMono("$unread NEW", color = if (isActive) b.onAccent else b.accent)
+                                        // Every row keeps its arrow: the unread badge
+                                        // sits *beside* the chevron, never in its place — a row
                                         // without an arrow read as a row that cannot be opened.
                                         BentoGlyph("chevronRight", size = 17.dp, tint = if (isActive) b.onAccent else b.inkDim, quiet = true)
                                     }

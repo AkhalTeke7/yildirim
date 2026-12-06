@@ -24,6 +24,11 @@ object StructureCodec {
     fun config(raw: String): StructureConfirmationConfig {
         val o = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
         return StructureConfirmationConfig(
+            enableCandle = o.boolOr("enableCandle", false),
+            candleTimeframe = o.optInt("candleTimeframe", 1),
+            candlePattern = o.optString("candlePattern", "any"),
+            minFvgAtr = o.optDouble("minFvgAtr", 0.0),
+            minIfvgAtr = o.optDouble("minIfvgAtr", 0.0),
             zoneRadius = o.optDouble("zoneRadius", 0.0),
             pivotLength = o.optInt("pivotLength", 5),
             displacementLookback = o.optInt("displacementLookback", 10),
@@ -49,6 +54,11 @@ object StructureCodec {
 
     fun config(c: StructureConfirmationConfig): String = c.normalized().let {
         JSONObject()
+            .put("enableCandle", it.enableCandle)
+            .put("candleTimeframe", it.candleTimeframe)
+            .put("candlePattern", it.candlePattern)
+            .put("minFvgAtr", it.minFvgAtr)
+            .put("minIfvgAtr", it.minIfvgAtr)
             .put("zoneRadius", it.zoneRadius)
             .put("pivotLength", it.pivotLength)
             .put("displacementLookback", it.displacementLookback)

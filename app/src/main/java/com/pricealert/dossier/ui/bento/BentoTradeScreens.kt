@@ -290,7 +290,7 @@ fun BentoAlertsScreen(
     var channel by remember { mutableStateOf("Phone") }
     var pairPickerOpen by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
-    var zoneRadius by remember { mutableStateOf("1.5") }
+    var confirmationConfig by remember { mutableStateOf(StructureConfirmationConfig()) }
 
     LaunchedEffect(route) {
         if (bentoRouteParts(route).contains("new")) newSheet = true
@@ -314,14 +314,8 @@ fun BentoAlertsScreen(
             note = existing.note
             channel = existing.channel.ifBlank { "Phone" }
             val cfg = StructureCodec.config(existing.confirmationConfig)
-            confirmation = when {
-                existing.confirmationMode == StructureConfirmationConfig.MODE_NONE -> "none"
-                cfg.enableFvg -> "fvg"
-                cfg.enableIfvg -> "ifvg"
-                cfg.enableRsi -> "rsi"
-                else -> "mss"
-            }
-            zoneRadius = cfg.zoneRadius.toString()
+            confirmation = existing.confirmationMode
+            confirmationConfig = cfg
         } else {
             pair = TRACKED_PAIRS.first()
             val live = quotes[pair.symbol]?.price
@@ -329,7 +323,7 @@ fun BentoAlertsScreen(
             note = ""
             channel = "Phone"
             confirmation = "none"
-            zoneRadius = "1.5"
+            confirmationConfig = StructureConfirmationConfig()
         }
         pairPickerOpen = false
         newSheet = true
@@ -646,31 +640,17 @@ fun BentoAlertsScreen(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BentoEyebrow("Confirmation")
-                BentoScrollRow {
-                    listOf(
-                        "none" to "Immediate",
-                        "mss" to "MSS",
-                        "fvg" to "FVG",
-                        "ifvg" to "iFVG",
-                        "rsi" to "RSI",
-                    ).forEach { (mode, label) ->
-                        BentoChip(label, active = confirmation == mode, sm = true, onClick = { confirmation = mode })
-                    }
-                }
-            }
+            com.pricealert.dossier.ui.alerts.AlertConditionPicker(
+                mode = confirmation, config = confirmationConfig,
+                onConfig = { confirmationConfig = it }, onMode = { confirmation = it },
+            )
             BentoPillButton(
                 if (busy) "Saving…" else if (editingAlert != null) "Save alert" else "Arm alert",
                 {
                     val mode = if (confirmation == "none") StructureConfirmationConfig.MODE_NONE else StructureConfirmationConfig.MODE_MSS_1M
-                    val cfg = StructureConfirmationConfig(
-                        zoneRadius = zoneRadius.toDoubleOrNull() ?: 1.5,
-                        enableMss = confirmation == "mss",
-                        enableFvg = confirmation == "fvg",
-                        enableIfvg = confirmation == "ifvg",
-                        enableRsi = confirmation == "rsi",
-                    )
+                    // Preserve timeframes, thresholds and combined conditions on
+                    // note/target edits; never rebuild them from a single chip.
+                    val cfg = confirmationConfig.normalized()
                     viewModel.save(
                         editingAlert?.id,
                         pair.pair,

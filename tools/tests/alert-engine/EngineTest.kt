@@ -6,6 +6,7 @@ import com.pricealert.dossier.data.local.Candle
 import kotlinx.coroutines.*
 
 fun main() = runBlocking {
+    verifyConfirmations()
     check(MarketStructureDetector.INTERVAL_MS == 60_000L)
     val app = PriceAlertApp(); val engine = AlertEngine(app); val rows = app.db.alerts.rows
     rows["plain"] = AlertEntity("plain")

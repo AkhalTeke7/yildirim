@@ -102,6 +102,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -202,9 +203,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -246,9 +246,9 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     val snapshotError = _snapshotError.asStateFlow()
 
     /** One-shot commands from either front end into the shared chart card. */
-    private val _chartActions = MutableSharedFlow<ChartCommand>(extraBufferCapacity = 8)
-    val chartActions: SharedFlow<ChartCommand> = _chartActions.asSharedFlow()
-    fun requestChartCommand(action: ChartCommand) { _chartActions.tryEmit(action) }
+    private val _chartActions = Channel<ChartCommand>(Channel.BUFFERED)
+    val chartActions: Flow<ChartCommand> = _chartActions.receiveAsFlow()
+    fun requestChartCommand(action: ChartCommand) { _chartActions.trySend(action) }
 
     /** Native OHLC chart state, drawn by [PriceChart] from TradingView's chart socket. */
     val chartState: StateFlow<ChartSnapshot> = container.chartFeed.state
@@ -998,19 +998,24 @@ private fun MarketCard(
     val chartHeight =
         chartHeightDp(configuration.screenWidthDp, configuration.screenHeightDp, paneLayout.count).dp
 
+    val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
     var alertEditorOpen by remember(market.symbol) { mutableStateOf(false) }
     var targetText by remember(market.symbol) { mutableStateOf("") }
+    var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     val toggleAlertLine: () -> Unit = {
+        tool = DrawingTool.NONE
+        onFocusPane(0)
         if (drawOpen) {
             drawOpen = false
             targetText = ""
         } else {
             drawOpen = true
-            targetText = ""
+            targetText = chart.candles.lastOrNull()?.close?.let {
+                String.format(Locale.US, "%.${marketMeta.fixed}f", it)
+            }.orEmpty()
         }
     }
-    var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol, initialFullscreen) { mutableStateOf(initialFullscreen) }
     // The page behind hides while this window owns the screen. The remember key
@@ -1209,12 +1214,20 @@ private fun MarketCard(
     }
 
     // Bento's compact quick-action row drives the very same chart states as the
-    // Classic controls. A SharedFlow keeps both front ends on one chart card
-    // without hoisting twenty local states out of MarketCard.
-    LaunchedEffect(actions) {
+    // Classic controls. A buffered channel keeps early taps until the card mounts
+    // without dropping commands while candles or the chart are loading.
+    val commandChart by rememberUpdatedState(chart)
+    LaunchedEffect(actions, market.symbol) {
         actions.collect { action ->
             when (action) {
-                ChartCommand.ARM_ALERT_LINE -> { drawOpen = true; targetText = "" }
+                ChartCommand.ARM_ALERT_LINE -> {
+                    tool = DrawingTool.NONE
+                    onFocusPane(0)
+                    drawOpen = true
+                    targetText = commandChart.candles.lastOrNull()?.close?.let {
+                        String.format(Locale.US, "%.${marketMeta.fixed}f", it)
+                    }.orEmpty()
+                }
                 ChartCommand.OPEN_TOOLS -> toolsOpen = true
                 ChartCommand.OPEN_FULLSCREEN -> setFullscreen(true)
                 ChartCommand.OPEN_JOURNAL -> openJournalSheet()
@@ -1512,7 +1525,6 @@ private fun MarketCard(
     // put the bars back when it leaves, and an effect that never ran cannot restore.
     ImmersiveSystemBars(false)
 
-    val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(380f).dp else chartHeight
 
     // The card names its feed at the end of the timeframe row, the line that
@@ -1777,6 +1789,8 @@ private fun MarketCard(
                     settings = settings,
                     onDrawings = onDrawings,
                     suppressPositionPriceLabels = journalCaptureMode,
+                    alertLine = if (drawOpen) targetText.toDoubleOrNull() else null,
+                    onPlaceAlert = if (drawOpen) ({ price -> targetText = String.format(Locale.US, "%.${marketMeta.fixed}f", price) }) else null,
                 )
             } else {
                 PriceChart(
@@ -1930,7 +1944,7 @@ private fun MarketCard(
                                 color = palette.bone,
                             )
                             Text(
-                                if (canCreateAlert) targetText else "Tap or drag on the chart",
+                                if (canCreateAlert) targetText else if (paneLayout.count > 1) "Tap or drag on the first chart" else "Tap or drag on the chart",
                                 fontFamily = Dossier.fonts.inter,
                                 fontSize = 10.5.sp,
                                 color = palette.muted,
@@ -3504,6 +3518,8 @@ private fun FullscreenChartDialog(
                             settings = settings,
                             onDrawings = onDrawings,
                             suppressPositionPriceLabels = suppressPositionPriceLabels,
+                            alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
+                            onPlaceAlert = if (alertArmed) ({ price -> targetText = String.format(Locale.US, "%.${precision}f", price) }) else null,
                         ) else PriceChart(
                             candles = chart.candles,
                             precision = precision,
@@ -3648,10 +3664,12 @@ private fun FullscreenChartDialog(
                                             .background(if (alertArmed) b.violet else b.surface)
                                             .border(1.dp, b.hairlineStrong, CircleShape)
                                             .clickable {
+                                                localTool = DrawingTool.NONE
+                                                onFocusPane(0)
                                                 alertArmed = !alertArmed
                                                 if (alertArmed) {
-                                                    localTool = DrawingTool.NONE
                                                     onTool(DrawingTool.NONE)
+                                                    targetText = chart.candles.lastOrNull()?.close?.let { String.format(Locale.US, "%.${precision}f", it) }.orEmpty()
                                                 }
                                             }
                                             .semantics { contentDescription = if (alertArmed) "Cancel the alert line" else "Alert line" },
@@ -3684,10 +3702,12 @@ private fun FullscreenChartDialog(
                                     label = null,
                                     contentDescription = if (alertArmed) "Cancel the alert line" else "Alert line",
                                     onClick = {
+                                        localTool = DrawingTool.NONE
+                                        onFocusPane(0)
                                         alertArmed = !alertArmed
                                         if (alertArmed) {
-                                            localTool = DrawingTool.NONE
                                             onTool(DrawingTool.NONE)
+                                            targetText = chart.candles.lastOrNull()?.close?.let { String.format(Locale.US, "%.${precision}f", it) }.orEmpty()
                                         }
                                     },
                                     variant = ChartPill.Outlined,
@@ -4201,6 +4221,8 @@ private fun SplitChartGrid(
     settings: AppSettings,
     onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
     suppressPositionPriceLabels: Boolean = false,
+    alertLine: Double? = null,
+    onPlaceAlert: ((Double) -> Unit)? = null,
 ) {
     // Any rows x columns the layout asks for: pane 0 is the shared chart, the
     // rest are the extra feeds in order. Each cell receives its own indicator
@@ -4214,6 +4236,7 @@ private fun SplitChartGrid(
                     val paneUi = panes.getOrNull(index)
                     if (index == 0) PaneChart(
                         primary, 0, style, paneUi, tool, onTool, settings, onDrawings,
+                        alertLine = alertLine, onPlaceAlert = onPlaceAlert,
                         suppressPositionPriceLabels = suppressPositionPriceLabels,
                         replayLabel = replayLabel,
                     ) else FeedPane(
@@ -4295,6 +4318,8 @@ private fun RowScope.PaneChart(
     settings: AppSettings? = null,
     onDrawings: ((String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit)? = null,
     suppressPositionPriceLabels: Boolean = false,
+    alertLine: Double? = null,
+    onPlaceAlert: ((Double) -> Unit)? = null,
     /** Non-null while this cell shows revealed history instead of the live feed. */
     replayLabel: String? = null,
 ) {
@@ -4372,6 +4397,7 @@ private fun RowScope.PaneChart(
             skinId = style.skinId,
             backgroundColor = style.background,
             suppressPositionPriceLabels = suppressPositionPriceLabels,
+            alertLine = alertLine, onPlaceAlert = onPlaceAlert,
         )
         Text(
             "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}" +

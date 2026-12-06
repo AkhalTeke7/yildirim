@@ -1218,3 +1218,10 @@ body { background: var(--page); }
   flex-basis: 44px;
   border-radius: 15px;
 }
+
+/* Pine source has its own Add/Edit tab, not a permanent OB editor beside
+   every section. Do not reserve a blank inspector column when it is closed. */
+.b-workspace--indicators.has-workspace-columns { grid-template-columns: minmax(0, 1fr); }
+.b-workspace--indicators > .b-workspace-column--library { grid-column: 1 / -1; grid-row: 2; }
+.b-workspace--indicators > .b-workspace-column--editor { grid-column: 1 / -1; grid-row: 3; }
+.b-workspace--indicators:not(:has(.b-pine-editor)) > .b-workspace-column--editor { display: none; }

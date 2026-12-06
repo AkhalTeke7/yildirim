@@ -2174,7 +2174,11 @@ td.mono-cell {
 .b-classic-chart .chart-card .chart-toolbar__tools > .button:not(.button--icon) > svg.icon-art {
   width: 20px; height: 20px; margin-inline: 0;
 }
-.button__badge { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
+/* Labelled chart actions need a containing block too. Without one the count
+   anchors to the chart until :hover's filter creates a new containing block,
+   then jumps onto Alert and out from under the pointer in a hover loop. */
+.chart-card .chart-toolbar__tools > .button { position: relative; }
+.button__badge { pointer-events: none; position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
 .button__badge[hidden] { display: none; }
 /* The chart is the page: it takes most of the viewport, and the price axis on its
    right is a real scale you can scroll. Keep a 500px floor so candle detail does
@@ -4132,3 +4136,41 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .md-chart__axis { stroke: var(--muted); stroke-width: 1; } .md-chart__line { stroke: var(--accent); stroke-width: 3; }
 .md-chart__point, .md-chart__bar { fill: var(--accent); }
 .md-chart__legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+
+/* Split charts share a command-row favourites rail, never a plot overlay. */
+.chart-pinned-tools-dock { display: none; min-width: 0; }
+.chart-drawing-toolbar__toggle { display: none; }
+.chart-card--split .chart-pinned-tools-dock { display: flex; flex: 1 1 0; overflow: hidden; }
+.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools {
+  position: static;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  cursor: default;
+  touch-action: auto;
+  will-change: auto;
+  box-shadow: none;
+}
+.chart-card--split .chart-pinned-tools__grip { display: none; }
+.chart-card--split .chart-drawing-toolbar__toggle { display: inline-flex; }
+.chart-card--split .chart-drawing-toolbar:not(.is-open) > .chart-tool-sidebar { display: none; }
+.chart-card--split .chart-drawing-toolbar > .chart-tool-sidebar { left: auto; right: 0; max-width: min(90vw, 760px); }
+.chart-card--split .chart-topbar .chart-intervals { flex: 0 1 auto; }
+
+/* Named confirmation presets replace technical numeric entry on every form. */
+.cond-preset { display: grid; gap: 7px; padding: 10px 0; min-width: 0; color: var(--bone); font: 12px/1.4 'Inter', sans-serif; }
+.cond-preset select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel-2); color: var(--bone); font: inherit; }
+.cond-presets { display: grid; gap: 8px; }
+.cond-advanced > summary { cursor: pointer; padding: 10px 0; color: var(--bone); }
+
+/* Confirmation worksheet: one independent timeframe per enabled signal. */
+.cond-advanced > .confirmation-card { margin-top: 10px; }
+.confirmation-card { min-width: 0; padding: 16px; border: 1px solid var(--line, #35343e); background: var(--panel-2, #17161d); border-radius: 4px; gap: 12px; }
+.confirmation-card__title { grid-column: 1 / -1; font: 600 11px/1.4 monospace; letter-spacing: .12em; text-transform: uppercase; padding-bottom: 10px; border-bottom: 1px solid var(--line, #35343e); }
+.confirmation-card > .hint { grid-column: 1 / -1; margin: 4px 0 0; }
+.cond-box.confirmation-card { display: flex; flex-direction: column; }
+.cond-box.confirmation-card[style*="display: none"] { display: none; }
+.cond-pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+.cond-pill { min-width: 0; }
+@media (max-width: 420px) { .confirmation-card { padding: 12px; } .cond-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

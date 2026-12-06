@@ -81,6 +81,18 @@ assert.equal(drawn.filter((node) => {
   return [a.style.top, a.style.right, a.style.bottom, a.style.left].join('|')
     === [b.style.top, b.style.right, b.style.bottom, b.style.left].join('|');
 }).length, 0, 'and never share a corner, or one would sit on top of the other');
+// Explicit auto is essential: removing an inline edge exposes .b-motif's
+// inset:0, over-constraining both edges and pinning every box top-left in CSS.
+for (const node of drawn) {
+  const pair = [...node.querySelectorAll('.b-motif')];
+  for (const mark of pair) {
+    assert.equal([mark.style.left, mark.style.right].filter(v => v === 'auto').length, 1);
+    assert.equal([mark.style.top, mark.style.bottom].filter(v => v === 'auto').length, 1);
+    assert(parseFloat(mark.style.width) <= 42, 'each duet mark fits its own horizontal half');
+  }
+  assert.notEqual(pair[0].style.left, pair[1].style.left, 'opposite horizontal halves');
+  assert.notEqual(pair[0].style.top, pair[1].style.top, 'opposite vertical corners');
+}
 const orkhon = marks.filter((node) => node.classList?.contains('b-motif--orkhon'));
 assert(orkhon.length >= 10, 'Orkhon ornaments are still dealt often');
 const corners = new Set(orkhon.map((node) => [node.style.top, node.style.right, node.style.bottom, node.style.left].join('|')));

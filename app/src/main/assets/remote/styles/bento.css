@@ -5101,3 +5101,21 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 @media (max-width: 620px) {
   .b-check-plan > :is(.b-tile__art, .b-motif) { width: 58%; height: 124px; opacity: .78; }
 }
+
+/* Same named confirmation choices as Classic and native; no numeric fields. */
+.b-confirm .cond-preset { display: grid; gap: 8px; min-width: 0; color: var(--ink); font: 600 12px/1.4 Inter, sans-serif; }
+.b-confirm .cond-preset select { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; }
+.b-confirm .cond-presets { display: grid; gap: 12px; }
+
+/* Signal cards use Bento's roomy surfaces, rather than a nested Classic form. */
+.b-confirm .b-confirm-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.b-confirm .b-confirm-chips > * { min-width: 0; width: 100%; }
+.b-confirm .b-confirm-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+.b-confirm .confirmation-card { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 18px; gap: 14px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--surface); }
+.b-confirm .confirmation-card[hidden] { display: none; }
+.b-confirm .confirmation-card__title { font-size: 15px; font-weight: 750; letter-spacing: -.02em; }
+.b-confirm .confirmation-card > .b-hint { margin: 0; }
+.b-confirm .b-confirm-tfs { min-width: 0; }
+.b-confirm .b-confirm-advanced { border: 0; padding: 0; background: transparent; }
+.b-confirm .b-confirm-advanced > summary { padding: 14px 0 2px; }
+@media (max-width: 420px) { .b-confirm .confirmation-card { padding: 12px; border-radius: 16px; } }

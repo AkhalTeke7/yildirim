@@ -752,7 +752,7 @@ export default async function marketsView(ctx, container, feature) {
    */
   const hasLayout = () => chartRoot.clientWidth > 0 && chartRoot.clientHeight > 0;
   const clampPinned = () => {
-    if (pinnedToolsContainer.style.display === 'none') return;
+    if (paneLayout.count > 1 || pinnedToolsContainer.style.display === 'none') return;
     // No layout yet: leave the stored pixels alone. The ResizeObserver below
     // re-runs this the moment the plot gets a real size.
     if (!hasLayout()) return;
@@ -782,7 +782,7 @@ export default async function marketsView(ctx, container, feature) {
   const restorePinnedPosition = () => {
     // A drag in progress outranks storage: never yank the bar out from under the
     // finger just because a resize landed mid-gesture.
-    if (pinnedDrag) return;
+    if (paneLayout.count > 1 || pinnedDrag) return;
     if (!pinnedRestored) {
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
@@ -804,6 +804,7 @@ export default async function marketsView(ctx, container, feature) {
   // the palette is a child of the plot, it read as "it only slides along the
   // axis" rather than floating over the chart.
   const startPinnedDrag = (event) => {
+    if (paneLayout.count > 1) return;
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     // The whole bar drags — grip and dead space both. Only the buttons (chips,
     // unpin crosses) keep their click: a press that lands on one is not a drag.
@@ -1166,7 +1167,19 @@ export default async function marketsView(ctx, container, feature) {
   // select and the chart-settings button — instead of a rail down the side of
   // the candles, so every pane keeps its full width. The wrapper is the
   // positioning context; the sidebar itself floats over the plot.
-  const drawingToolbarSlot = el('div', { class: 'chart-drawing-toolbar' }, drawingSidebar);
+  const drawingToolsToggle = iconButton('brush', {
+    title: 'Drawing tools',
+    onClick: () => {
+      const open = drawingToolbarSlot.classList.toggle('is-open');
+      drawingToolsToggle.setAttribute('aria-expanded', String(open));
+    },
+  });
+  drawingToolsToggle.classList.add('chart-drawing-toolbar__toggle');
+  drawingToolsToggle.setAttribute('aria-expanded', 'false');
+  const drawingToolbarSlot = el('div', { class: 'chart-drawing-toolbar' }, drawingToolsToggle, drawingSidebar);
+  // One shared palette, outside every plot in split mode. Moving the actual
+  // node keeps stars and active-tool state identical when layouts change.
+  const pinnedToolsDock = el('div', { class: 'chart-pinned-tools-dock' });
   const chartBody = el('div', { class: 'chart-body' }, paneGrid);
   function selectDrawingTool(id) {
     chart.setTool(id);
@@ -1714,7 +1727,7 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { class: 'chart-head__details' }, chartTicker,
           el('div', { class: 'chart-head__live' }, chartFeedStatus, chartActions)))),
     el('div', { class: 'chart-commandbar' },
-      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap, drawingToolbarSlot),
+      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap, pinnedToolsDock, drawingToolbarSlot),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
           settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
@@ -2636,22 +2649,14 @@ export default async function marketsView(ctx, container, feature) {
   function ensurePane(index) {
     let entry = paneCharts.get(index);
     if (entry) return entry;
-    const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
-    // Indicators are per pane and must be reachable from the pane itself: this
-    // button opens the dialog for *this* cell only.
-    const paneIndicatorButton = iconButton('function', { title: `Indicators · pane ${index + 1}`,
-      onClick: () => openIndicatorDialog(index) });
-    paneIndicatorButton.classList.add('chart-pane__indicators');
+    // The canvas already draws the symbol and the per-pane Indicators menu.
+    // Keep the label as state only; do not duplicate either in the top-right.
+    const label = el('span', { text: `Pane ${index + 1}` });
     const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
     paneIndicatorList.hidden = true;
     paneIndicatorList.classList.toggle('is-collapsed', !(indicatorListOpenByPane.get(index) ?? false));
-    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, paneIndicatorButton, label, paneIndicatorList);
+    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, paneIndicatorList);
     paneGrid.appendChild(root);
-    // Park the pane's indicators button exactly left of its label: the label is
-    // monospace uppercase and changes with the instrument, so measure it.
-    const measurePaneLabel = () => root.style.setProperty('--pane-label-w', `${Math.ceil(label.getBoundingClientRect().width)}px`);
-    if (typeof ResizeObserver === 'function') new ResizeObserver(measurePaneLabel).observe(label);
-    measurePaneLabel();
     entry = { root, label, chart: null, indicatorList: paneIndicatorList, snapshot: { symbol: '', interval: '' } };
     const paneChart = createChart(root, {
       overlayHost: paneGrid,
@@ -2738,6 +2743,21 @@ export default async function marketsView(ctx, container, feature) {
     }
     paneGrid.dataset.focused = String(focusedPane);
     chartCard.classList.toggle('chart-card--split', paneLayout.count > 1);
+    const split = paneLayout.count > 1;
+    const host = split ? pinnedToolsDock : chartRoot;
+    if (pinnedToolsContainer.parentElement !== host) {
+      // Do not overwrite the single-chart floating position with dock pixels.
+      if (pinnedDrag) {
+        pinnedToolsContainer.releasePointerCapture?.(pinnedDrag.id);
+        pinnedDrag = null;
+        pinnedToolsContainer.classList.remove('is-dragging');
+      }
+      host.appendChild(pinnedToolsContainer);
+      drawingToolbarSlot.classList.remove('is-open');
+      drawingToolsToggle.setAttribute('aria-expanded', 'false');
+      closeGroupSheet();
+      if (!split) restorePinnedPosition();
+    }
   }
 
   function focusPane(index) {

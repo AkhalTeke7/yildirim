@@ -826,7 +826,7 @@ fun BentoNewsScreen(
             BentoCircleButton("refresh", { viewModel.load() }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
         })
         // 17_P6 Big Violet Week Card with 7 day pills
-        BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
+        BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "news", pad = BentoPad.LARGE) {
             BentoMono("01 // WEEK", color = b.onViolet.copy(alpha = 0.7f))
             BentoValue(viewModel.rangeLabel(week), fontSize = 30.sp)
             val status = when {
@@ -927,7 +927,7 @@ fun BentoNewsScreen(
         }
         // 17_P6 Plum error card when calendar is unreachable
         if (error != null) {
-            BentoTileCard(wide = true, tone = BentoTone.PLUM, art = "ab", pad = BentoPad.LARGE) {
+            BentoTileCard(wide = true, tone = BentoTone.PLUM, art = "news", pad = BentoPad.LARGE) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BentoFlowerMark(size = 44.dp, color = b.rose, glyphIcon = "alert", glyphColor = b.onRose)
                     Column(Modifier.weight(1f)) {
@@ -998,7 +998,7 @@ fun BentoNewsScreen(
             val tones = listOf(BentoTone.NAVY, BentoTone.TEAL, BentoTone.VIOLET, BentoTone.PLUM)
             dayEvents.forEachIndexed { idx, event ->
                 val tone = if (event.importance >= 1) BentoTone.PLUM else tones[idx % tones.size]
-                BentoTileCard(wide = true, tone = tone, art = "ab", pad = BentoPad.LARGE, onClick = { pickedEvent = event }) {
+                BentoTileCard(wide = true, tone = tone, art = "news", pad = BentoPad.LARGE, onClick = { pickedEvent = event }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             BentoValue(timeFmt.format(Date(event.time)), fontSize = 26.sp)
@@ -2030,20 +2030,13 @@ fun BentoIndicatorsScreen(
     }
 
     BentoPage {
-        // 08_I1 / 09_I2 Top Bar
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            if (settingsOpen) {
-                BentoChip("< INDICATORS", onClick = { settingsOpen = false })
-                BentoMono("SETTINGS", color = b.inkDim)
-            } else {
-                BentoChip("× CLOSE", onClick = { onNavigate("markets") })
-                BentoMono("PINE PLATFORM", color = b.rose)
-            }
+        BentoCornerHeader(
+            onClose = { if (settingsOpen) settingsOpen = false else onNavigate("markets") },
+            label = if (settingsOpen) "Close study settings" else "Close indicators",
+        ) {
+            BentoMono(if (settingsOpen) "SETTINGS" else "PINE PLATFORM", color = b.inkDim)
+            BentoTitleRow(if (settingsOpen) "Study settings" else "Indicators", fontSize = 30.sp)
         }
-        // The kebab is gone from this header too — the web Indicators heading
-        // never had one, and the Pine tools sheet stays reachable from the
-        // Import file pill below.
-        BentoTitleRow(if (settingsOpen) "Study settings" else "Indicators", fontSize = 34.sp)
         if (!settingsOpen) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 BentoMono("${chart?.symbol.orEmpty().ifBlank { "No chart" }} · ${chart?.interval.orEmpty()} · Pane ${paneIndex + 1} · ", color = b.inkDim)
@@ -2287,7 +2280,6 @@ fun BentoChartStyleScreen(
     val skins = chartSkinOptions()
     val presets = candleThemeOptions()
     var tab by remember { mutableStateOf(if (bentoRouteParts(route).contains("candles")) "candles" else "surface") }
-    var workspaceSheet by remember { mutableStateOf(false) }
     var editingCandleColor by remember { mutableStateOf<String?>(null) }
     var initialCandleColor by remember { mutableStateOf(0L) }
     var initialCandleAppearance by remember { mutableStateOf<CandleAppearance?>(null) }
@@ -2320,11 +2312,10 @@ fun BentoChartStyleScreen(
     }
 
     BentoPage {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            BentoChip("× CLOSE", onClick = { onNavigate("markets") })
+        BentoCornerHeader(onClose = { onNavigate("markets") }, label = "Close chart style") {
             BentoMono("CHART STYLE", color = b.inkDim)
+            BentoTitleRow(if (tab == "surface") "Chart surface" else "Candles", fontSize = 30.sp)
         }
-        BentoTitleRow(if (tab == "surface") "Chart surface" else "Candles", fontSize = 34.sp)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(b.accent))
@@ -2612,7 +2603,6 @@ fun BentoChartStyleScreen(
                 }
             }
         }
-        BentoPillButton("Pinned tools & hidden pairs", { workspaceSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sliders")
     }
 
     if (editingCandleColor == "background") {
@@ -2645,9 +2635,4 @@ fun BentoChartStyleScreen(
         )
     }
 
-    if (workspaceSheet) {
-        BentoSheet("Chart style controls", "Chart style", { workspaceSheet = false }) {
-            BentoCapabilityWorkspace("chart-style")
-        }
-    }
 }

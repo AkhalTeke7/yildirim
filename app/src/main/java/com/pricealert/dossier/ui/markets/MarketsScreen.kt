@@ -937,35 +937,6 @@ private fun MarketCard(
     // One Bento-aware skin for every nested chart control, legend and drawing
     // fallback in this card; Classic still gets its steel / night / custom pair.
     val chartSkin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
-    val bentoMode = Dossier.bentoMode
-    val bentoColors = Dossier.bento
-    // Keep renderer-only captures (for example, the optional extra timeframes)
-    // on the same theme and candle colors as the visible Compose chart — the same
-    // rule, so a capture can never show a pair the screen is not painting.
-    val journalCandleAppearance = resolvedCandleAppearance(settings.candleAppearance)
-    val journalChartStyle = remember(
-        chartSkin, journalCandleAppearance, bentoMode, bentoColors,
-    ) {
-        JournalChartStyle(
-            background = chartSkin.background.toArgb(),
-            grid = chartSkin.grid.toArgb(),
-            axis = chartSkin.axisText.toArgb(),
-            title = chartSkin.legendTitle.toArgb(),
-            subtitle = chartSkin.legendLabel.toArgb(),
-            bull = journalCandleAppearance.bodyUp.toInt(),
-            bear = journalCandleAppearance.bodyDown.toInt(),
-            wickBull = journalCandleAppearance.wickUp.toInt(),
-            wickBear = journalCandleAppearance.wickDown.toInt(),
-            borderBull = journalCandleAppearance.borderUp.toInt(),
-            borderBear = journalCandleAppearance.borderDown.toInt(),
-            position = chartSkin.axisText.toArgb(),
-            reward = if (bentoMode) bentoColors.action.toArgb() else 0xFF22A86D.toInt(),
-            risk = if (bentoMode) bentoColors.rose.toArgb() else 0xFFE34F57.toInt(),
-            showBody = journalCandleAppearance.showBody,
-            showBorder = journalCandleAppearance.showBorder,
-            showWick = journalCandleAppearance.showWick,
-        )
-    }
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
@@ -1030,19 +1001,7 @@ private fun MarketCard(
     var toolsOpen by remember(market.symbol) { mutableStateOf(false) }
     // A replay borrows *this* chart: no second chart, no second window.
     var replayPrompt by remember(market.symbol) { mutableStateOf(false) }
-    // Send to journal: the file write runs on the card's scope, and the flag keeps
-    // a second tap from filing the same chart twice while the first is encoding.
-    val journalScope = rememberCoroutineScope()
-    val journalChartCapture = remember(market.symbol) { ChartSnapshotCaptureController() }
-    val fullscreenJournalChartCapture = remember(market.symbol) { ChartSnapshotCaptureController() }
-    val cardJournalPanes = remember { androidx.compose.runtime.mutableStateMapOf<Int, () -> JournalPane>() }
-    val fullJournalPanes = remember { androidx.compose.runtime.mutableStateMapOf<Int, () -> JournalPane>() }
-    var pickingJournalPane by remember(paneLayout, fullscreen) { mutableStateOf(false) }
-    var journalPane by remember(market.symbol) { mutableStateOf<JournalPane?>(null) }
-    var journalChartSnapshot by remember(market.symbol) { mutableStateOf<Bitmap?>(null) }
-    var journalOpening by remember(market.symbol) { mutableStateOf(false) }
-    var journalCaptureMode by remember(market.symbol) { mutableStateOf(false) }
-    var journalBusy by remember(market.symbol) { mutableStateOf(false) }
+    val replayScope = rememberCoroutineScope()
     // While a replay runs the chart shows revealed history instead of the live
     // feed. Declared at the card's own scope — not inside a layout lambda — because
     // the journal action reads them and the action is needed by the full-screen
@@ -1077,7 +1036,7 @@ private fun MarketCard(
         // could never be viewed at once (the extra panes re-aggregate the
         // replay tape at their own interval; pane 0 is the replay's selector).
         if (replaying && replay != null && focusedPane == 0) {
-            replay.setTimeframeFromInterval(journalScope, chosen)
+            replay.setTimeframeFromInterval(replayScope, chosen)
         } else onInterval(chosen)
     }
 
@@ -1085,195 +1044,10 @@ private fun MarketCard(
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
     }
-    // The send sheet opens first: the trader says what the trade is, picks the
-    // strategies and attaches anything else before anything is filed. Only a
-    // confirmed SEND writes to the journal (silent-save was the old behavior).
-    var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
     val timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval)
-    // Keep compressed pixels, not six full-resolution bitmaps, while switching timeframes.
-    val capturedViews = remember(market.symbol, replaying, replay?.symbol) {
-        androidx.compose.runtime.mutableStateListOf<Pair<String, ByteArray>>()
-    }
-    var cardSlots by remember { mutableStateOf(0) }
-    var fullscreenSlots by remember { mutableStateOf(0) }
-    val sourceSymbol = journalPane?.snapshot?.symbol ?: market.symbol
-    val sourceMeta = remember(sourceSymbol) {
-        TRACKED_PAIRS.firstOrNull { it.symbol == sourceSymbol } ?: TRACKED_PAIRS.firstOrNull {
-            it.symbol.substringAfter(':').equals(sourceSymbol.substringAfter(':'), ignoreCase = true)
-        }
-    }
-    val sourcePair = sourceMeta?.pair ?: if (journalPane == null) market.pair else sourceSymbol
-    val sourceInterval = journalPane?.snapshot?.interval ?: railInterval
-    val sourceLabel = journalPane?.label ?: timeframeLabel
-    val sourceReplay = journalPane?.replay ?: replaying
-    val sourceCandles = journalPane?.snapshot?.candles ?: if (replaying) replayCandles else chart.candles
-    val sourceDrawings = journalPane?.drawings ?: drawings
-    val sourceMinutes = if (journalPane == null && replaying) replay?.timeframe ?: 0 else ReplayClock.minutesForInterval(sourceInterval)
-    val captureStyle = journalChartStyle.copy(
-        viewportSlots = journalPane?.slots ?: if (fullscreen) fullscreenSlots else cardSlots,
-        viewportAspect = journalChartSnapshot?.let { it.width.toFloat() / it.height },
-    )
-    // The automatic timeframe captures offered by the send sheet: every chart
-    // timeframe but the one on screen. A backtest only offers the bars M1
-    // history can honestly aggregate.
-    val timeframeOptions = remember(sourceReplay, sourceInterval, sourceMinutes) {
-        if (sourceReplay) {
-            // Filter against the replay's numeric timeframe — the rail's legacy
-            // wire value does not always round-trip through ChartTimeframe.
-            val currentMinutes = sourceMinutes
-            ReplayClock.SUPPORTED_MINUTES.sorted()
-                .filter { it != currentMinutes }
-                .map { minutes ->
-                    ReplayClock.timeframeForMinutes(minutes)
-                        .let { JournalTimeframeOption(it.value, it.label) }
-                }
-        } else {
-            ChartTimeframe.entries
-                .map { it.value }
-                .filter { it != sourceInterval }
-                .map { JournalTimeframeOption(it, ChartTimeframe.label(it)) }
-        }
-    }
-    val saveJournalEntry: (String, List<String>, List<String>, String, List<JournalTimeframeOption>) -> Unit = { note, strategies, extraUris, journal, selectedTimeframes ->
-        if (!journalBusy) {
-            val chartBars = sourceCandles
-            journalBusy = true
-            journalScope.launch {
-                val repository = (context.applicationContext as PriceAlertApp).journal
-                val newFiles = mutableListOf<java.io.File>()
-                val result = runCatching {
-                    val extras = withContext(Dispatchers.IO) {
-                        capturedViews.mapIndexed { index, (label, png) ->
-                            val file = java.io.File.createTempFile("view_", ".png", repository.imageDir().apply { mkdirs() })
-                            newFiles += file
-                            file.writeBytes(png)
-                            JournalImageRef(src = file.absolutePath, caption = label, slot = index + 1)
-                        } + extraUris.mapIndexedNotNull { index, uri ->
-                            runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
-                                ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
-                        }
-                    }
-                    // The pictures for the asked-for timeframes: the replay's own
-                    // aggregated bars during a backtest (never the live tape), else
-                    // a one-shot feed for the timeframe — the tools ride along.
-                    val tfCaptures = withContext(Dispatchers.IO) {
-                        selectedTimeframes.mapNotNull { option ->
-                            val timeframe = ChartTimeframe.of(option.interval) ?: return@mapNotNull null
-                            var candles = if (sourceReplay) {
-                                replay?.candlesAt(ReplayClock.minutesForInterval(option.interval)).orEmpty()
-                            } else {
-                                CandleSnapshotter.recent(context, sourceSymbol, timeframe)
-                            }
-                            // A feed that was only just opened can come back with the
-                            // series still filling in, and one missing picture became
-                            // the "N could not be rendered" toast. One retry reads the
-                            // feed the first call already opened.
-                            if (!sourceReplay && candles.none { it.close.isFinite() && it.close > 0.0 }) {
-                                candles = CandleSnapshotter.recent(context, sourceSymbol, timeframe)
-                            }
-                            if (candles.none { it.close.isFinite() && it.close > 0.0 }) return@mapNotNull null
-                            JournalTimeframeImage(
-                                label = option.label + if (sourceReplay) " REPLAY" else "",
-                                candles = candles,
-                            )
-                        }
-                    }
-                    JournalCaptureService.send(
-                        context = context,
-                        repository = repository,
-                        capture = JournalCapture(
-                            symbol = sourceSymbol,
-                            pair = sourcePair,
-                            timeframeLabel = sourceLabel,
-                            candles = chartBars,
-                            drawings = sourceDrawings,
-                            chartSnapshot = journalChartSnapshot,
-                            snapshotCaption = sourceLabel,
-                            chartStyle = captureStyle,
-                            note = note,
-                            strategies = strategies,
-                            extraImages = extras,
-                            timeframeMinutes = sourceMinutes,
-                            journal = journal,
-                            extraTimeframes = tfCaptures,
-                        ),
-                    )
-                }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
-                if (result is JournalSendResult.Failed) {
-                    withContext(Dispatchers.IO) { newFiles.forEach { it.delete() } }
-                    journalBusy = false
-                    Toast.makeText(context, "Could not save: ${result.message}", Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-                capturedViews.clear()
-                journalBusy = false
-                journalPane = null
-                journalSheetOpen = false
-                journalChartSnapshot = null
-                Toast.makeText(
-                    context,
-                    when (result) {
-                        is JournalSendResult.Saved -> {
-                            val shortfall = selectedTimeframes.size - result.extraTimeframes
-                            buildString {
-                                append("Saved to journal · ${result.session} · ${result.time}")
-                                if (result.extraTimeframes > 0) {
-                                    append(" · +${result.extraTimeframes} timeframe${if (result.extraTimeframes > 1) "s" else ""}")
-                                }
-                                if (shortfall > 0) append(" · $shortfall could not be rendered")
-                            }
-                        }
-                        is JournalSendResult.Failed -> "Could not save: ${result.message}"
-                    },
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }
-    }
-    val captureForJournal: (JournalPane?) -> Unit = { pane ->
-        if (!journalOpening && !journalBusy && !journalSheetOpen) {
-            journalPane = pane
-            capturedViews.clear()
-            journalOpening = true
-            journalScope.launch {
-                val controller = pane?.controller ?: if (fullscreen) fullscreenJournalChartCapture else journalChartCapture
-                journalCaptureMode = true
-                // Let the chart repaint without the selected position's price
-                // chips, then copy those actual window pixels before the sheet
-                // covers the chart.
-                androidx.compose.runtime.withFrameNanos { }
-                androidx.compose.runtime.withFrameNanos { }
-                journalChartSnapshot = try {
-                    withTimeoutOrNull(1_200L) { controller.capture() }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
-                journalCaptureMode = false
-                journalOpening = false
-                journalSheetOpen = true
-            }
-        }
-    }
-
-    val openJournalSheet: () -> Unit = {
-        if (paneLayout.count > 1) pickingJournalPane = true else captureForJournal(null)
-    }
-    if (pickingJournalPane) {
-        val sources = if (fullscreen) fullJournalPanes else cardJournalPanes
-        AlertDialog(onDismissRequest = { pickingJournalPane = false }, title = { Text("Choose a chart to send to journal") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                repeat(paneLayout.count) { index ->
-                    val pane = sources[index]?.invoke()
-                    TextButton(enabled = pane != null && pane.snapshot.candles.isNotEmpty(), onClick = {
-                        pickingJournalPane = false
-                        captureForJournal(pane)
-                    }) { Text("Chart ${index + 1} · ${pane?.snapshot?.symbol ?: "—"} · ${pane?.label ?: "—"}") }
-                }
-            } }, confirmButton = { TextButton(onClick = { pickingJournalPane = false }) { Text("Cancel") } })
-    }
-
+    val journal = remember(market.symbol) { MarketJournalSurfaces() }
+    val openJournalSheet = MarketJournalHost(journal, market, chart, settings, replay, railInterval,
+        timeframeLabel, fullscreen, paneLayout, drawings, indicators, marketMeta, chartSkin)
     // Bento's compact quick-action row drives the very same chart states as the
     // Classic controls. A buffered channel keeps early taps until the card mounts
     // without dropping commands while candles or the chart are loading.
@@ -1298,63 +1072,6 @@ private fun MarketCard(
             }
         }
     }
-
-    if (journalSheetOpen) {
-        SendToJournalSheet(
-            symbol = sourceSymbol,
-            pair = sourcePair,
-            timeframeLabel = sourceLabel,
-            // The bar length the capture stores as `tf:` — the sheet's verdict and
-            // the filed row read the position's clock off the same bars.
-            timeframeMinutes = sourceMinutes,
-            candles = sourceCandles,
-            drawings = sourceDrawings,
-            repository = (context.applicationContext as PriceAlertApp).journal,
-            sending = journalBusy,
-            // The rail files into Live; a replay files into Backtest — both overridable.
-            defaultJournal = if (sourceReplay) "backtest" else "live",
-            timeframeOptions = timeframeOptions,
-            viewLabels = capturedViews.map { it.first },
-            captureViews = { room ->
-                JournalViewPicker(
-                    options = listOf(JournalTimeframeOption(sourceInterval, sourceLabel)) + timeframeOptions,
-                    room = room, labels = capturedViews.map { it.first },
-                    fetch = { option ->
-                        when {
-                            option.interval == sourceInterval -> sourceCandles
-                            sourceReplay -> replay?.candlesAt(ReplayClock.minutesForInterval(option.interval)).orEmpty()
-                            else -> ChartTimeframe.of(option.interval)?.let { tf ->
-                                withContext(Dispatchers.IO) { CandleSnapshotter.recent(context, sourceSymbol, tf) }
-                            }.orEmpty()
-                        }
-                    },
-                    onAdd = { option, png ->
-                        val label = if (sourceReplay && option.interval != sourceInterval) "${option.label} REPLAY" else option.label
-                        capturedViews.add(label to png)
-                    },
-                    onRemove = { capturedViews.removeAt(it) },
-                ) { option, bars ->
-                    PriceChart(candles = bars, precision = sourceMeta?.fixed ?: marketMeta.fixed, modifier = Modifier.fillMaxSize(),
-                        layers = if (option.interval == sourceInterval) (journalPane?.layers ?: indicators) else emptyList(), drawings = sourceDrawings,
-                        symbol = sourceSymbol, timeframeLabel = option.label, skinId = settings.chartSkin,
-                        backgroundColor = settings.chartBackground, candleAppearance = settings.candleAppearance,
-                        bullColor = settings.candleBull, bearColor = settings.candleBear, suppressPositionPriceLabels = true)
-                }
-            },
-            chartSnapshot = journalChartSnapshot,
-            chartStyle = captureStyle,
-            onDismiss = {
-                if (!journalBusy) {
-                    capturedViews.clear()
-                    journalPane = null
-                    journalSheetOpen = false
-                    journalChartSnapshot = null
-                }
-            },
-            onSend = { note, strategies, extraUris, journal, tfs -> saveJournalEntry(note, strategies, extraUris, journal, tfs) },
-        )
-    }
-
 
     var drawingMenuOpen by remember(drawingKey) { mutableStateOf(false) }
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
@@ -1759,7 +1476,7 @@ private fun MarketCard(
         Spacer(Modifier.height(2.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
         ChartSnapshotCaptureArea(
-            controller = journalChartCapture,
+            controller = journal.cardCapture,
             modifier = Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it },
         ) {
             if (paneLayout.count > 1) {
@@ -1789,7 +1506,7 @@ private fun MarketCard(
                     focused = focusedPane,
                     panes = paneUi,
                     style = ChartPaneStyle(
-                        journalPanes = cardJournalPanes,
+                        journalPanes = journal.cardPanes,
                         precisionOf = { symbol ->
                             TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: marketMeta.fixed
                         },
@@ -1805,13 +1522,13 @@ private fun MarketCard(
                     onTool = { tool = it },
                     settings = settings,
                     onDrawings = onDrawings,
-                    suppressPositionPriceLabels = journalCaptureMode,
+                    suppressPositionPriceLabels = journal.captureMode,
                     alertLine = if (drawOpen) targetText.toDoubleOrNull() else null,
                     onPlaceAlert = if (drawOpen) ({ price -> targetText = String.format(Locale.US, "%.${marketMeta.fixed}f", price) }) else null,
                 )
             } else {
                 PriceChart(
-                    onViewportSlots = { cardSlots = it },
+                    onViewportSlots = { journal.cardSlots = it },
                     candles = if (replaying) replayCandles else chart.candles,
                     precision = marketMeta.fixed,
                     modifier = Modifier.fillMaxWidth().height(chartHeight),
@@ -1846,7 +1563,7 @@ private fun MarketCard(
                     barReveal = replaying,
                     replaySpeed = replay?.speed ?: 1,
                     legendStartOffset = if (toolsOpen) 56.dp else 0.dp,
-                    suppressPositionPriceLabels = journalCaptureMode,
+                    suppressPositionPriceLabels = journal.captureMode,
                     // While the alert line is armed the chart places it on its own
                     // price scale; nothing is drawn in a separate overlay layer, so
                     // the line and the alert value always agree.
@@ -2015,8 +1732,8 @@ private fun MarketCard(
 
     if (fullscreen) {
         FullscreenChartDialog(
-            journalPanes = fullJournalPanes,
-            onViewportSlots = { fullscreenSlots = it },
+            journalPanes = journal.fullscreenPanes,
+            onViewportSlots = { journal.fullscreenSlots = it },
             onLandscape = openLandscape,
             market = market,
             barReveal = replaying,
@@ -2031,57 +1748,65 @@ private fun MarketCard(
             precision = if (replaying) replay?.digits ?: marketMeta.fixed else marketMeta.fixed,
             interval = railInterval,
             indicators = indicators,
-            quickIndicators = quickIndicators,
-            hiddenIndicatorIds = hiddenIndicatorIds,
-            tableIndicatorIds = tableIndicatorIds,
-            expandedIndicatorTables = expandedIndicatorTables,
-            indicatorListExpanded = indicatorListExpanded,
-            onIndicatorListExpanded = onIndicatorListExpanded,
-            onQuickIndicator = onQuickIndicator,
-            onQuickTable = onQuickTable,
+            indicatorList = FullscreenIndicatorList(
+                quickIndicators = quickIndicators,
+                hiddenIndicatorIds = hiddenIndicatorIds,
+                tableIndicatorIds = tableIndicatorIds,
+                expandedIndicatorTables = expandedIndicatorTables,
+                indicatorListExpanded = indicatorListExpanded,
+                onIndicatorListExpanded = onIndicatorListExpanded,
+                onQuickIndicator = onQuickIndicator,
+                onQuickTable = onQuickTable,
+            ),
             settings = settings,
-            drawings = drawings,
-            tool = tool,
-            onTool = { tool = it },
-            onInterval = onTimeframe,
-            onAddDrawing = addDrawing,
-            onRemoveDrawing = removeDrawing,
-            selectedDrawingId = selectedDrawingId,
-            selectedDrawingIds = selectedDrawingIds,
-            onSelectDrawing = selectDrawing,
-            drawingMenuOpen = drawingMenuOpen,
-            onDrawingMenuRequested = { drawingMenuOpen = true },
-            onCloseDrawingMenu = { drawingMenuOpen = false },
-            onToggleSelection = toggleSelection,
-            onUpdateDrawing = updateDrawing,
-            onUpdateDrawingGroup = updateDrawingGroup,
-            onGroupSelected = groupSelected,
-            onUngroupSelected = ungroupSelected,
-            onDuplicateSelection = duplicateSelection,
-            onDeleteSelection = deleteSelection,
-            onGroupColor = groupColor,
-            onGroupFill = groupFill,
-            onGroupWidth = groupWidth,
-            onGroupOpacity = groupOpacity,
-            onDash = updateDash,
-            onMidLine = updateMidLine,
-            onChannelWidth = updateChannelWidth,
-            onNotePosition = updateNotePosition,
-            onGroupDash = groupDash,
-            onGroupChannelWidth = groupChannelWidth,
-            onEditText = { noteEditorId = it.id },
-            onEditPosition = { positionEditorId = it.id },
-            onEditColor = { drawingColorId = it.id },
-            onEditFill = { drawingFillId = it.id },
-            onEditTargetColor = { drawingTargetId = it.id },
-            onEditStopColor = { drawingStopId = it.id },
-            onOpacity = updateOpacity,
-            onWidth = updateWidth,
-            onClearDrawings = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
-            onLockDrawing = toggleDrawingLock,
-            onDuplicateDrawing = duplicateDrawing,
-            onUndoDrawing = { onUndoDrawing(drawingKey) },
-            onRedoDrawing = { onRedoDrawing(drawingKey) },
+            selection = FullscreenDrawingSelection(
+                drawings = drawings,
+                tool = tool,
+                onTool = { tool = it },
+                onInterval = onTimeframe,
+                onAddDrawing = addDrawing,
+                onRemoveDrawing = removeDrawing,
+                selectedDrawingId = selectedDrawingId,
+                selectedDrawingIds = selectedDrawingIds,
+                onSelectDrawing = selectDrawing,
+                drawingMenuOpen = drawingMenuOpen,
+                onDrawingMenuRequested = { drawingMenuOpen = true },
+                onCloseDrawingMenu = { drawingMenuOpen = false },
+                onToggleSelection = toggleSelection,
+                onUpdateDrawing = updateDrawing,
+                onUpdateDrawingGroup = updateDrawingGroup,
+                onGroupSelected = groupSelected,
+                onUngroupSelected = ungroupSelected,
+                onDuplicateSelection = duplicateSelection,
+                onDeleteSelection = deleteSelection,
+            ),
+            drawingStyle = FullscreenDrawingStyle(
+                onGroupColor = groupColor,
+                onGroupFill = groupFill,
+                onGroupWidth = groupWidth,
+                onGroupOpacity = groupOpacity,
+                onDash = updateDash,
+                onMidLine = updateMidLine,
+                onChannelWidth = updateChannelWidth,
+                onNotePosition = updateNotePosition,
+                onGroupDash = groupDash,
+                onGroupChannelWidth = groupChannelWidth,
+                onEditText = { noteEditorId = it.id },
+                onEditPosition = { positionEditorId = it.id },
+                onEditColor = { drawingColorId = it.id },
+                onEditFill = { drawingFillId = it.id },
+                onEditTargetColor = { drawingTargetId = it.id },
+                onEditStopColor = { drawingStopId = it.id },
+                onOpacity = updateOpacity,
+                onWidth = updateWidth,
+            ),
+            drawingHistory = FullscreenDrawingHistory(
+                onClearDrawings = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
+                onLockDrawing = toggleDrawingLock,
+                onDuplicateDrawing = duplicateDrawing,
+                onUndoDrawing = { onUndoDrawing(drawingKey) },
+                onRedoDrawing = { onRedoDrawing(drawingKey) },
+            ),
             // The indicators and chart style pages live on the markets
             // screen, so leave full screen first — they would open behind
             // the dialog otherwise.
@@ -2094,9 +1819,9 @@ private fun MarketCard(
             onBars = onBars,
             onClose = { setFullscreen(false) },
             onSendToJournal = openJournalSheet,
-            journalSnapshotCapture = fullscreenJournalChartCapture,
-            suppressPositionPriceLabels = journalCaptureMode,
-            journalBusy = journalBusy,
+            journalSnapshotCapture = journal.fullscreenCapture,
+            suppressPositionPriceLabels = journal.captureMode,
+            journalBusy = journal.busy,
             onOpenReplay = { if (replaying) replay?.exit() else replayPrompt = true },
             replay = replay.takeIf { replaying },
             pinnedTools = pinnedTools,
@@ -2260,6 +1985,316 @@ private fun MarketCard(
             },
         )
     }
+}
+
+// Keep journal composition and its capture/save closures out of MarketCard's DEX
+// register frame. Both chart surfaces still share the same per-market session.
+private class MarketJournalSurfaces {
+    val cardCapture = ChartSnapshotCaptureController()
+    val fullscreenCapture = ChartSnapshotCaptureController()
+    val cardPanes = androidx.compose.runtime.mutableStateMapOf<Int, () -> JournalPane>()
+    val fullscreenPanes = androidx.compose.runtime.mutableStateMapOf<Int, () -> JournalPane>()
+    var cardSlots by mutableStateOf(0)
+    var fullscreenSlots by mutableStateOf(0)
+    var captureMode by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+}
+
+@Composable
+private fun MarketJournalHost(
+    surfaces: MarketJournalSurfaces,
+    market: MarketUi,
+    chart: ChartSnapshot,
+    settings: AppSettings,
+    replay: ChartReplayState?,
+    railInterval: String,
+    timeframeLabel: String,
+    fullscreen: Boolean,
+    paneLayout: ChartPaneLayout,
+    drawings: List<ChartDrawing>,
+    indicators: List<IndicatorLayer>,
+    marketMeta: PairMeta,
+    chartSkin: ChartSkinColors,
+): () -> Unit {
+    val context = LocalContext.current
+    val journalScope = rememberCoroutineScope()
+    val replaying = replay?.active == true
+    val replayCandles = replay?.chartCandles.orEmpty()
+    val bentoMode = Dossier.bentoMode
+    val bentoColors = Dossier.bento
+    // Keep renderer-only captures (for example, the optional extra timeframes)
+    // on the same theme and candle colors as the visible Compose chart — the same
+    // rule, so a capture can never show a pair the screen is not painting.
+    val journalCandleAppearance = resolvedCandleAppearance(settings.candleAppearance)
+    val journalChartStyle = remember(
+        chartSkin, journalCandleAppearance, bentoMode, bentoColors,
+    ) {
+        JournalChartStyle(
+            background = chartSkin.background.toArgb(),
+            grid = chartSkin.grid.toArgb(),
+            axis = chartSkin.axisText.toArgb(),
+            title = chartSkin.legendTitle.toArgb(),
+            subtitle = chartSkin.legendLabel.toArgb(),
+            bull = journalCandleAppearance.bodyUp.toInt(),
+            bear = journalCandleAppearance.bodyDown.toInt(),
+            wickBull = journalCandleAppearance.wickUp.toInt(),
+            wickBear = journalCandleAppearance.wickDown.toInt(),
+            borderBull = journalCandleAppearance.borderUp.toInt(),
+            borderBear = journalCandleAppearance.borderDown.toInt(),
+            position = chartSkin.axisText.toArgb(),
+            reward = if (bentoMode) bentoColors.action.toArgb() else 0xFF22A86D.toInt(),
+            risk = if (bentoMode) bentoColors.rose.toArgb() else 0xFFE34F57.toInt(),
+            showBody = journalCandleAppearance.showBody,
+            showBorder = journalCandleAppearance.showBorder,
+            showWick = journalCandleAppearance.showWick,
+        )
+    }
+    var pickingJournalPane by remember(paneLayout, fullscreen) { mutableStateOf(false) }
+    var journalPane by remember(market.symbol) { mutableStateOf<JournalPane?>(null) }
+    var journalChartSnapshot by remember(market.symbol) { mutableStateOf<Bitmap?>(null) }
+    var journalOpening by remember(market.symbol) { mutableStateOf(false) }
+    // The send sheet opens first: the trader says what the trade is, picks the
+    // strategies and attaches anything else before anything is filed. Only a
+    // confirmed SEND writes to the journal (silent-save was the old behavior).
+    var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
+    // Keep compressed pixels, not six full-resolution bitmaps, while switching timeframes.
+    val capturedViews = remember(market.symbol, replaying, replay?.symbol) {
+        androidx.compose.runtime.mutableStateListOf<Pair<String, ByteArray>>()
+    }
+    val sourceSymbol = journalPane?.snapshot?.symbol ?: market.symbol
+    val sourceMeta = remember(sourceSymbol) {
+        TRACKED_PAIRS.firstOrNull { it.symbol == sourceSymbol } ?: TRACKED_PAIRS.firstOrNull {
+            it.symbol.substringAfter(':').equals(sourceSymbol.substringAfter(':'), ignoreCase = true)
+        }
+    }
+    val sourcePair = sourceMeta?.pair ?: if (journalPane == null) market.pair else sourceSymbol
+    val sourceInterval = journalPane?.snapshot?.interval ?: railInterval
+    val sourceLabel = journalPane?.label ?: timeframeLabel
+    val sourceReplay = journalPane?.replay ?: replaying
+    val sourceCandles = journalPane?.snapshot?.candles ?: if (replaying) replayCandles else chart.candles
+    val sourceDrawings = journalPane?.drawings ?: drawings
+    val sourceMinutes = if (journalPane == null && replaying) replay?.timeframe ?: 0 else ReplayClock.minutesForInterval(sourceInterval)
+    val captureStyle = journalChartStyle.copy(
+        viewportSlots = journalPane?.slots ?: if (fullscreen) surfaces.fullscreenSlots else surfaces.cardSlots,
+        viewportAspect = journalChartSnapshot?.let { it.width.toFloat() / it.height },
+    )
+    // The automatic timeframe captures offered by the send sheet: every chart
+    // timeframe but the one on screen. A backtest only offers the bars M1
+    // history can honestly aggregate.
+    val timeframeOptions = remember(sourceReplay, sourceInterval, sourceMinutes) {
+        if (sourceReplay) {
+            // Filter against the replay's numeric timeframe — the rail's legacy
+            // wire value does not always round-trip through ChartTimeframe.
+            val currentMinutes = sourceMinutes
+            ReplayClock.SUPPORTED_MINUTES.sorted()
+                .filter { it != currentMinutes }
+                .map { minutes ->
+                    ReplayClock.timeframeForMinutes(minutes)
+                        .let { JournalTimeframeOption(it.value, it.label) }
+                }
+        } else {
+            ChartTimeframe.entries
+                .map { it.value }
+                .filter { it != sourceInterval }
+                .map { JournalTimeframeOption(it, ChartTimeframe.label(it)) }
+        }
+    }
+    val saveJournalEntry: (String, List<String>, List<String>, String, List<JournalTimeframeOption>) -> Unit = { note, strategies, extraUris, journal, selectedTimeframes ->
+        if (!surfaces.busy) {
+            val chartBars = sourceCandles
+            surfaces.busy = true
+            journalScope.launch {
+                val repository = (context.applicationContext as PriceAlertApp).journal
+                val newFiles = mutableListOf<java.io.File>()
+                val result = runCatching {
+                    val extras = withContext(Dispatchers.IO) {
+                        capturedViews.mapIndexed { index, (label, png) ->
+                            val file = java.io.File.createTempFile("view_", ".png", repository.imageDir().apply { mkdirs() })
+                            newFiles += file
+                            file.writeBytes(png)
+                            JournalImageRef(src = file.absolutePath, caption = label, slot = index + 1)
+                        } + extraUris.mapIndexedNotNull { index, uri ->
+                            runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
+                                ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
+                        }
+                    }
+                    // The pictures for the asked-for timeframes: the replay's own
+                    // aggregated bars during a backtest (never the live tape), else
+                    // a one-shot feed for the timeframe — the tools ride along.
+                    val tfCaptures = withContext(Dispatchers.IO) {
+                        selectedTimeframes.mapNotNull { option ->
+                            val timeframe = ChartTimeframe.of(option.interval) ?: return@mapNotNull null
+                            var candles = if (sourceReplay) {
+                                replay?.candlesAt(ReplayClock.minutesForInterval(option.interval)).orEmpty()
+                            } else {
+                                CandleSnapshotter.recent(context, sourceSymbol, timeframe)
+                            }
+                            // A feed that was only just opened can come back with the
+                            // series still filling in, and one missing picture became
+                            // the "N could not be rendered" toast. One retry reads the
+                            // feed the first call already opened.
+                            if (!sourceReplay && candles.none { it.close.isFinite() && it.close > 0.0 }) {
+                                candles = CandleSnapshotter.recent(context, sourceSymbol, timeframe)
+                            }
+                            if (candles.none { it.close.isFinite() && it.close > 0.0 }) return@mapNotNull null
+                            JournalTimeframeImage(
+                                label = option.label + if (sourceReplay) " REPLAY" else "",
+                                candles = candles,
+                            )
+                        }
+                    }
+                    JournalCaptureService.send(
+                        context = context,
+                        repository = repository,
+                        capture = JournalCapture(
+                            symbol = sourceSymbol,
+                            pair = sourcePair,
+                            timeframeLabel = sourceLabel,
+                            candles = chartBars,
+                            drawings = sourceDrawings,
+                            chartSnapshot = journalChartSnapshot,
+                            snapshotCaption = sourceLabel,
+                            chartStyle = captureStyle,
+                            note = note,
+                            strategies = strategies,
+                            extraImages = extras,
+                            timeframeMinutes = sourceMinutes,
+                            journal = journal,
+                            extraTimeframes = tfCaptures,
+                        ),
+                    )
+                }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
+                if (result is JournalSendResult.Failed) {
+                    withContext(Dispatchers.IO) { newFiles.forEach { it.delete() } }
+                    surfaces.busy = false
+                    Toast.makeText(context, "Could not save: ${result.message}", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                capturedViews.clear()
+                surfaces.busy = false
+                journalPane = null
+                journalSheetOpen = false
+                journalChartSnapshot = null
+                Toast.makeText(
+                    context,
+                    when (result) {
+                        is JournalSendResult.Saved -> {
+                            val shortfall = selectedTimeframes.size - result.extraTimeframes
+                            buildString {
+                                append("Saved to journal · ${result.session} · ${result.time}")
+                                if (result.extraTimeframes > 0) {
+                                    append(" · +${result.extraTimeframes} timeframe${if (result.extraTimeframes > 1) "s" else ""}")
+                                }
+                                if (shortfall > 0) append(" · $shortfall could not be rendered")
+                            }
+                        }
+                        is JournalSendResult.Failed -> "Could not save: ${result.message}"
+                    },
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+    val captureForJournal: (JournalPane?) -> Unit = { pane ->
+        if (!journalOpening && !surfaces.busy && !journalSheetOpen) {
+            journalPane = pane
+            capturedViews.clear()
+            journalOpening = true
+            journalScope.launch {
+                val controller = pane?.controller ?: if (fullscreen) surfaces.fullscreenCapture else surfaces.cardCapture
+                surfaces.captureMode = true
+                // Let the chart repaint without the selected position's price
+                // chips, then copy those actual window pixels before the sheet
+                // covers the chart.
+                androidx.compose.runtime.withFrameNanos { }
+                androidx.compose.runtime.withFrameNanos { }
+                journalChartSnapshot = try {
+                    withTimeoutOrNull(1_200L) { controller.capture() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                surfaces.captureMode = false
+                journalOpening = false
+                journalSheetOpen = true
+            }
+        }
+    }
+
+    val openJournalSheet: () -> Unit = {
+        if (paneLayout.count > 1) pickingJournalPane = true else captureForJournal(null)
+    }
+    if (pickingJournalPane) {
+        val sources = if (fullscreen) surfaces.fullscreenPanes else surfaces.cardPanes
+        AlertDialog(onDismissRequest = { pickingJournalPane = false }, title = { Text("Choose a chart to send to journal") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                repeat(paneLayout.count) { index ->
+                    val pane = sources[index]?.invoke()
+                    TextButton(enabled = pane != null && pane.snapshot.candles.isNotEmpty(), onClick = {
+                        pickingJournalPane = false
+                        captureForJournal(pane)
+                    }) { Text("Chart ${index + 1} · ${pane?.snapshot?.symbol ?: "—"} · ${pane?.label ?: "—"}") }
+                }
+            } }, confirmButton = { TextButton(onClick = { pickingJournalPane = false }) { Text("Cancel") } })
+    }
+
+    if (journalSheetOpen) {
+        SendToJournalSheet(
+            symbol = sourceSymbol,
+            pair = sourcePair,
+            timeframeLabel = sourceLabel,
+            // The bar length the capture stores as `tf:` — the sheet's verdict and
+            // the filed row read the position's clock off the same bars.
+            timeframeMinutes = sourceMinutes,
+            candles = sourceCandles,
+            drawings = sourceDrawings,
+            repository = (context.applicationContext as PriceAlertApp).journal,
+            sending = surfaces.busy,
+            // The rail files into Live; a replay files into Backtest — both overridable.
+            defaultJournal = if (sourceReplay) "backtest" else "live",
+            timeframeOptions = timeframeOptions,
+            viewLabels = capturedViews.map { it.first },
+            captureViews = { room ->
+                JournalViewPicker(
+                    options = listOf(JournalTimeframeOption(sourceInterval, sourceLabel)) + timeframeOptions,
+                    room = room, labels = capturedViews.map { it.first },
+                    fetch = { option ->
+                        when {
+                            option.interval == sourceInterval -> sourceCandles
+                            sourceReplay -> replay?.candlesAt(ReplayClock.minutesForInterval(option.interval)).orEmpty()
+                            else -> ChartTimeframe.of(option.interval)?.let { tf ->
+                                withContext(Dispatchers.IO) { CandleSnapshotter.recent(context, sourceSymbol, tf) }
+                            }.orEmpty()
+                        }
+                    },
+                    onAdd = { option, png ->
+                        val label = if (sourceReplay && option.interval != sourceInterval) "${option.label} REPLAY" else option.label
+                        capturedViews.add(label to png)
+                    },
+                    onRemove = { capturedViews.removeAt(it) },
+                ) { option, bars ->
+                    PriceChart(candles = bars, precision = sourceMeta?.fixed ?: marketMeta.fixed, modifier = Modifier.fillMaxSize(),
+                        layers = if (option.interval == sourceInterval) (journalPane?.layers ?: indicators) else emptyList(), drawings = sourceDrawings,
+                        symbol = sourceSymbol, timeframeLabel = option.label, skinId = settings.chartSkin,
+                        backgroundColor = settings.chartBackground, candleAppearance = settings.candleAppearance,
+                        bullColor = settings.candleBull, bearColor = settings.candleBear, suppressPositionPriceLabels = true)
+                }
+            },
+            chartSnapshot = journalChartSnapshot,
+            chartStyle = captureStyle,
+            onDismiss = {
+                if (!surfaces.busy) {
+                    capturedViews.clear()
+                    journalPane = null
+                    journalSheetOpen = false
+                    journalChartSnapshot = null
+                }
+            },
+            onSend = { note, strategies, extraUris, journal, tfs -> saveJournalEntry(note, strategies, extraUris, journal, tfs) },
+        )
+    }
+    return openJournalSheet
 }
 
 /** "4084.28 - 4071.16" — the drawing's high–low range in the pair's precision. */
@@ -3139,6 +3174,68 @@ private val ChartDrawingTools: List<Pair<DrawingTool, String>> = listOf(
     DrawingTool.ERASER to "eraser",
 )
 
+private class FullscreenIndicatorList(
+    val quickIndicators: List<ChartIndicatorEntity>,
+    val hiddenIndicatorIds: Set<String>,
+    val tableIndicatorIds: Set<String>,
+    val expandedIndicatorTables: Set<String>,
+    val indicatorListExpanded: Boolean,
+    val onIndicatorListExpanded: (Boolean) -> Unit,
+    val onQuickIndicator: (String) -> Unit,
+    val onQuickTable: (String) -> Unit,
+)
+
+private class FullscreenDrawingSelection(
+    val drawings: List<ChartDrawing>,
+    val tool: DrawingTool,
+    val onTool: (DrawingTool) -> Unit,
+    val onInterval: (String) -> Unit,
+    val onAddDrawing: (ChartDrawing) -> Unit,
+    val onRemoveDrawing: (ChartDrawing) -> Unit,
+    val selectedDrawingId: String?,
+    val selectedDrawingIds: Set<String>,
+    val onSelectDrawing: (String?) -> Unit,
+    val drawingMenuOpen: Boolean,
+    val onDrawingMenuRequested: (String) -> Unit,
+    val onCloseDrawingMenu: () -> Unit,
+    val onToggleSelection: (String) -> Unit,
+    val onUpdateDrawing: (ChartDrawing) -> Unit,
+    val onUpdateDrawingGroup: (List<ChartDrawing>) -> Unit,
+    val onGroupSelected: () -> Unit,
+    val onUngroupSelected: () -> Unit,
+    val onDuplicateSelection: () -> Unit,
+    val onDeleteSelection: () -> Unit,
+)
+
+private class FullscreenDrawingStyle(
+    val onGroupColor: () -> Unit,
+    val onGroupFill: () -> Unit,
+    val onGroupWidth: (String?) -> Unit,
+    val onGroupOpacity: (String?) -> Unit,
+    val onDash: (ChartDrawing, String?) -> Unit,
+    val onMidLine: (ChartDrawing, String?) -> Unit,
+    val onChannelWidth: (ChartDrawing, String?) -> Unit,
+    val onNotePosition: (ChartDrawing, String?) -> Unit,
+    val onGroupDash: (String?) -> Unit,
+    val onGroupChannelWidth: (String?) -> Unit,
+    val onEditText: (ChartDrawing) -> Unit,
+    val onEditPosition: (ChartDrawing) -> Unit,
+    val onEditColor: (ChartDrawing) -> Unit,
+    val onEditFill: (ChartDrawing) -> Unit,
+    val onEditTargetColor: (ChartDrawing) -> Unit,
+    val onEditStopColor: (ChartDrawing) -> Unit,
+    val onOpacity: (ChartDrawing, String?) -> Unit,
+    val onWidth: (ChartDrawing, String?) -> Unit,
+)
+
+private class FullscreenDrawingHistory(
+    val onClearDrawings: () -> Unit,
+    val onLockDrawing: (ChartDrawing) -> Unit,
+    val onDuplicateDrawing: (ChartDrawing) -> Unit,
+    val onUndoDrawing: () -> Unit,
+    val onRedoDrawing: () -> Unit,
+)
+
 @Composable
 private fun FullscreenChartDialog(
     journalPanes: JournalPaneSources,
@@ -3149,57 +3246,11 @@ private fun FullscreenChartDialog(
     precision: Int,
     interval: String,
     indicators: List<IndicatorLayer>,
-    quickIndicators: List<ChartIndicatorEntity>,
-    hiddenIndicatorIds: Set<String>,
-    tableIndicatorIds: Set<String>,
-    expandedIndicatorTables: Set<String>,
-    indicatorListExpanded: Boolean,
-    onIndicatorListExpanded: (Boolean) -> Unit,
-    onQuickIndicator: (String) -> Unit,
-    onQuickTable: (String) -> Unit,
+    indicatorList: FullscreenIndicatorList,
     settings: AppSettings,
-    drawings: List<ChartDrawing>,
-    tool: DrawingTool,
-    onTool: (DrawingTool) -> Unit,
-    onInterval: (String) -> Unit,
-    onAddDrawing: (ChartDrawing) -> Unit,
-    onRemoveDrawing: (ChartDrawing) -> Unit,
-    selectedDrawingId: String?,
-    selectedDrawingIds: Set<String>,
-    onSelectDrawing: (String?) -> Unit,
-    drawingMenuOpen: Boolean,
-    onDrawingMenuRequested: (String) -> Unit,
-    onCloseDrawingMenu: () -> Unit,
-    onToggleSelection: (String) -> Unit,
-    onUpdateDrawing: (ChartDrawing) -> Unit,
-    onUpdateDrawingGroup: (List<ChartDrawing>) -> Unit,
-    onGroupSelected: () -> Unit,
-    onUngroupSelected: () -> Unit,
-    onDuplicateSelection: () -> Unit,
-    onDeleteSelection: () -> Unit,
-    onGroupColor: () -> Unit,
-    onGroupFill: () -> Unit,
-    onGroupWidth: (String?) -> Unit,
-    onGroupOpacity: (String?) -> Unit,
-    onDash: (ChartDrawing, String?) -> Unit,
-    onMidLine: (ChartDrawing, String?) -> Unit,
-    onChannelWidth: (ChartDrawing, String?) -> Unit,
-    onNotePosition: (ChartDrawing, String?) -> Unit,
-    onGroupDash: (String?) -> Unit,
-    onGroupChannelWidth: (String?) -> Unit,
-    onEditText: (ChartDrawing) -> Unit,
-    onEditPosition: (ChartDrawing) -> Unit,
-    onEditColor: (ChartDrawing) -> Unit,
-    onEditFill: (ChartDrawing) -> Unit,
-    onEditTargetColor: (ChartDrawing) -> Unit,
-    onEditStopColor: (ChartDrawing) -> Unit,
-    onOpacity: (ChartDrawing, String?) -> Unit,
-    onWidth: (ChartDrawing, String?) -> Unit,
-    onClearDrawings: () -> Unit,
-    onLockDrawing: (ChartDrawing) -> Unit,
-    onDuplicateDrawing: (ChartDrawing) -> Unit,
-    onUndoDrawing: () -> Unit,
-    onRedoDrawing: () -> Unit,
+    selection: FullscreenDrawingSelection,
+    drawingStyle: FullscreenDrawingStyle,
+    drawingHistory: FullscreenDrawingHistory,
     onOpenAppearance: () -> Unit,
     onOpenIndicators: () -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
@@ -3227,8 +3278,8 @@ private fun FullscreenChartDialog(
 ) {
     val palette = Dossier.colors
     val skin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
-    var localTool by remember(tool) { mutableStateOf(tool) }
-    LaunchedEffect(localTool) { onTool(localTool) }
+    var localTool by remember(selection.tool) { mutableStateOf(selection.tool) }
+    LaunchedEffect(localTool) { selection.onTool(localTool) }
 
     // Drawing the alert line inside full screen keeps the same flow as the card:
     // arm the tool, place the line on the plot, confirm in the panel below.
@@ -3283,7 +3334,7 @@ private fun FullscreenChartDialog(
                 ) {
                     ChartTimeframeRow(
                         interval = interval,
-                        onInterval = onInterval,
+                        onInterval = selection.onInterval,
                         modifier = Modifier.weight(1f),
                         // Full screen is the plot's window in both orientations:
                         // the row stays compact so the candles keep the height.
@@ -3360,18 +3411,18 @@ private fun FullscreenChartDialog(
                             bullColor = settings.candleBull,
                             bearColor = settings.candleBear,
                             candleAppearance = settings.candleAppearance,
-                            drawings = drawings,
+                            drawings = selection.drawings,
                             tool = localTool,
                             onToolChange = { localTool = it },
-                            onAddDrawing = onAddDrawing,
-                            onRemoveDrawing = onRemoveDrawing,
-                            selectedDrawingId = selectedDrawingId,
-                            selectedDrawingIds = selectedDrawingIds,
-                            onSelectDrawing = onSelectDrawing,
-                            onDrawingMenuRequested = onDrawingMenuRequested,
-                            onToggleSelection = onToggleSelection,
-                            onUpdateDrawing = onUpdateDrawing,
-                            onUpdateDrawingGroup = onUpdateDrawingGroup,
+                            onAddDrawing = selection.onAddDrawing,
+                            onRemoveDrawing = selection.onRemoveDrawing,
+                            selectedDrawingId = selection.selectedDrawingId,
+                            selectedDrawingIds = selection.selectedDrawingIds,
+                            onSelectDrawing = selection.onSelectDrawing,
+                            onDrawingMenuRequested = selection.onDrawingMenuRequested,
+                            onToggleSelection = selection.onToggleSelection,
+                            onUpdateDrawing = selection.onUpdateDrawing,
+                            onUpdateDrawingGroup = selection.onUpdateDrawingGroup,
                             symbol = market.symbol,
                             timeframeLabel = if (barReveal && replay != null) "${replay.timeframeLabel} REPLAY" else intervalLabel(interval),
                             intervalMs = if (barReveal) 0L else intervalMillis(interval),
@@ -3388,24 +3439,24 @@ private fun FullscreenChartDialog(
                                 null
                             },
                         )
-                        QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
-                            indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
+                        QuickIndicatorList(indicatorList.quickIndicators, indicatorList.hiddenIndicatorIds, indicatorList.tableIndicatorIds, indicatorList.expandedIndicatorTables,
+                            indicatorList.indicatorListExpanded, indicatorList.onIndicatorListExpanded, indicatorList.onQuickIndicator, indicatorList.onQuickTable,
                             Modifier.align(Alignment.TopStart).padding(start = if (toolsOpen) 66.dp else 10.dp, top = 26.dp))
-                        val selected = drawings.filter { it.id in selectedDrawingIds }
-                        if (drawingMenuOpen && selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
-                            MultipleDrawingToolbar(selected, chartSize, precision = precision, onClose = onCloseDrawingMenu, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
-                                onDuplicate = onDuplicateSelection, onDelete = onDeleteSelection, onColor = onGroupColor,
-                                onFill = onGroupFill, onWidth = onGroupWidth, onOpacity = onGroupOpacity,
-                                onDash = onGroupDash, onChannelWidth = onGroupChannelWidth)
-                        } else drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
-                            if (drawingMenuOpen && localTool == DrawingTool.NONE && !alertArmed) {
-                                FloatingDrawingToolbar(selected, chartSize, onClose = onCloseDrawingMenu, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
-                                    onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected, it) }, onWidth = { onWidth(selected, it) },
-                                    onTargetColor = { onEditTargetColor(selected) }, onStopColor = { onEditStopColor(selected) },
-                                    onDash = { onDash(selected, it) }, onMidLine = { onMidLine(selected, it) }, onChannelWidth = { onChannelWidth(selected, it) }, onNotePosition = { onNotePosition(selected, it) }, onEditText = { onEditText(selected) },
-                                    onEditPosition = { onEditPosition(selected) },
-                                    onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
-                                    onDelete = { onRemoveDrawing(selected) },
+                        val selected = selection.drawings.filter { it.id in selection.selectedDrawingIds }
+                        if (selection.drawingMenuOpen && selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
+                            MultipleDrawingToolbar(selected, chartSize, precision = precision, onClose = selection.onCloseDrawingMenu, onGroup = selection.onGroupSelected, onUngroup = selection.onUngroupSelected,
+                                onDuplicate = selection.onDuplicateSelection, onDelete = selection.onDeleteSelection, onColor = drawingStyle.onGroupColor,
+                                onFill = drawingStyle.onGroupFill, onWidth = drawingStyle.onGroupWidth, onOpacity = drawingStyle.onGroupOpacity,
+                                onDash = drawingStyle.onGroupDash, onChannelWidth = drawingStyle.onGroupChannelWidth)
+                        } else selection.drawings.firstOrNull { it.id == selection.selectedDrawingId }?.let { selected ->
+                            if (selection.drawingMenuOpen && localTool == DrawingTool.NONE && !alertArmed) {
+                                FloatingDrawingToolbar(selected, chartSize, onClose = selection.onCloseDrawingMenu, precision = precision, fallbackColor = skin.axisText, onColor = { drawingStyle.onEditColor(selected) },
+                                    onFillColor = { drawingStyle.onEditFill(selected) }, onOpacity = { drawingStyle.onOpacity(selected, it) }, onWidth = { drawingStyle.onWidth(selected, it) },
+                                    onTargetColor = { drawingStyle.onEditTargetColor(selected) }, onStopColor = { drawingStyle.onEditStopColor(selected) },
+                                    onDash = { drawingStyle.onDash(selected, it) }, onMidLine = { drawingStyle.onMidLine(selected, it) }, onChannelWidth = { drawingStyle.onChannelWidth(selected, it) }, onNotePosition = { drawingStyle.onNotePosition(selected, it) }, onEditText = { drawingStyle.onEditText(selected) },
+                                    onEditPosition = { drawingStyle.onEditPosition(selected) },
+                                    onLock = { drawingHistory.onLockDrawing(selected) }, onUngroup = selection.onUngroupSelected, onDuplicate = { drawingHistory.onDuplicateDrawing(selected) },
+                                    onDelete = { selection.onRemoveDrawing(selected) },
                                     onAlert = if (selected.tool == DrawingTool.RECT || selected.tool == DrawingTool.HLINE) {
                                         { alertDrawingId = selected.id }
                                     } else {
@@ -3426,20 +3477,20 @@ private fun FullscreenChartDialog(
                                         alertArmed = false
                                     }
                                 },
-                                onUndo = onUndoDrawing,
-                                onRedo = onRedoDrawing,
-                                onClear = onClearDrawings,
+                                onUndo = drawingHistory.onUndoDrawing,
+                                onRedo = drawingHistory.onRedoDrawing,
+                                onClear = drawingHistory.onClearDrawings,
                                 onClose = null,
-                                currentColor = drawings.firstOrNull { it.id == selectedDrawingId }?.color
+                                currentColor = selection.drawings.firstOrNull { it.id == selection.selectedDrawingId }?.color
                                     ?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() },
-                                onColor = { drawings.firstOrNull { it.id == selectedDrawingId }?.let { onEditColor(it) } },
-                                currentWidth = drawings.firstOrNull { it.id == selectedDrawingId }?.width,
+                                onColor = { selection.drawings.firstOrNull { it.id == selection.selectedDrawingId }?.let { drawingStyle.onEditColor(it) } },
+                                currentWidth = selection.drawings.firstOrNull { it.id == selection.selectedDrawingId }?.width,
                                 onWidth = {
-                                    val id = selectedDrawingId
+                                    val id = selection.selectedDrawingId
                                     if (id != null) {
                                         localTool = DrawingTool.NONE
                                         alertArmed = false
-                                        onDrawingMenuRequested(id)
+                                        selection.onDrawingMenuRequested(id)
                                     }
                                 },
                                 modifier = Modifier
@@ -3491,7 +3542,7 @@ private fun FullscreenChartDialog(
                                                 onFocusPane(0)
                                                 alertArmed = !alertArmed
                                                 if (alertArmed) {
-                                                    onTool(DrawingTool.NONE)
+                                                    selection.onTool(DrawingTool.NONE)
                                                     targetText = chart.candles.lastOrNull()?.close?.let { String.format(Locale.US, "%.${precision}f", it) }.orEmpty()
                                                 }
                                             }
@@ -3529,7 +3580,7 @@ private fun FullscreenChartDialog(
                                         onFocusPane(0)
                                         alertArmed = !alertArmed
                                         if (alertArmed) {
-                                            onTool(DrawingTool.NONE)
+                                            selection.onTool(DrawingTool.NONE)
                                             targetText = chart.candles.lastOrNull()?.close?.let { String.format(Locale.US, "%.${precision}f", it) }.orEmpty()
                                         }
                                     },
@@ -3618,7 +3669,7 @@ private fun FullscreenChartDialog(
                     }
                 }
             }
-            val alertDrawing = drawings.firstOrNull { it.id == alertDrawingId &&
+            val alertDrawing = selection.drawings.firstOrNull { it.id == alertDrawingId &&
                 (it.tool == DrawingTool.RECT || it.tool == DrawingTool.HLINE) }
             if (alertDrawing != null) {
                 DrawingAlertDialog(

@@ -24,7 +24,7 @@ assert.equal(labelForMinutes(60),'1H');
 assert.equal(minutesForInterval('1S'),1,'seconds resolve to M1');
 assert.equal(bucketStart(18000000+61*60000,60),18000000+60*60000);
 assert.equal(clampLookbackMonths(99),12);
-assert.deepEqual(REPLAY_SPEEDS,[1,2,5,10,20,60,120]);
+assert.deepEqual(REPLAY_SPEEDS,[1,2,5,10,20]);
 assert.throws(()=>aggregateHistory([bar],7));
 assert.equal(aggregateHistory([bar],2).length,1,'2M is supported');
 const shared=mergeAggregated([{t:18000000,o:100,h:104,l:99,c:103,v:0}],agg);

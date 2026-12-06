@@ -53,7 +53,6 @@ globalThis.WebSocket = class { constructor() { this.readyState = 0; } addEventLi
 const wait = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const { openSendToJournalSheet } = await import('../../app/src/main/assets/remote/js/bento/flows.js');
-const { fetchJournalTimeframeCandlesStub } = {};
 
 const fakeDrawings = [
   { id: 'd1', tool: 'trend', color: '#f0b90b', width: 1.6, dash: null,
@@ -145,9 +144,15 @@ const flakyFetch = async (interval) => {
 };
 const second = openSendToJournalSheet(ctx, {
   chart: fakeChart, snapshot,
-  capturedViews: [{src:'data:image/png;base64,AA==',caption:'1D'}, {src:'data:image/png;base64,AQ==',caption:'5M'}],
   timeframeOptions: tfOptions, fetchTimeframeCandles: flakyFetch,
 });
+const captureCard = second.panel.querySelector('.b-send-card--lime');
+const viewAction = (name) => [...captureCard.querySelectorAll('button')].find(b => b.textContent === name);
+viewAction('Capture views').click();
+await wait(100);
+window.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,AQ==';
+viewAction('Add view').click();
+viewAction('Done').click();
 const secondChip = [...second.panel.querySelectorAll('.b-chip, button')]
   .find((n) => n.textContent.trim() === '30M');
 assert(secondChip, 'the 30M chip renders in the second sheet');
@@ -162,7 +167,7 @@ while (posted.length < 2 && Date.now() - retryStarted < 15000) await wait(100);
 assert.equal(posted.length, 2, 'the second entry posted');
 assert.equal(calls.filter((value) => value === '30').length, 2, 'the cold 30M feed was fetched twice');
 assert.equal(posted[1].images.length, 3, 'the retry still filed the two frozen views and 30M');
-assert.deepEqual(posted[1].images.slice(0,2).map(i => [i.caption,i.src.split(',')[1]]), [['1D','AA=='],['5M','AQ==']]);
+assert.deepEqual(posted[1].images.slice(0,2).map(i => [i.caption,i.src.split(',')[1]]), [['5M','iVBORw0KGgo='],['5M','AQ==']]);
 assert.equal(posted[1].images[2].caption, '30M', 'the retried pick kept its label');
 assert(
   !toasts.some((line) => /could not be rendered/.test(line)),

@@ -1,3 +1,4 @@
+import { journalViewPicker } from '../journal-view-picker.js';
 import { downloadFraction, downloadRing } from '../download-progress.js';
 import { journalPositionVerdict } from '../drawing/journal-position-result.js';
 import { chartSlots, dossierContent, journalImageUrl } from './dossier.js';
@@ -580,7 +581,7 @@ function snapshotIntervalMs(snapshot) {
 }
 
 /** Same plan detection, verdict, attachments and payload as Classic's sheet. */
-export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null, simulation = null, timeframeOptions = [], fetchTimeframeCandles = null, capturedViews = [] } = {}) {
+export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null, simulation = null, timeframeOptions = [], fetchTimeframeCandles = null } = {}) {
   if (!snapshot?.symbol) { ctx.toast('Choose an instrument first', { tone: 'error' }); return null; }
   const drawings = chart?.getDrawings?.() || [];
   const plan = detectTradePlan(drawings);
@@ -628,11 +629,12 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       ? 'Still open at the newest revealed candle; its stop and target are untouched.'
       : `${simLabel}${simVerdict.exit ? ` @ ${number(Number(simVerdict.exit))}` : ''} — settled on the revealed replay candles${simVerdict.ambiguous ? '; both levels touched, conservative STOP' : ''}${simVerdict.uncertain ? ' · crossed a data gap' : ''}.`,
   };
-  const captured = capturedViews[0]?.src || chart?.toImageDataUrl?.() || null;
+  const captured = chart?.toImageDataUrl?.() || null;
   // The ALSO CAPTURE timeframes share the five-extra slot budget with photos.
   const tfPicked = new Set();
   const tfRow = el('div', { class: 'b-row b-row--wrap' });
-  const extraBudget = () => Math.max(0, 5 - Math.max(0, capturedViews.length - 1) - extraImages.length - tfPicked.size);
+  const views = [];
+  const extraBudget = () => Math.max(0, 5 - views.length - extraImages.length - tfPicked.size);
   function paintTimeframes() {
     render(tfRow, ...timeframeOptions.map((option) => chip(option.label, {
       active: tfPicked.has(option.interval),
@@ -644,7 +646,8 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       },
     })));
   }
-  const sheet = bentoSheet({ chart: ctx.chartSheets === true, eyebrow: 'Send to journal', title: snapshot.symbol, onClose: ctx.onChartSheetClose });
+  const picker = chart && snapshot.candles?.length ? journalViewPicker({ chart, snapshot, timeframeOptions, fetchTimeframeCandles, views, room: extraBudget, onChange: paintAttachments }) : null;
+  const sheet = bentoSheet({ chart: ctx.chartSheets === true, eyebrow: 'Send to journal', title: snapshot.symbol, onClose: () => { picker?.destroy(); ctx.onChartSheetClose?.(); } });
   sheet.panel.classList.add('b-send-sheet');
   sheet.root.classList.add('b-send-journal');
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
@@ -771,10 +774,10 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
         note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
         tags: hasPlan ? `chart,${isShort ? 'Short' : 'Long'}` : 'chart,analysis', strategies,
         journal: journalSel,
-        images: [...(captured ? [{ src: captured, caption: capturedViews[0]?.caption || snapshot.intervalLabel || '', slot: 0 }] : []),
+        images: [...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
           ...[
-            ...capturedViews.slice(1),
-                ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
+            ...views,
+            ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
             ...tfImages,
           ].slice(0, 5).map((ref, index) => ({ ...ref, slot: index + 1 }))],
         createdAt: Date.now(),
@@ -821,7 +824,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
         : hasPlan ? 'Files as OPEN until the box reaches its stop, target or right edge.' : 'No trade plan detected.';
   const grid = el('div', { class: 'b-send-grid' },
     captured ? sendCard('01', 'blue', 'image', null, true,
-      el('img', { class: 'b-send-snapshot', src: captured, alt: 'Chart snapshot' }), capturedViews.length ? hint(`Captured views: ${capturedViews.map(v => v.caption).join(' · ')}`) : null) : null,
+      el('img', { class: 'b-send-snapshot', src: captured, alt: 'Chart snapshot' })) : null,
     sendCard('02', 'violet', 'trendUp', 'Trade setup', false,
       el('div', { class: 'b-send-stats' },
         stat('Side', simulated ? simulated.direction : hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis', isShort ? 'is-red' : ''),
@@ -831,9 +834,9 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
     sendCard('03', 'green', 'check', 'Result', false,
       el('strong', { class: 'b-send-result', text: resultText }),
       el('p', { class: 'b-send-sub', text: resultDetail })),
-    (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function')
+    (picker || (chart && timeframeOptions.length && typeof fetchTimeframeCandles === 'function'))
       ? sendCard('04', 'lime', 'clock', 'Also capture · timeframes', true,
-        el('p', { class: 'b-send-sub', text: 'Rendered automatically with your tools — no screenshots to take by hand.' }), tfRow) : null,
+        el('p', { class: 'b-send-sub', text: 'Rendered automatically with your tools — no screenshots to take by hand.' }), tfRow, picker?.root) : null,
     sendCard('05', 'rose', 'send', 'Send journal to', false, journalRow),
     sendCard('06', 'teal', 'dossierStrategy', 'Strategies · pick one or more', false,
       strategyRow, el('p', { class: 'b-send-sub', text: 'At least one is needed for Analyze.' })),

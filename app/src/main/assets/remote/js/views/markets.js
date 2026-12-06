@@ -570,22 +570,22 @@ export default async function marketsView(ctx, container, feature) {
    */
   let replayCode = '';
   let replayPanePaint = 0;
-  function snapshotForJournal(replayFlag) {
-    const rawSymbol = snapshot.liveSymbol || snapshot.symbol || '';
+  function snapshotForJournal(source) {
+    const rawSymbol = source.liveSymbol || source.symbol || '';
     const bare = String(rawSymbol).split(':').pop().toUpperCase();
     const matched = pairs.find((entry) =>
-      entry.symbol === snapshot.symbol ||
+      entry.symbol === source.symbol ||
       entry.symbol === rawSymbol ||
       String(entry.symbol || '').split(':').pop().toUpperCase() === bare
     );
     return {
-      ...snapshot,
-      pair: matched?.pair || snapshot.pair || rawSymbol || snapshot.symbol,
-      precision: Number.isInteger(matched?.fixed) ? matched.fixed : snapshot.precision,
-      intervalLabel: replayFlag
-        ? (snapshot.timeframeLabel || `${intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval} REPLAY`)
-        : (intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval),
-      replay: replayFlag === true,
+      ...source,
+      pair: matched?.pair || source.pair || rawSymbol || source.symbol,
+      precision: Number.isInteger(matched?.fixed) ? matched.fixed : source.precision,
+      intervalLabel: source.replay
+        ? (source.timeframeLabel || `${intervals.find((entry) => entry.value === source.interval)?.label || source.interval} REPLAY`)
+        : (intervals.find((entry) => entry.value === source.interval)?.label || source.interval),
+      replay: source.replay === true,
     };
   }
   // The automatic "also capture" timeframes for Send to journal: everything the
@@ -593,23 +593,27 @@ export default async function marketsView(ctx, container, feature) {
   // honestly aggregate). The candles come from the phone — the live one-shot
   // feed, or the replay's own revealed bars via the host it fills in.
   let activeReplayHost = null;
-  function journalTimeframeOptions() {
-    if (replaying) {
+  function journalTimeframeOptions(source) {
+    if (source.replay) {
       return SUPPORTED_MINUTES
         .map((minutes) => ({ interval: intervalForMinutes(minutes), label: labelForMinutes(minutes) }))
-        .filter((option) => option.interval !== snapshot.interval);
+        .filter((option) => option.interval !== source.interval);
     }
     return (Array.isArray(intervals) ? intervals : [])
       .map((entry) => ({ interval: entry.value, label: entry.label }))
-      .filter((option) => option.interval !== snapshot.interval);
+      .filter((option) => option.interval !== source.interval);
   }
-  async function fetchJournalTimeframeCandles(interval) {
-    if (replaying && typeof activeReplayHost?.candlesAt === 'function') {
-      return activeReplayHost.candlesAt(minutesForInterval(interval));
+  function journalCandleSource(source) {
+    // Bind the source when the draft opens, not when its timeframe selector is used.
+    if (source.replay) {
+      const host = activeReplayHost;
+      return interval => host?.candlesAt?.(minutesForInterval(interval)) || [];
     }
-    const symbol = snapshot.liveSymbol || String(snapshot.symbol || '').replace(/^(?:HISTDATA|DUKASCOPY):/i, '');
-    const payload = await api.get(`/api/markets/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`);
-    return payload?.candles || [];
+    const symbol = source.liveSymbol || String(source.symbol || '').replace(/^(?:HISTDATA|DUKASCOPY):/i, '');
+    return async interval => {
+      const payload = await api.get(`/api/markets/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`);
+      return payload?.candles || [];
+    };
   }
   const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', iconFactory: chartBarIcon, title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
@@ -620,15 +624,7 @@ export default async function marketsView(ctx, container, feature) {
     const replayHost = {
       overlay: replayOverlay,
       /** The same send-to-journal the top rail offers — reachable from the replay. */
-      onSendToJournal: (simulation) => {
-        sendToJournal({
-          chart,
-          simulation,
-          snapshot: snapshotForJournal(true),
-          timeframeOptions: journalTimeframeOptions(),
-          fetchTimeframeCandles: fetchJournalTimeframeCandles,
-        });
-      },
+      onSendToJournal: (simulation) => requestJournal(simulation),
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
         if (!snapshot.replay || (payload.candles?.at(-1)?.t || 0) < (snapshot.candles?.at(-1)?.t || 0)) {
@@ -684,42 +680,46 @@ export default async function marketsView(ctx, container, feature) {
   historyButton.setAttribute('aria-label', 'Replay backtest');
   // Send to journal: the same action the phone puts on the chart rail. The chart
   // argument is resolved lazily because the canvas is created further down.
-  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', iconFactory: chartBarIcon, title: 'Send to journal', onClick: () => {
-    sendToJournal({
-      chart,
-      snapshot: snapshotForJournal(replaying === true),
-      timeframeOptions: journalTimeframeOptions(),
-      fetchTimeframeCandles: fetchJournalTimeframeCandles,
+  let panePicker = null;
+  function journalPane(index) {
+    if (index === 0) return { chart, source: snapshot };
+    const entry = paneCharts.get(index);
+    if (!entry) return null;
+    return { chart: entry.chart, source: paneFollowsReplay(entry.snapshot) ? entry.replaySnapshot : entry.snapshot };
+  }
+  function requestJournal(simulation = null) {
+    function open(index) {
+      const pane = journalPane(index);
+      if (!pane?.source?.symbol || (paneLayout.count > 1 && !pane.source.candles?.length)) {
+        toast('Wait for this chart to load.'); return;
+      }
+      panePicker?.close();
+      const source = pane.source;
+      sendToJournal({ chart: pane.chart, snapshot: snapshotForJournal(source),
+        simulation: index === 0 ? simulation : null,
+        timeframeOptions: journalTimeframeOptions(source), fetchTimeframeCandles: journalCandleSource(source) });
+    }
+    if (paneLayout.count === 1) { open(0); return; }
+    if (panePicker) return;
+    const choices = Array.from({ length: paneLayout.count }, (_, i) => {
+      const source = journalPane(i)?.source;
+      const label = source && snapshotForJournal(source);
+      return button(`Chart ${i + 1} · ${label?.symbol || 'Loading'} · ${label?.intervalLabel || '—'}`, {
+        variant: 'quiet', onClick: () => {
+          const current = journalPane(i)?.source;
+          if (source?.symbol !== current?.symbol || source?.interval !== current?.interval || source?.replay !== current?.replay) {
+            panePicker?.close(); requestJournal(simulation); return;
+          }
+          open(i);
+        },
+      });
     });
-  } });
+    panePicker = modal({ title: 'Choose a chart to send to journal', body: el('div', { class: 'stack journal-pane-picker' }, ...choices),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => panePicker?.close() })], onClose: () => { panePicker = null; } });
+  }
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', iconFactory: chartBarIcon, title: 'Send to journal', onClick: () => requestJournal() });
   journalButton.classList.add('chart-journal-button');
   journalButton.setAttribute('aria-label', 'Send to journal');
-
-  // Freeze pixels on Add, not when Finish is pressed: the next timeframe,
-  // viewport gesture or replay tick must not change an earlier picture.
-  const viewTools = el('div', { class: 'journal-view-tools', role: 'group', 'aria-label': 'Capture chart views' });
-  let collecting = false, viewOwner = '', views = [];
-  const owner = () => `${snapshot.symbol}|${Boolean(replaying)}`;
-  function clearViews() { collecting = false; views = []; paintViewTools(); }
-  function paintViewTools() {
-    const action = (text, onClick, disabled = false) => el('button', { type: 'button', text, disabled, onClick });
-    if (!collecting) {
-      viewTools.replaceChildren(action('Capture views', () => { collecting = true; viewOwner = owner(); paintViewTools(); }));
-      return;
-    }
-    viewTools.replaceChildren(action(`Add view (${views.length}/6)`, () => {
-      if (owner() !== viewOwner) { clearViews(); return; }
-      if (!snapshot.candles?.length || snapshot.loading || chartBusy.style.display === 'flex') { toast('Wait for the chart to load'); return; }
-      const src = chart.toImageDataUrl();
-      if (!src) { toast('Could not capture this view'); return; }
-      views.push({ src, caption: snapshotForJournal(replaying).intervalLabel }); paintViewTools();
-    }, views.length >= 6), action('Finish', () => {
-      if (owner() === viewOwner) sendToJournal({ chart, snapshot: snapshotForJournal(replaying),
-        capturedViews: views.slice(), timeframeOptions: journalTimeframeOptions(), fetchTimeframeCandles: fetchJournalTimeframeCandles });
-      clearViews();
-    }, !views.length), action('Cancel', clearViews));
-  }
-  paintViewTools();
 
   let pairs = [];
   let quotes = new Map();
@@ -1802,7 +1802,7 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
           settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, saveLayoutButton, expandButton))),
-    viewTools, chartBody);
+    chartBody);
   render(container, chartCard);
 
   // ------------------------------------------------------------------ loading
@@ -2123,7 +2123,6 @@ export default async function marketsView(ctx, container, feature) {
   // ------------------------------------------------------------------- header
 
   function renderHead() {
-    if (collecting && owner() !== viewOwner) clearViews();
     chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
     instrumentControl?.update({ pairs, quotes, current: focusedSnapshot(), replay: replaying && focusedPane === 0 });
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
@@ -2876,6 +2875,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function applyPanes(payload) {
     if (!payload || !Array.isArray(payload.panes)) return;
+    if (payload.layout !== paneLayout.id) panePicker?.close();
     if (Array.isArray(payload.layouts) && payload.layouts.length) paneLayouts = payload.layouts;
     paneLayout = {
       id: payload.layout || 'single',
@@ -2984,10 +2984,15 @@ export default async function marketsView(ctx, container, feature) {
         items.length ? null : mono('No layouts saved in this browser yet.'),
         ...items.map(item => {
           const option = paneLayouts.find(p => p.id === item.layout);
-          const summary = item.panes.map((p,i) => `${i + 1}. ${p.symbol} · ${intervals.find(tf => tf.value === p.interval)?.label || (/^\d+$/.test(p.interval) ? `${p.interval}M` : p.interval)}`).join('   /   ');
+          const feeds = item.panes.map((pane, index) => {
+            const label = intervals.find(tf => tf.value === pane.interval)?.label || (/^\d+$/.test(pane.interval) ? `${pane.interval}M` : pane.interval);
+            return el('span', { class: 'chart-layout-preset__feed', dir: 'ltr' },
+              el('b', { text: String(index + 1) }), `${pane.symbol} · ${label}`);
+          });
           return el('div', { class: 'chart-layout-preset' }, el('button', { type: 'button', class: 'chart-layout-preset__load', disabled: replaying || !option,
             onClick: () => loadPreset(item) }, el('strong', { text: item.name }),
-            el('span', { text: `${option?.label || item.layout} · ${item.panes.length} panes` }), el('small', { text: summary })),
+            el('span', { class: 'chart-layout-preset__meta', text: `${option?.label || item.layout} · ${item.panes.length} panes` }),
+            el('span', { class: 'chart-layout-preset__feeds' }, ...feeds)),
             iconButton('trash', { title: `Remove saved layout: ${item.name}`, onClick: () => {
               if (!window.confirm(`Remove saved layout “${item.name}”?`)) return;
               try { removePreset(item.id); paint(); } catch (error) { toast(error.message, { tone: 'error' }); }
@@ -3394,6 +3399,7 @@ export default async function marketsView(ctx, container, feature) {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    panePicker?.close();
     insightGeneration += 1;
     window.clearTimeout(insightTimer);
     window.clearTimeout(drawingRefreshTimer);

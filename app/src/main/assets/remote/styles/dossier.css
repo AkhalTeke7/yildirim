@@ -4137,9 +4137,9 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .chart-card .chart-body { grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
 .chart-card .chart-body > .chart-tool-sidebar { grid-column: 1; grid-row: 1; align-self: stretch; min-height: 0; }
 .chart-card .chart-body > .chart-grid { grid-column: 2; grid-row: 1; min-width: 0; }
-/* Equal outer tracks keep favourites at the true command-row centre, even
-   when interval controls and action buttons have different widths. */
-.chart-card.chart-card--split .chart-commandbar { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%) minmax(0, 1fr); align-items: center; gap: 8px; }
+/* The timeframe controls take more space than the settings group. Bias the
+   desktop dock towards settings so it centres in the space between them. */
+.chart-card.chart-card--split .chart-commandbar { display: grid; grid-template-columns: minmax(0, 1.15fr) fit-content(36%) minmax(0, .85fr); align-items: center; gap: 8px; }
 .chart-card.chart-card--split .chart-commandbar > .chart-topbar { grid-column: 1; grid-row: 1; min-width: 0; }
 .chart-card.chart-card--split .chart-commandbar > .chart-pinned-tools-dock { grid-column: 2; grid-row: 1; }
 .chart-card.chart-card--split .chart-commandbar > .chart-controls { grid-column: 3; grid-row: 1; justify-self: end; min-width: 0; max-width: 100%; }
@@ -4221,7 +4221,10 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .chart-instrument__picker > select[hidden] { display: none; }
 /* One strip even with every tool pinned. Expose horizontal overflow on
    narrow plots instead of adding a second row above the candles. */
-.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { padding: 8px; scrollbar-width: thin; }
+.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { padding: 6px; gap: 3px; scrollbar-width: thin; }
+@media (min-width: 1201px) and (pointer: fine) {
+  .chart-card--split .chart-pinned-tools-dock .chart-pinned-tool__action { width: 28px; padding-inline: 4px; }
+}
 .chart-card--split .chart-pinned-tools::-webkit-scrollbar { display: block; height: 6px; }
 
 /* Keep the table formatting context: display:block shrinks RTL columns to one side. */
@@ -4257,12 +4260,8 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .indicator-settings__help { width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--panel-2); color: var(--muted); cursor: help; font: 600 12px 'Inter', sans-serif; }
 .indicator-settings__label > .indicator-settings__help { justify-self: start; }
 
-.journal-view-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 3px 8px; }
-.journal-view-tools button { color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit; }
-.journal-view-tools button:disabled { opacity: .5; cursor: default; }
 .send-journal textarea, .journal-note p { font-family: Vazirmatn, Inter, sans-serif; white-space: pre-wrap; }
 
-.chart-card--full > .journal-view-tools { grid-column: 1; grid-row: 1; }
 .journal-note { background: #202226; color: #fff; padding: 10px 14px; border-radius: 8px; }
 .journal-note p { color: inherit; }
 .chart-pinned-tool__action { touch-action: none; user-select: none; -webkit-touch-callout: none; }

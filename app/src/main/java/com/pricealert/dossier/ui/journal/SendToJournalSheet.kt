@@ -131,6 +131,7 @@ internal fun SendToJournalSheet(
     /** Exact on-screen chart crop captured immediately before this sheet opened. */
     chartSnapshot: Bitmap? = null,
     viewLabels: List<String> = emptyList(),
+    captureViews: (@Composable (remaining: Int) -> Unit)? = null,
     /** User palette for the preview fallback and extra-timeframe images. */
     chartStyle: JournalChartStyle = JournalChartStyle(),
 ) {
@@ -155,6 +156,7 @@ internal fun SendToJournalSheet(
             timeframeOptions = timeframeOptions,
             chartSnapshot = chartSnapshot,
             viewLabels = viewLabels,
+            captureViews = captureViews,
             chartStyle = chartStyle,
         )
         return
@@ -163,7 +165,7 @@ internal fun SendToJournalSheet(
     val context = LocalContext.current
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
-    val reservedSlots = (viewLabels.size - 1).coerceAtLeast(0)
+    val reservedSlots = viewLabels.size
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
     var tfPicked by remember { mutableStateOf(setOf<String>()) }
     var attachNotice by remember { mutableStateOf("") }
@@ -448,6 +450,8 @@ internal fun SendToJournalSheet(
                         }
                     }
 
+                    captureViews?.invoke(if (sending) -1 else 5 - reservedSlots - extras.size - tfPicked.size)
+
                     // Journals — one folder per book; Backtest/Live are built in.
                     MonoLabel("SEND JOURNAL TO?", palette.red)
                     Row(
@@ -566,7 +570,6 @@ internal fun SendToJournalSheet(
                         )
                     }
 
-                    if (viewLabels.isNotEmpty()) Text("Captured views: ${viewLabels.joinToString()}")
                     // Extra attachments
                     MonoLabel("ATTACHMENTS · ${extras.size + tfPicked.size + reservedSlots}/5", palette.red)
                     Row(
@@ -822,6 +825,7 @@ private fun BentoGlassChip(
  * The Bento send sheet. Same contract as [SendToJournalSheet]; the caller picks
  * this branch when the phone is in Bento.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun BentoSendToJournalSheet(
     symbol: String,
@@ -838,6 +842,7 @@ internal fun BentoSendToJournalSheet(
     timeframeOptions: List<JournalTimeframeOption> = emptyList(),
     chartSnapshot: Bitmap? = null,
     viewLabels: List<String> = emptyList(),
+    captureViews: (@Composable (remaining: Int) -> Unit)? = null,
     chartStyle: JournalChartStyle = JournalChartStyle(),
 ) {
     val b = Dossier.bento
@@ -845,7 +850,7 @@ internal fun BentoSendToJournalSheet(
     val page = if (b.dark) Color(0xFF08080C) else b.page
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
-    val reservedSlots = (viewLabels.size - 1).coerceAtLeast(0)
+    val reservedSlots = viewLabels.size
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
     var tfPicked by remember { mutableStateOf(setOf<String>()) }
     var attachNotice by remember { mutableStateOf("") }
@@ -1142,7 +1147,7 @@ internal fun BentoSendToJournalSheet(
                     }
 
                     // 04 · also capture
-                    if (timeframeOptions.isNotEmpty()) {
+                    if (timeframeOptions.isNotEmpty() || captureViews != null) {
                         BentoGradientCard(BentoTone.LIME, "04", "clock", "Also capture · timeframes", wide = true) {
                             Text(
                                 "Rendered automatically with your tools — no screenshots to take by hand.",
@@ -1151,11 +1156,10 @@ internal fun BentoSendToJournalSheet(
                                 lineHeight = 16.sp,
                                 color = Color(0xFF141806).copy(alpha = 0.68f),
                             )
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                            androidx.compose.foundation.layout.FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
                                 timeframeOptions.forEach { option ->
                                     LimeChip(
@@ -1164,6 +1168,7 @@ internal fun BentoSendToJournalSheet(
                                     ) { toggleTimeframe(option) }
                                 }
                             }
+                            captureViews?.invoke(if (sending) -1 else 5 - reservedSlots - extras.size - tfPicked.size)
                         }
                     }
 
@@ -1273,7 +1278,6 @@ internal fun BentoSendToJournalSheet(
                         )
                     }
 
-                    if (viewLabels.isNotEmpty()) Text("Captured views: ${viewLabels.joinToString()}")
                     // 08 · attachments
                     BentoGradientCard(
                         BentoTone.RUST, "08", "share",
@@ -1429,7 +1433,7 @@ internal fun BentoSendToJournalSheet(
 
 /** A chip on the lime card: dark ink in both states, the way the design prints it. */
 @Composable
-private fun LimeChip(text: String, active: Boolean, onClick: () -> Unit) {
+internal fun LimeChip(text: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(Dossier.corner(999.dp))

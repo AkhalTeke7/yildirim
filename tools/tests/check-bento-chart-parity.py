@@ -80,7 +80,9 @@ checks = {
         and "JournalCaptureService.send(" in markets
         and "internal fun SendToJournalSheet(" in journal_sheet
         and 'onClick = { openJournalSheet() }' in markets
-        and "ChartCommand.OPEN_JOURNAL -> openJournalSheet()" in markets
+        and "rememberUpdatedState(openJournalSheet)" in markets
+        and "ChartCommand.OPEN_JOURNAL -> commandJournal()" in markets
+        and "paneLayout.count > 1) pickingJournalPane = true" in markets
     ),
     "chart appearance (skins, candle colours, background)": (
         # The owner replaced the old colour dialog with the chart style page:

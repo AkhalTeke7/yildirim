@@ -3080,6 +3080,7 @@ function buildDrawing(kind, a, b) {
       emitDrawings();
       return true;
     },
+    getInsights() { return insights; },
     setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [], ...(next || {}) }; schedule(); },
     setDrawings(next) {
       // Never replace the underlying object halfway through a drag.

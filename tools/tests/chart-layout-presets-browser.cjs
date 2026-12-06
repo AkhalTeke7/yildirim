@@ -27,6 +27,11 @@ let server, browser;
     await page.getByRole('button',{name:'Save layout',exact:true}).click();
     await selectShape('Four panes','grid');
     await page.getByRole('button',{name:/^Chart layout/}).click();
+    for (const width of [390, 1568]) {
+      await page.setViewportSize({width,height:900});
+      const [input, save] = await Promise.all(['input','button'].map(tag => page.locator(`.chart-layout-presets__save ${tag}`).boundingBox()));
+      assert(Math.abs(input.y - save.y) < 1 && Math.abs(input.height - save.height) < 1, `${skin}/${width}: input and Save align`);
+    }
     await page.locator('.chart-layout-presets input').fill('Four feeds');
     await page.locator('.chart-layout-presets').getByRole('button',{name:'Save layout',exact:true}).click();
     const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('yildirim.chart.layoutPresets.v1')));

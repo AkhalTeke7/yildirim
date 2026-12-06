@@ -14,7 +14,7 @@ export const REPLAY_SEED_BARS = 6;
 export const REPLAY_CONTEXT_MAX_BARS = 5_000;
 /** One displayed candle per step; speed divides its display interval. */
 export const REPLAY_STEP_MS = 1000;
-export const REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120];
+export const REPLAY_SPEEDS = [1, 2, 5, 10, 20];
 
 /**
  * The one sentence that describes what Download range does.

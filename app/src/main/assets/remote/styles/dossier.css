@@ -2042,39 +2042,7 @@ td.mono-cell {
 .chart-commandbar .chart-topbar { flex: 1 1 auto; min-width: 0; }
 .chart-commandbar .chart-controls { flex: 0 0 auto; max-width: 100%; overflow: visible; }
 .chart-commandbar .chart-toolbar__tools { flex: 0 0 auto; flex-wrap: nowrap; margin: 0; gap: 3px; }
-/* ==================================================== drawing toolbar (top row)
-   The drawing tools sit in the top command row — between the bars-count select
-   and the chart-settings icon — in both web skins, on the live chart and on
-   every split layout. The slot is the anchor; the toolbar itself floats over
-   the top-left of the plot (where no price action hides) exactly like the
-   replay strip floats over it, so the command row keeps its height and the
-   candles keep the 50px the side rail used to eat. */
-.chart-drawing-toolbar { position: relative; flex: 0 0 auto; align-self: center; width: 40px; height: 40px; }
-.chart-drawing-toolbar > .chart-tool-sidebar {
-  /* 70px over: the starred-tools palette floats at the plot's top-left corner
-     (10px in), and two strips on the same pixels hide each other. */
-  position: absolute; top: calc(100% + 8px); left: 70px;
-  z-index: 40; height: 46px; width: max-content; max-width: min(94vw, 760px);
-  display: flex; align-items: stretch;
-}
-.chart-drawing-toolbar > .chart-tool-sidebar > .chart-tool-sidebar__scroll {
-  position: relative; inset: auto; flex: 1 1 auto; min-width: 0;
-  display: flex; flex-direction: row; align-items: center; gap: 4px;
-  overflow-x: auto; overflow-y: visible; padding: 5px 7px;
-}
-.chart-drawing-toolbar .chart-drawing-rail { flex-direction: row; align-items: center; }
-.chart-drawing-toolbar .chart-drawing-group { flex-direction: row; align-items: center; width: auto; padding: 0 4px; }
-.chart-drawing-toolbar .chart-drawing-group + .chart-drawing-group { border-top: 0; border-inline-start: 1px solid var(--line); }
-.chart-drawing-toolbar .chart-drawing-group__tools { flex-direction: row; align-items: center; }
-.chart-drawing-toolbar .chart-tool-sidebar__actions {
-  flex-direction: row; align-items: center; gap: 4px;
-  padding-top: 0; padding-inline-start: 6px; border-top: 0; border-inline-start: 1px solid var(--line);
-}
-.chart-drawing-toolbar .chart-tool-sidebar__style {
-  flex-direction: row; align-items: center; gap: 4px;
-  padding-top: 0; padding-inline-start: 6px; border-top: 0; border-inline-start: 1px solid var(--line);
-}
-/* The slot is a 40px anchor in the row; the strip below it is the toolbar. */
+/* Compact interval controls beside the chart actions. */
 .chart-intervals { display: flex; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-2); }
 .chart-interval-select { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: transparent; color: var(--bone); font-size: 12px; font-weight: 600; cursor: pointer; min-width: 90px; justify-content: space-between; }
 .chart-interval-select:hover { border-color: var(--bone); background: var(--panel); }
@@ -3091,7 +3059,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
  * the chart root, so it never takes layout space from the candles and stays put
  * while the page scrolls or the chart goes full screen.
  */
-.chart-replay-host { position: absolute; top: 8px; right: 8px; z-index: 6; max-width: min(520px, calc(100% - 16px)); pointer-events: none; }
+.chart-replay-host { position: absolute; bottom: 30px; left: 8px; right: 8px; z-index: 6; max-width: none; pointer-events: none; }
 .chart-replay-host:empty { display: none; }
 .chart-replay {
   pointer-events: auto;
@@ -3152,8 +3120,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart--pane .chart-active-indicators { top: 7px; left: min(calc(var(--chart-legend-right, 90px) + 8px), 46%); }
 .chart--pane .chart-active-indicators.is-collapsed { max-width: calc(100% - 24px); }
 
-/* Base skin of the toolbar strip. Layout (side rail vs top row) is decided by
-   the container: `.chart-drawing-toolbar` floats it under the command row. */
+/* Persistent left drawing rail, shared by single and split layouts. */
 .chart-tool-sidebar { position: relative; min-width: 0; min-height: 0; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); box-shadow: var(--toolbar-shadow); }
 .chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 6px 5px; }
 .chart-tool-sidebar__scroll::-webkit-scrollbar { display: none; }
@@ -4139,8 +4106,7 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 
 /* Split charts share a command-row favourites rail, never a plot overlay. */
 .chart-pinned-tools-dock { display: none; min-width: 0; }
-.chart-drawing-toolbar__toggle { display: none; }
-.chart-card--split .chart-pinned-tools-dock { display: flex; flex: 1 1 0; overflow: hidden; }
+.chart-card--split .chart-pinned-tools-dock { display: flex; justify-content: center; min-width: 0; overflow: hidden; }
 .chart-card--split .chart-pinned-tools-dock .chart-pinned-tools {
   position: static;
   max-width: 100%;
@@ -4153,9 +4119,6 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
   box-shadow: none;
 }
 .chart-card--split .chart-pinned-tools__grip { display: none; }
-.chart-card--split .chart-drawing-toolbar__toggle { display: inline-flex; }
-.chart-card--split .chart-drawing-toolbar:not(.is-open) > .chart-tool-sidebar { display: none; }
-.chart-card--split .chart-drawing-toolbar > .chart-tool-sidebar { left: auto; right: 0; max-width: min(90vw, 760px); }
 .chart-card--split .chart-topbar .chart-intervals { flex: 0 1 auto; }
 
 /* Named confirmation presets replace technical numeric entry on every form. */
@@ -4174,3 +4137,38 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .cond-pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
 .cond-pill { min-width: 0; }
 @media (max-width: 420px) { .confirmation-card { padding: 12px; } .cond-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* A permanent left drawing rail; identical controls in single and split mode. */
+.chart-card .chart-body { grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
+.chart-card .chart-body > .chart-tool-sidebar { grid-column: 1; grid-row: 1; align-self: stretch; min-height: 0; }
+.chart-card .chart-body > .chart-grid { grid-column: 2; grid-row: 1; min-width: 0; }
+/* Equal outer tracks keep favourites at the true command-row centre, even
+   when interval controls and action buttons have different widths. */
+.chart-card.chart-card--split .chart-commandbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; }
+.chart-card.chart-card--split .chart-commandbar > .chart-topbar { grid-column: 1; grid-row: 1; min-width: 0; }
+.chart-card.chart-card--split .chart-commandbar > .chart-pinned-tools-dock { grid-column: 2; grid-row: 1; }
+.chart-card.chart-card--split .chart-commandbar > .chart-controls { grid-column: 3; grid-row: 1; justify-self: end; min-width: 0; max-width: 100%; }
+.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { margin-inline: auto; overflow-x: auto; }
+@media (max-width: 1200px) {
+  .chart-card.chart-card--split .chart-commandbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .chart-card.chart-card--split .chart-commandbar > .chart-controls { grid-column: 2; }
+  .chart-card.chart-card--split .chart-commandbar > .chart-pinned-tools-dock { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 600px) {
+  .chart-card.chart-card--split .chart-commandbar { grid-template-columns: minmax(0, 1fr); }
+  .chart-card.chart-card--split .chart-commandbar > .chart-controls { grid-column: 1; grid-row: 2; }
+  .chart-card.chart-card--split .chart-commandbar > .chart-pinned-tools-dock { grid-row: 3; }
+}
+
+/* Replay transport: a slim bottom strip, never a card across the candles. */
+.chart-replay { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; padding: 7px 9px; border-radius: 10px; }
+.chart-replay__progress { position: absolute; top: 0; left: 8px; right: 8px; height: 2px; }
+.chart-replay__head { min-width: 0; flex: 1 1 210px; overflow: hidden; white-space: nowrap; font-size: 9px; }
+.chart-replay__title { flex: 0 0 auto; }
+.chart-replay__stamp { overflow: hidden; text-overflow: ellipsis; }
+.chart-replay .history-row { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
+.chart-replay .history-row .button { flex: 0 0 auto; white-space: nowrap; }
+.chart-replay__status { font-size: 9px; color: var(--muted); }
+.chart-replay__status > summary { cursor: pointer; }
+.chart-replay__status[open] { flex-basis: 100%; }
+.chart-replay__gap:not([hidden]) { flex-basis: 100%; }

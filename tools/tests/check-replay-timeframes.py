@@ -86,7 +86,7 @@ for text in ("var context by mutableStateOf", "var speed by mutableStateOf", "va
              "ReplayClock.bucketEnd(next.time, timeframe)", "sessionStart = startMs",
              "val chartCandles: List<Candle>", "val timeframeLabel: String"):
     assert text in chart, f"ChartReplay.kt is missing {text}"
-for text in ("+1 candle", "Speed ${state.speed}×", "REPLAY · ${state.timeframeLabel}",
+for text in ('OverlayButton("+1"', 'OverlayButton("${state.speed}×")', "REPLAY · ${state.timeframeLabel}",
              "End date (YYYY-MM-DD, UTC−5, inclusive)", "top timeframe rail"):
     assert text in overlay, f"ReplayOverlay.kt is missing {text}"
 assert "listOf(1, 5, 15, 60, 240)" not in overlay, "the separate native timeframe row is gone"

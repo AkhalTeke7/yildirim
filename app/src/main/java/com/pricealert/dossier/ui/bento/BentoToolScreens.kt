@@ -1950,11 +1950,11 @@ fun BentoAiScreen(
                         BentoAppIcon(size = 44.dp)
                         Column {
                             BentoValue("Yildirim AI", fontSize = 22.sp)
-                            BentoHint("Ask for your daily brief, live alerts, or strategy edge.")
+                            BentoHint("Ask how to use the app, or choose an online AI provider.")
                         }
                     }
                     BentoScrollRow {
-                        listOf("Daily brief", "Order blocks · BTC 15m", "Macro news", "What is my edge?").forEach { suggestion ->
+                        listOf("How do I enable FVG?", "How do candle confirmations work?", "How do I use Alert line?").forEach { suggestion ->
                             BentoChip(suggestion, sm = true, onClick = { prompt = suggestion })
                         }
                     }
@@ -1983,7 +1983,7 @@ fun BentoAiScreen(
 }
 
 internal fun bentoAiModelLabel(modelId: String, fallback: String): String = when (modelId.trim().lowercase(Locale.US)) {
-    "dossier-demo" -> "Dossier Demo"
+    "dossier-demo" -> "Offline app guide"
     "claude-sonnet-4-5" -> "Claude Sonnet 4.5"
     "claude-haiku-4-5" -> "Claude Haiku 4.5"
     "claude-opus-4-1" -> "Claude Opus 4.1"

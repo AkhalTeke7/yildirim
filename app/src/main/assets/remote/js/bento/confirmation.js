@@ -35,8 +35,7 @@ function switchRow(title, detail, get, set, onChange) {
   const control = toggle(get(), (next) => { set(next); onChange(); });
   const node = el('div', { class: 'b-confirm-row' },
     el('div', { class: 'b-confirm-row__text' },
-      el('span', { class: 'b-confirm-row__title', text: title }),
-      hint(detail)),
+      el('span', { class: 'b-confirm-row__title', text: title })),
     control);
   return {
     node,
@@ -153,12 +152,11 @@ export function bentoConfirmation(draft, { onChange = null } = {}) {
   for (const [box, title] of [[mssBox, 'Market structure'], [fvgBox, 'Fair value gap'], [ifvgBox, 'Inverse fair value gap'], [rsiBox, 'RSI cross'], [candleBox, 'Candlestick reversal']]) {
     box.classList.add('confirmation-card');
     box.prepend(el('header', { class: 'confirmation-card__title', text: title }));
-    box.append(hint('Must confirm on the selected timeframe after target touch. Enabled sections are all required.'));
   }
   const help = hint('');
   const advanced = el('details', { class: 'b-confirm-advanced', open: true },
     el('summary', { text: 'Confirmation settings' }),
-    el('div', { class: 'b-confirm-body' }, mssBox, fvgBox, ifvgBox, rsiBox, candleBox, hint('Sizes are minimums relative to recent volatility. Larger gaps also qualify. Custom saved values stay unchanged until you choose a preset.')));
+    el('div', { class: 'b-confirm-body' }, mssBox, fvgBox, ifvgBox, rsiBox, candleBox));
 
   function sync() {
     syncNamedFields(advanced);
@@ -182,8 +180,7 @@ export function bentoConfirmation(draft, { onChange = null } = {}) {
     [requireFvg, confirm5mMss, require5mFvg, requireRsi].forEach((row) => row.sync());
     [mssTf, rsiTf, fvgTf, ifvgTf].forEach((bar) => bar.sync());
     advanced.hidden = !active;
-    help.textContent = `${conditionHelp(draft.confirmationMode, cfg)} ${
-      active ? `Summary: ${confirmationSummary(cfg)}.` : ''}`.trim();
+    help.textContent = active ? confirmationSummary(cfg) : '';
   }
 
   sync();

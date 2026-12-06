@@ -170,9 +170,9 @@ console.log('OK — the pinned palette restores across reloads and layers under 
   assert.equal(palette.closest('.chart'), null, 'palette is outside every plot');
   assert.equal(container.querySelectorAll('.chart-pinned-tools').length, 1);
   assert.equal(container.querySelectorAll('.chart-pane__label, .chart-pane__indicators').length, 0);
-  const toggle = container.querySelector('.chart-drawing-toolbar__toggle');
-  toggle.click();
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true', 'full drawing tools remain accessible');
+  assert.equal(container.querySelector('.chart-drawing-toolbar__toggle'), null, 'no redundant Drawing tools toggle');
+  assert(container.querySelector('.chart-body > .chart-tool-sidebar'), 'full drawing rail is always at the left');
+  assert(container.querySelector('.chart-commandbar > .chart-pinned-tools-dock'), 'dock is independent of the interval controls');
   assert.deepEqual(JSON.parse(localStorage.getItem(KEY_POS)), { left: '260px', top: '140px' });
 }
 console.log('OK — split favourites dock outside plots and duplicate pane badges are absent');

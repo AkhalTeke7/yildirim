@@ -2933,7 +2933,32 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 return@post
             }
             val snapshot = feed.state.value
-            if (snapshot.candles.isEmpty()) {
+            val replayInput = body.optBoolean("replay", false)
+            val supplied = if (replayInput) body.optJSONArray("candles") else null
+            val replayCandles = if (replayInput) {
+                if (supplied == null || supplied.length() !in 1..10000) {
+                    call.fail(HttpStatusCode.BadRequest, "Replay requires 1..10000 revealed candles")
+                    return@post
+                }
+                val parsed = ArrayList<com.pricealert.dossier.data.local.Candle>(supplied.length())
+                for (i in 0 until supplied.length()) {
+                    val row = supplied.optJSONObject(i)
+                    val time = row?.optLong("t", -1L) ?: -1L
+                    val o = row?.optDouble("o", Double.NaN) ?: Double.NaN
+                    val h = row?.optDouble("h", Double.NaN) ?: Double.NaN
+                    val l = row?.optDouble("l", Double.NaN) ?: Double.NaN
+                    val c = row?.optDouble("c", Double.NaN) ?: Double.NaN
+                    val v = row?.optDouble("v", 0.0) ?: 0.0
+                    parsed += com.pricealert.dossier.data.local.Candle(time, o, h, l, c, v)
+                }
+                val inputError = replayIndicatorInputError(parsed)
+                if (inputError != null) {
+                    call.fail(HttpStatusCode.BadRequest, inputError)
+                    return@post
+                }
+                parsed
+            } else emptyList()
+            if (!replayInput && snapshot.candles.isEmpty()) {
                 call.fail(HttpStatusCode.Conflict, "No candles loaded for chart pane $paneIndex")
                 return@post
             }
@@ -2948,7 +2973,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             } else null
             val symbol = body.text("symbol", Limits.NAME)
                 .ifBlank { attachment?.symbol ?: snapshot.symbol }
-            if (!symbol.equals(snapshot.symbol, ignoreCase = true)) {
+            if (!replayInput && !symbol.equals(snapshot.symbol, ignoreCase = true)) {
                 call.fail(
                     HttpStatusCode.Conflict,
                     "The chart feed is on ${snapshot.symbol}; open $symbol before running a script on it",
@@ -2957,7 +2982,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             }
             val interval = body.text("interval", 8)
                 .ifBlank { snapshot.interval }
-            if (interval != snapshot.interval) {
+            if (!replayInput && interval != snapshot.interval) {
                 call.fail(
                     HttpStatusCode.Conflict,
                     "The chart feed is on ${snapshot.interval}; open $interval before running a script on it",
@@ -2984,8 +3009,10 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             val settings = if (attachment != null) {
                 IndicatorSettings.decode(attachment.settingsJson) + body.stringMap("settings", 40)
             } else body.stringMap("settings", 40)
-            val bars = snapshot.candles.mapIndexed { index, candle ->
-                PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume, index < snapshot.candles.lastIndex)
+            // Explicit replay input never falls back to today's live feed.
+            val sourceCandles = if (replayInput) replayCandles else snapshot.candles
+            val bars = sourceCandles.mapIndexed { index, candle ->
+                PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume, index < sourceCandles.lastIndex)
             }
             val executionCode = deps.app.indicators.executionCode(code)
             val rawOutcome = withContext(Dispatchers.Default) {

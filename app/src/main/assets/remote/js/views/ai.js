@@ -351,7 +351,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
     catch (error) { toast(error.message, { tone: 'error' }); }
   }
   function providerLabel() {
-    if (activeProvider === 'demo') return 'DEMO CHANNEL';
+    if (activeProvider === 'demo') return 'OFFLINE APP GUIDE';
     const entry = providers.find((provider) => provider.id === activeProvider);
     const keys = entry?.keys || [];
     const key = keys.find((item) => item.id === activeKey) || keys[0] || null;

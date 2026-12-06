@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +63,7 @@ import com.pricealert.dossier.ui.theme.Dossier
  * be selected individually or combined together. Short explanations live in
  * `ⓘ` tooltips instead of multi-line paragraphs.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlertConditionPicker(
     mode: String,
@@ -86,8 +89,8 @@ fun AlertConditionPicker(
             StructureConfirmationConfig.MODE_MSS_1M else StructureConfirmationConfig.MODE_NONE)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MonoLabel("Confirmation", Dossier.colors.dim)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        ConfirmationLabel("Confirmation")
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Immediate", "MSS", "FVG", "iFVG", "RSI", "Candles").forEach { name ->
                 val selected = when (name) {
                     "Immediate" -> !active
@@ -101,7 +104,7 @@ fun AlertConditionPicker(
             }
         }
         if (active && onConfig != null) {
-            Text(if (advanced) "Advanced confirmation ▴" else "Advanced confirmation ▾",
+            Text(if (advanced) "Confirmation settings ▴" else "Confirmation settings ▾",
                 Modifier.clickable { advanced = !advanced }.padding(vertical = 8.dp), color = Dossier.colors.bone)
             if (advanced) {
                 if (config.enableMss) {
@@ -110,7 +113,7 @@ fun AlertConditionPicker(
                             com.pricealert.dossier.alert.ConfirmationPresets.mssName(config)) {
                             set(com.pricealert.dossier.alert.ConfirmationPresets.mss(config, it))
                         }
-                        MonoLabel("MSS timeframe", Dossier.colors.dim)
+                        ConfirmationLabel("MSS timeframe")
                         CompactTimeframeBar(config.mssTimeframe) { set(config.copy(mssTimeframe = it)) }
                         CompactToggleRow("Require FVG for shift?", "The shift must leave a qualifying gap", config.requireDisplacement) { set(config.copy(requireDisplacement = it)) }
                         CompactToggleRow("Also confirm 5M MSS?", "Wait for closed five-minute structure", config.requireMss5m) { set(config.copy(requireMss5m = it)) }
@@ -121,7 +124,7 @@ fun AlertConditionPicker(
                 }
                 if (config.enableFvg) {
                     ConfirmationCard("Fair Value Gap (FVG)") {
-                        MonoLabel("FVG timeframe", Dossier.colors.dim)
+                        ConfirmationLabel("FVG timeframe")
                         CompactTimeframeBar(config.fvgTimeframe) { set(config.copy(fvgTimeframe = it)) }
                         GapSizePreset(config) { set(it) }
                     }
@@ -132,7 +135,7 @@ fun AlertConditionPicker(
                         NamedPresetRow("Minimum iFVG size", sizes.keys.toList(), sizes.entries.firstOrNull { it.value == config.minIfvgAtr }?.key ?: "Custom") {
                             set(config.copy(minIfvgAtr = sizes.getValue(it)))
                         }
-                        MonoLabel("iFVG timeframe", Dossier.colors.dim)
+                        ConfirmationLabel("iFVG timeframe")
                         CompactTimeframeBar(config.ifvgTimeframe) { set(config.copy(ifvgTimeframe = it)) }
                     }
                 }
@@ -147,26 +150,29 @@ fun AlertConditionPicker(
                             else if (config.rsiBullLevel == 30.0 && config.rsiBearLevel == 70.0) "Oversold / overbought" else "Custom") {
                             set(config.copy(rsiBullLevel = if (it == "Midline") 50.0 else 30.0, rsiBearLevel = if (it == "Midline") 50.0 else 70.0))
                         }
-                        MonoLabel("RSI timeframe", Dossier.colors.dim)
+                        ConfirmationLabel("RSI timeframe")
                         CompactTimeframeBar(config.rsiTimeframe) { set(config.copy(rsiTimeframe = it)) }
                     }
                 }
                 if (config.enableCandle) {
                     ConfirmationCard("Candlestick reversal") {
-                        MonoLabel("Candle timeframe", Dossier.colors.dim)
+                        ConfirmationLabel("Candle timeframe")
                         CompactTimeframeBar(config.candleTimeframe) { set(config.copy(candleTimeframe = it)) }
                         val patterns = linkedMapOf("Any reversal pattern" to "any", "Pin bar" to "pin", "Engulfing" to "engulfing", "Strong candle" to "strong")
                         NamedPresetRow("Candle pattern", patterns.keys.toList(), patterns.entries.firstOrNull { it.value == config.candlePattern }?.key ?: "Any reversal pattern") {
                             set(config.copy(candlePattern = patterns.getValue(it)))
                         }
-                        Text("Any reversal pattern accepts one of these three patterns. Direction follows the reversal away from the touched level.", color = Dossier.colors.muted, fontSize = 11.sp)
                     }
                 }
-                Text("Gap sizes are minimums relative to recent volatility; larger gaps also qualify. Custom saved values stay unchanged until you choose a preset.", color = Dossier.colors.muted, fontSize = 11.sp)
-                Text(config.summary(), color = Dossier.colors.bone, fontSize = 12.sp)
             }
         }
     }
+}
+
+@Composable
+private fun ConfirmationLabel(text: String) {
+    if (Dossier.bentoMode) Text(text, color = Dossier.bento.inkDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    else MonoLabel(text, Dossier.colors.dim)
 }
 
 @Composable
@@ -180,19 +186,19 @@ private fun GapSizePreset(config: StructureConfirmationConfig, onConfig: (Struct
 @Composable
 private fun ConfirmationCard(title: String, content: @Composable () -> Unit) {
     val shape = if (Dossier.bentoMode) RoundedCornerShape(18.dp) else Dossier.corner(8.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(Dossier.colors.panel)
-        .border(1.dp, Dossier.colors.line, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MonoLabel(title, Dossier.colors.bone)
-        Text("Confirm on this section's timeframe after target touch", color = Dossier.colors.muted, fontSize = 11.sp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(if (Dossier.bentoMode) Dossier.bento.surface else Dossier.colors.panel)
+        .border(1.dp, if (Dossier.bentoMode) Dossier.bento.hairline else Dossier.colors.line, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, color = if (Dossier.bentoMode) Dossier.bento.ink else Dossier.colors.bone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         content()
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NamedPresetRow(label: String, options: List<String>, selected: String, onSelect: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        MonoLabel(if (selected == "Custom") "$label · Custom" else label, Dossier.colors.dim)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        ConfirmationLabel(if (selected == "Custom") "$label · Custom" else label)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { name -> PresetChip(name, name == selected) { onSelect(name) } }
         }
     }
@@ -210,12 +216,21 @@ private fun PresetChip(label: String, active: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompactTimeframeBar(
     selected: Int,
     onSelect: (Int) -> Unit,
 ) {
     val palette = Dossier.colors
+    if (Dossier.bentoMode) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            StructureConfirmationConfig.SUPPORTED_TIMEFRAMES.forEach { tf ->
+                com.pricealert.dossier.ui.bento.BentoChip(tfBadge(tf), active = selected == tf, sm = true, onClick = { onSelect(tf) })
+            }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -260,6 +275,14 @@ private fun CompactToggleRow(
     onChange: (Boolean) -> Unit,
 ) {
     val palette = Dossier.colors
+    if (Dossier.bentoMode) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(label.removeSuffix("?"), Modifier.weight(1f), color = Dossier.bento.ink, fontSize = 13.sp)
+            com.pricealert.dossier.ui.bento.BentoToggle(yes, onChange)
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()

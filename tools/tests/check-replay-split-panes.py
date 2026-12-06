@@ -80,14 +80,14 @@ check("labelForMinutes(minutes)} REPLAY" in paint,
       "the pane's timeframe label must say REPLAY")
 check("stamp !== replayPanePaint" in paint and "replayPanePaint" in web,
       "an older async repaint must not land over a newer one")
-check("symbol:" not in paint,
-      "a replay must not relabel a pane's symbol — its drawings are keyed symbol|interval")
+check("symbol: snapshot.symbol" in paint and "liveSymbol: entry.snapshot.symbol" in paint,
+      "display source must match replay while live storage scope remains available")
 check("entry.snapshot" in paint and "delete entry.snapshot" not in paint,
       "the live snapshot must survive the replay so exit can restore it")
 
 host_paint = block(web, "paint: (payload) => {", "enter: () =>")
 check("paintReplayPanes();" in host_paint, "a replay paint must reach the extra panes")
-host_exit = block(web, "exit: () => {", "};")
+host_exit = block(web, "exit: () => {", "activeReplayHost = replayHost")
 check("replayCode = ''" in host_exit, "exit must forget the replayed code")
 check("api.get('/api/markets/panes')" in host_exit,
       "exit must ask the phone for its panes again, or they keep revealed candles")
@@ -118,14 +118,18 @@ check("symbol = \"DUKASCOPY:" not in split_call,
       "pane 0 must keep its symbol: drawings are keyed symbol|interval")
 
 feed = block(screen, "private fun RowScope.FeedPane(", "private fun RowScope.PaneChart(")
-check("produceState(" in feed, "a pane's replay candles must be produced off the composition")
-check("withContext(Dispatchers.IO)" in feed, "the aggregate touches SQLite, so it runs on IO")
-check("replay.candlesAt(ReplayClock.minutesForInterval(snapshot.interval))" in feed,
-      "each pane aggregates the replay to its own interval")
+helper = block(screen, "private fun rememberReplaySnapshot(", "/** One pane backed by an extra chart feed")
+check("produceState(" in helper, "replay candles are produced off the composition")
+check("withContext(Dispatchers.IO)" in helper, "history aggregation runs on IO")
+check("replay.candlesAt(ReplayClock.minutesForInterval(replayInterval))" in helper,
+      "each pane aggregates the replay at its own interval")
+check("rememberReplaySnapshot(snapshot, replay)" in feed, "chart and indicator inputs share replay aggregation")
+check(screen.count("rememberReplaySnapshot(snapshot, replayState, primary = index == 0)") == 2,
+      "both native screens feed their indicator VMs revealed history")
 check("DukascopyProtocol.resolve(snapshot.symbol) == replay.symbol" in feed,
-      "only panes of the replayed instrument may follow the replay")
-check("symbol =" not in block(feed, "snapshot.copy(", "} else snapshot"),
-      "a following pane must keep its symbol, or its drawings disappear")
+      "only matching extra instruments follow the replay")
+check('displaySymbol = if (follows && replay != null) "DUKASCOPY:${replay.symbol}"' in feed,
+      "provider label follows the actual tape without changing drawing storage scope")
 
 pane = block(screen, "private fun RowScope.PaneChart(", "private val NOTE_POSITION_VALUES")
 check("timeframeLabel = replayLabel ?: intervalLabel(snapshot.interval)" in pane,

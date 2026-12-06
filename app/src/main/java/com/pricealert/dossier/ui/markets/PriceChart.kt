@@ -737,6 +737,9 @@ internal fun PriceChart(
                 // No entry handle: the entry line is part of the draggable body. The
                 // target/stop edges resize from any point via positionLineAt, and the
                 // time edges via positionXEdgeAt; these midpoints are just extra slop.
+                "position-target-start" to Offset(x1, y2), "position-target-end" to Offset(x2, y2),
+                "position-stop-start" to Offset(x1, y(d.stopPrice ?: d.p1)),
+                "position-stop-end" to Offset(x2, y(d.stopPrice ?: d.p1)),
                 "position-target" to Offset((x1 + x2) / 2f, y2),
                 "position-stop" to Offset((x1 + x2) / 2f, y(d.stopPrice ?: d.p1)),
                 "position-start" to Offset(x1, y1), "position-end" to Offset(x2, y1),
@@ -1870,14 +1873,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 ?: rewardDefault
             val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
                 ?: riskDefault
-            // One color: the tone the trader picked for this drawing (`color`). Both the
-            // reward and risk zones share that exact hue — selecting the position only
-            // deepens the fill a little (same color, a touch more opaque) so the change is
-            // just enough to notice selection, never a swap to green/red.
-            val rewardAlpha = if (selected) 0.32f else 0.20f
-            val riskAlpha = if (selected) 0.24f else 0.13f
-            drawRect(color.copy(alpha = rewardAlpha), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
-            drawRect(color.copy(alpha = riskAlpha), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
+            // The same very faint neutral fill in both zones; selection only adds
+            // four percentage points of opacity, never a hue change.
+            val positionFill = Color(0xFF676A6E)
+            val rewardAlpha = if (selected) 0.14f else 0.10f
+            val riskAlpha = rewardAlpha
+            drawRect(positionFill.copy(alpha = rewardAlpha), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
+            drawRect(positionFill.copy(alpha = riskAlpha), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {
                 val price = if (trace.closed) trace.price else visualPrice?.takeIf { it.isFinite() } ?: trace.price
                 val progress = yOf(price.coerceIn(minOf(drawing.p2, stop), maxOf(drawing.p2, stop)))

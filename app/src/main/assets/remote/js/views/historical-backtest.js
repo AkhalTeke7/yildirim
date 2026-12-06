@@ -1,3 +1,4 @@
+import { downloadFraction, downloadRing } from '../download-progress.js';
 import {api} from '../api.js';
 import {button, el, field, modal} from '../ui.js';
 import {aggregateHistory, mergeAggregated, mergeReplayBars, advanceHistoryTrade} from '../historical-simulation.js';
@@ -33,6 +34,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
   let instruments = [];
   /** What the dialog heading names: the symbol it opened on, then the picked code. */
   let titleSymbol = openedSymbol;
+  let downloadMonth = 0, downloadMonths = 0, downloadRatio = null;
   let disposed = false, downloading = false, stopDownload = false, busy = false, running = false;
   let timer = null, progressTimer = null;
   let historySupported = false, available = false, bars = [], context = [], position = null, trades = [];
@@ -167,13 +169,20 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
         : `Instrument set to ${next}. No history on this phone yet.`);
     }).catch((error) => setMessage(error.message));
   }
-  function setMessage(text) { if (!disposed) message.textContent = text; }
+  function setMessage(text) {
+    if (disposed) return;
+    message.replaceChildren(...(downloading ? [downloadRing(el, downloadRatio)] : []), document.createTextNode(text));
+  }
 
   async function pollDownloadProgress() {
     if (!downloading || stopDownload || disposed) return;
     try {
+      const polledMonth = downloadMonth;
       const state = await api.get(`/api/markets/history/progress?symbol=${encodeURIComponent(symbol)}`);
-      if (downloading && !stopDownload && !disposed && state.active && state.message) setMessage(state.message);
+      if (polledMonth === downloadMonth && downloading && !stopDownload && !disposed && state.active) {
+        downloadRatio = downloadFraction(downloadMonth, downloadMonths, state.completed, state.total);
+        setMessage(state.message || 'Downloading archive…');
+      }
     } catch { /* the period request remains authoritative */ }
     if (downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(pollDownloadProgress, 1000);
   }
@@ -187,6 +196,8 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
   const overlay = el('div', { class: 'chart-replay', role: 'group', 'aria-label': 'Historical replay controls', hidden: true });
 
   const playButton = button('Play', { variant: 'red', onClick: () => togglePlay() });
+  playButton.classList.add('chart-replay-play');
+  playButton.setAttribute('aria-label', 'Play or pause replay');
   const nextButton = button('+1 candle', { variant: 'ghost', onClick: () => advance().then(() => paint()) });
   const speedButton = button('Speed 1×', { variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
   // Only visible against an open gap — frozen until the tape offers the next bucket.
@@ -334,6 +345,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       ? monthsOverride : rangeMonths(date.input.value, endDate.input.value || date.input.value);
     if (!months.length) { setMessage('Choose a start date and an end date on or after it.'); return false; }
     downloading = true;
+    downloadMonth = 0; downloadMonths = months.length; downloadRatio = null;
     stopDownload = false;
     syncDownloadButton();
     progressTimer = window.setTimeout(pollDownloadProgress, 250);
@@ -342,6 +354,7 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       let imported = 0;
       const missing = [];
       for (let i = 0; i < months.length && !stopDownload && !disposed; i++) {
+        downloadMonth = i; downloadRatio = null;
         setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`);
         const result = await request('download', { period: months[i] });
         imported += Number(result?.imported) || 0;
@@ -363,6 +376,8 @@ export function openHistoricalBacktest(openedSymbol, host = null) {
       return false;
     } finally {
       downloading = false;
+      message.querySelector('.download-ring')?.remove();
+      setMessage(message.textContent);
       window.clearTimeout(progressTimer);
       progressTimer = null;
       // Refresh both archive bounds after a completed or partial download.

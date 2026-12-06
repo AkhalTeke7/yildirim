@@ -12,7 +12,7 @@ import { t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
 import { applyCustomTheme, clearCustomTheme, deriveCustomTheme, isValidHex } from '../theme-custom.js';
 import { createColorPicker } from '../color-picker.js';
-import { createScaleChoices, createStyleChoices } from '../ui-style.js';
+import { createStyleChoices } from '../ui-style.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -184,9 +184,7 @@ export default async function settingsView(ctx, container, feature) {
           onClick: () => save({ themeMode: lastPreset }, `Back to ${lastPreset}`),
         })),
       sectionLabel('', 'Interface style'),
-      createStyleChoices(),
-      sectionLabel('', 'Display scale'),
-      createScaleChoices());
+      createStyleChoices());
   }
 
   function renderWatchlist() {

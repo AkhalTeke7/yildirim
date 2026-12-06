@@ -1,3 +1,4 @@
+import { isReleased } from '../news-status.js';
 import { t } from '../i18n.js';
 /**
  * News — the weekly economic calendar.
@@ -232,8 +233,7 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function eventCard(event) {
-    const actual = String(event.actual ?? '').trim();
-    const released = event.time <= (serverNow || Date.now()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
+    const released = isReleased(event, serverNow || Date.now());
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const stats = ['actual', 'forecast', 'previous'];
     return el('article', { class: `news-event${released ? ' news-event--released' : ''}` },

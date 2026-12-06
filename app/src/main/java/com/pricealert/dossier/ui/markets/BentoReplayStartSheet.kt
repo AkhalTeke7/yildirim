@@ -244,7 +244,9 @@ internal fun BentoReplayStartSheet(state: ChartReplayState, onDismiss: () -> Uni
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BentoMono(state.message, color = b.accent)
+                ReplayDownloadRing(state.downloadProgress, b.accent)
+                Spacer(Modifier.size(10.dp))
+                Column(Modifier.weight(1f)) { BentoMono(state.message, color = b.accent) }
             }
         }
         // Two full-width tiles, stacked: at a phone's width the dashboard's own

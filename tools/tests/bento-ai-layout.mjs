@@ -29,6 +29,12 @@ assert(headerActions.querySelector('button[aria-label="AI tools"]'), 'AI tools a
 assert(view.node.querySelector('.b-region--heading button[aria-label="AI tools"]'), 'mobile retains AI tools');
 headerActions.querySelector('button').click();
 assert(document.querySelector('[role="dialog"]'), 'header control opens the AI tools sheet');
+const tools = document.querySelector('.b-ai-tools');
+assert(tools, 'tools use a compact grouped layout');
+assert.equal(tools.querySelectorAll('button').length, 3, 'one provider action, export and delete only');
+assert(!tools.textContent.includes('Custom API endpoint'), 'no duplicate custom-provider shortcut');
+assert(!tools.querySelector('.b-tile--violet'), 'no oversized promotional provider tile');
+assert(tools.textContent.includes('Delete all history'), 'destructive action names its full scope');
 const message = view.node.querySelector('[role="textbox"][aria-label="Message"]');
 assert(message && message.getAttribute('contenteditable') === 'plaintext-only', 'composer uses a multiline plain-text chat editor');
 assert.equal(message.getAttribute('aria-multiline'), 'true');

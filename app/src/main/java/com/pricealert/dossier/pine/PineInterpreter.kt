@@ -972,7 +972,7 @@ class PineInterpreter(
             else -> throw PineError(
                 call.line, call.col,
                 "Unsupported function '$key'",
-                "Not implemented in this engine version. See the compatibility list in the Indicators panel.",
+                "Not implemented in this engine version. See the engine compatibility reference.",
             )
         }
     }

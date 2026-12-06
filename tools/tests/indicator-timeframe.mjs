@@ -20,6 +20,9 @@ const runs = [];
 api.post = async (path, body) => { runs.push(body); return { result: { title: 'ICT Order Block' } }; };
 const root = document.createElement('main'); document.body.append(root);
 const dispose = await view(ctx, root, {});
+assert(!root.textContent.includes('What the interpreter really supports'), 'technical compatibility is not rendered');
+assert(!root.textContent.includes('Not implemented'), 'unsupported features stay out of the UI');
+assert.equal(root.querySelectorAll('.indicator-workspace .section-label > svg').length, 2, 'library/run have distinct SVG section icons');
 const clickRun = async () => {
   const button = root.querySelector('[aria-label="Run it now"]');
   assert(button); button.click(); await new Promise((resolve) => setTimeout(resolve, 10));

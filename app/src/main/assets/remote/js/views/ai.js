@@ -1,3 +1,4 @@
+import { readableStream } from '../stream-content.js';
 /**
  * AI — the six built-in skills, custom skills, the streaming console and the
  * provider vault.
@@ -116,15 +117,19 @@ export default async function aiView(ctx, container, feature, params = {}) {
   const exportButton = el('button', {
     class: 'ai-cache-btn', type: 'button', title: 'Download every AI thread as JSON', onClick: () => exportHistory(),
   }, icon('download'), el('span', { text: 'Export' }));
-  const clearCacheButton = el('button', {
-    class: 'ai-cache-btn ghost', type: 'button', title: 'Clear the view cache, keep the history', onClick: () => clearViewCache(),
-  }, icon('eraser'), el('span', { text: 'Clear cache' }));
   wipeDot = el('span', { class: 'ai-wipe-dot', 'aria-hidden': 'true', style: { display: messages.length ? '' : 'none' } });
   const wipeButton = el('button', {
     class: 'ai-cache-btn ghost danger', type: 'button', title: 'Delete every AI thread on the phone', onClick: () => wipeHistory(),
-  }, icon('trash'), el('span', { text: 'Wipe' }), wipeDot);
-  // Moved to the composer dock next to the Daily Brief chip: export/cache/wipe are page actions, not rail navigation.
-  const cacheBar = el('div', { class: 'ai-cache-bar' }, exportButton, clearCacheButton, wipeButton);
+  }, icon('trash'), el('span', { text: 'Delete all history' }), wipeDot);
+  // Keep secondary utilities in one menu, outside the skill navigation.
+  function toolsSheet() {
+    const tools = openDialog({ title: 'AI tools', body: el('div', { class: 'ai-tools' },
+      el('section', { class: 'ai-tools__section' }, sectionLabel(null, 'Provider'),
+        mono(providerLabel()),
+        button('Provider settings', { variant: 'ghost', icon: 'sliders', onClick: () => { tools.close(); openDialog({ title: 'AI providers', body: providerRoot }); } })),
+      el('section', { class: 'ai-tools__section' }, sectionLabel(null, 'History'), exportButton, wipeButton)) });
+    return tools;
+  }
 
   // Full-bleed light sheet, like the reference console: a thin header strip, the
   // skill rail (header, cards, dashed New skill), and the stage + composer on the right.
@@ -133,7 +138,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
       el('header', { class: 'ai-sheet-head' },
         el('span', { class: 'ai-sheet-head__label' }, el('span', { class: 'ai-sheet-head__rune', text: '𐰇' }), el('span', { text: 'AI Console · Dossier Mode' })),
         el('span', { class: 'grow' }),
-        button('Settings', { variant: 'ghost', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
+        button('AI tools', { variant: 'ghost', icon: 'sliders', onClick: toolsSheet })),
       el('section', { class: 'ai-rail' },
         el('div', { class: 'ai-rail-head' },
           el('span', { class: 'tag' }, el('span', { class: 'ai-sheet-rune', text: '𐰇' }), el('span', { text: 'Skills' })),
@@ -141,7 +146,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
         skillRoot,
         newSkillButton(),
         el('div', { class: 'ai-rail-foot' },
-          newChatButton, cacheBar)),
+          newChatButton)),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
           el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-grid' })), threadRoot),
@@ -305,7 +310,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
         mono('streaming', 'up'),
         el('span', { class: 'grow' }),
         (streaming.tools || []).length ? mono(`tools · ${streaming.tools.join(', ')}`) : null),
-      el('div', { class: 'msg-text' }, markdown(streaming.text || '…')));
+      el('div', { class: 'msg-text' }, markdown(readableStream(streaming.text) || 'Preparing the next step…')));
   }
 
   function renderProposals() {
@@ -330,7 +335,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
                   pair: proposal.pair,
                   target: proposal.level,
                   note: proposal.note || `Proposed by the ${activeSkill} skill`,
-                  channel: proposal.channel || 'Phone',
+                  channel: proposal.channel || 'Phone', direction: proposal.direction,
                 });
                 toast('Alert armed on the phone', { tone: 'ok' });
                 proposals = proposals.filter((entry) => entry.id !== proposal.id);
@@ -433,20 +438,6 @@ export default async function aiView(ctx, container, feature, params = {}) {
     }
   }
 
-  /** Clear cache → reset this view's ephemeral state, keep the phone's history. */
-  function clearViewCache() {
-    draft = '';
-    streaming = null;
-    proposals = [];
-    if (composerInput) {
-      composerInput.input.value = '';
-      composerInput.input.dispatchEvent(new window.Event('input'));
-    }
-    Promise.all([loadSkills(), loadProviders()]).then(() => loadThread());
-    renderComposer();
-    toast('Cache cleared — history kept', { tone: 'ok' });
-  }
-
   /** Wipe → delete every AI thread stored on the phone (with a confirm). */
   async function wipeHistory() {
     if (sending) { toast('A turn is still running', { tone: 'error' }); return; }
@@ -480,7 +471,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
     streaming.text += data.text || '';
     const node = threadRoot.lastElementChild;
     if (node?.classList.contains('message--streaming')) {
-      render(node.querySelector('.msg-text'), markdown(streaming.text));
+      render(node.querySelector('.msg-text'), markdown(readableStream(streaming.text) || 'Preparing the next step…'));
       stickToBottom(threadRoot);
     } else {
       renderThread();

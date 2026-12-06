@@ -139,8 +139,8 @@ data class PineRunResult(
 )
 
 /**
- * Honest compatibility statement. The UI shows this instead of pretending Pine
- * Script runs in full: only the listed features are implemented.
+ * Engine compatibility reference for the API and AI context, not a UI checklist.
+ * Pine Script does not run in full: only the listed features are implemented.
  */
 object PineCompatibility {
     val SUPPORTED = listOf(

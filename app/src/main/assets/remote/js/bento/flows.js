@@ -1,3 +1,4 @@
+import { downloadFraction, downloadRing } from '../download-progress.js';
 import { journalPositionVerdict } from '../drawing/journal-position-result.js';
 import { chartSlots, dossierContent, journalImageUrl } from './dossier.js';
 import { formatRealisedPnl, realisedPnl, tradeOutcome } from '../journal-values.js';
@@ -993,6 +994,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   let disposed = false, keepRunning = false, started = false;
   let downloading = false, stopDownload = false, busy = false, running = false, pendingGap = false;
   let timer = null, progressTimer = null, runToken = 0;
+  let downloadMonth = 0, downloadMonths = 0, downloadRatio = null;
   let available = false, bars = [], context = [], position = null, trades = [];
   let uncertain = false, uncertainCount = 0;
   let oldestMs = 0, lastMs = 0, providerSymbol = '', providerSince = '';
@@ -1281,6 +1283,8 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
     onClick: () => openReplay(),
   });
   const playButton = btn('Play', { sm: true, onClick: () => togglePlay() });
+  playButton.classList.add('b-replay-play');
+  playButton.setAttribute('aria-label', 'Play or pause replay');
   const nextButton = btn('+1 candle', { sm: true, variant: 'ghost', onClick: () => advance(false, 1).then(paint) });
   const speedButton = btn('Speed 1×', { sm: true, variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
   const gapButton = btn('Continue across gap', { sm: true, variant: 'violet', onClick: () => advance(true, 1).then(paint) });
@@ -1514,7 +1518,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
         instrumentWrap),
       tile({ wide: true, pad: 'lg', class: 'b-replay-archive' }, label('Archive'),
         picker.node,
-        downloading ? el('div', { class: 'b-replay-status-pill' }, mono(message)) : null,
+        downloading ? el('div', { class: 'b-replay-status-pill', role: 'status' }, downloadRing(el, downloadRatio), mono(message)) : null,
         el('div', { class: 'b-replay-actions' }, downloadButton, openButton)),
       started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
         bar(ratio * 100, { color: 'var(--accent)' }),
@@ -1603,8 +1607,13 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
   async function pollProgress() {
     if (disposed || !downloading || stopDownload) return;
     try {
+      const polledMonth = downloadMonth;
       const state = await getHistoryProgress(symbol);
-      if (downloading && !stopDownload && !disposed && state.active && state.message) setMessage(state.message);
+      if (polledMonth === downloadMonth && downloading && !stopDownload && !disposed && state.active) {
+        downloadRatio = downloadFraction(downloadMonth, downloadMonths, state.completed, state.total);
+        if (state.message) setMessage(state.message);
+        paint();
+      }
     } catch { /* the download request itself is authoritative */ }
     if (downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(pollProgress, 1000);
   }
@@ -1631,6 +1640,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       ? monthsOverride : rangeMonths(date.value, endDate.value || date.value);
     if (!months.length) { setMessage('Choose a start date and an end date on or after it.'); paint(); return false; }
     downloading = true; stopDownload = false;
+    downloadMonth = 0; downloadMonths = months.length; downloadRatio = null;
     syncControls();
     progressTimer = window.setTimeout(pollProgress, 250);
     try {
@@ -1638,6 +1648,7 @@ export function openHistoricalBacktestSheet(ctx, initialSymbol, host = null) {
       let imported = 0;
       const missing = [];
       for (let i = 0; i < months.length && !stopDownload && !disposed; i += 1) {
+        downloadMonth = i; downloadRatio = null;
         setMessage(`Downloading ${i + 1}/${months.length} · ${months[i]}…`); paint();
         const result = await request('download', { period: months[i] });
         imported += Number(result?.imported) || 0;

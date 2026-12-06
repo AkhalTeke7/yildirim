@@ -511,7 +511,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 @Composable
 private fun EmptyHint(title: String, body: String) {
     val palette = Dossier.colors
-    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Text(title, fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = palette.bone)
         Spacer(Modifier.height(4.dp))
         Text(body, fontFamily = Dossier.fonts.inter, fontSize = 11.5.sp, color = palette.muted)
@@ -717,26 +717,34 @@ private fun AttachedRow(
             Spacer(Modifier.height(6.dp))
             if (inputs.isEmpty()) {
                 Text(
-                    "This script declares no input.* settings.",
+                    "This indicator has no adjustable settings.",
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 9.sp,
                     color = palette.dim,
                 )
             }
             inputs.groupBy { it.group }.forEach { (group, specs) ->
-                if (group.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    MonoLabel(group, palette.red)
-                }
-                specs.forEach { spec ->
-                    InputControl(
-                        spec = spec,
-                        value = draft[spec.id] ?: spec.defaultValue,
-                        onChange = { value ->
-                            draft = draft.toMutableMap().apply { put(spec.id, value) }
-                            onSettings(draft)
-                        },
-                    )
+                val bento = if (Dossier.bentoMode) Dossier.bento else null
+                val shape = Dossier.corner(if (bento != null) 20.dp else 12.dp)
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(shape)
+                        .background(bento?.surface2 ?: palette.panel2)
+                        .border(1.dp, bento?.hairline ?: palette.line, shape)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MonoLabel(group.ifBlank { "Inputs" }, bento?.inkSoft ?: palette.muted)
+                    specs.forEach { spec ->
+                        InputControl(
+                            spec = spec,
+                            value = draft[spec.id] ?: spec.defaultValue,
+                            onChange = { value ->
+                                draft = draft.toMutableMap().apply { put(spec.id, value) }
+                                onSettings(draft)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -772,16 +780,32 @@ private fun ErrorCard(line: Int, column: Int, message: String, hint: String) {
 @Composable
 private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) -> Unit) {
     val palette = Dossier.colors
+    val simpleTitle = simpleIndicatorTitle(spec.title)
+    var helpOpen by remember(spec.id) { mutableStateOf(false) }
+    val help = listOf(
+        if (simpleTitle != spec.title) "Script name: ${spec.title}." else "",
+        spec.tooltip,
+    ).filter { it.isNotBlank() }.joinToString(" ")
     val swatchFallback = if (Dossier.bentoMode) Dossier.bento.inkDim else Color(0xFF787B86L.toInt())
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                spec.title,
+                simpleTitle,
                 Modifier.weight(1f),
                 fontFamily = Dossier.fonts.inter,
-                fontSize = 11.5.sp,
+                fontSize = 13.sp,
                 color = palette.bone,
             )
+            if (help.isNotBlank()) Box {
+                Text("?", Modifier.clickable { helpOpen = !helpOpen }.padding(10.dp)
+                    .semantics { contentDescription = "About $simpleTitle" }, color = palette.muted)
+                androidx.compose.material3.DropdownMenu(expanded = helpOpen, onDismissRequest = { helpOpen = false }) {
+                    Text(help, Modifier.fillMaxWidth(0.8f).padding(16.dp), fontSize = 13.sp)
+                }
+            }
             when (spec.kind) {
                 PineInputKind.BOOL -> Switch(
                     checked = value.equals("true", ignoreCase = true),
@@ -1050,3 +1074,15 @@ color1 = input.color(#2962ff, "Line colour")
 plot(basis, "Basis", color = color1, linewidth = 2)
 plotshape(ta.crossover(close, basis), "Cross up", style = shape.triangleup, location = location.belowbar, color = #26a69a)
 """.trimIndent()
+
+/** Human-readable aliases only; script IDs, values and custom titles are unchanged. */
+private fun simpleIndicatorTitle(title: String): String = when (title.lowercase(java.util.Locale.ROOT)) {
+    "length" -> "Number of candles"
+    "source" -> "Price to use"
+    "timeframe" -> "Calculation timeframe"
+    "offset" -> "Shift on chart"
+    "overlay" -> "Show on price chart"
+    "line width" -> "Line thickness"
+    "show labels" -> "Show text labels"
+    else -> title
+}

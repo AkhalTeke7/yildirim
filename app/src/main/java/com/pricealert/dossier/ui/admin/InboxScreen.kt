@@ -58,6 +58,11 @@ fun InboxScreen() {
     val p = Dossier.colors
     val context = LocalContext.current
     val list by InboxStore.items.collectAsState()
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) InboxDeleteDialog(
+        onDismiss = { confirmDelete = false },
+        onConfirm = { confirmDelete = false; InboxStore.clear(context) },
+    )
     // One clock for the whole list, so every card's "ago" is measured from the
     // same instant; a card is not re-timed by an unrelated recomposition.
     val now = remember(list) { System.currentTimeMillis() }
@@ -104,8 +109,8 @@ fun InboxScreen() {
             BasicText("Inbox", Modifier.weight(1f), style = TextStyle(color = p.bone, fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
             if (list.isNotEmpty()) {
                 BasicText(
-                    "Clear all",
-                    Modifier.clip(Dossier.corner(8.dp)).clickable { InboxStore.clear(context) }.padding(8.dp),
+                    "Delete all",
+                    Modifier.clip(Dossier.corner(8.dp)).clickable { confirmDelete = true }.padding(8.dp),
                     style = TextStyle(color = p.muted, fontSize = 13.sp),
                 )
             }
@@ -230,4 +235,28 @@ private fun InboxCard(item: InboxItem, now: Long, onOpen: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         BasicText("›", style = TextStyle(color = p.muted, fontSize = 20.sp))
     }
+}
+
+/** Shared phone confirmation; deletion always goes through InboxStore receipts. */
+@Composable
+internal fun InboxDeleteDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val p = Dossier.colors
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.panel,
+        titleContentColor = p.bone,
+        textContentColor = p.muted,
+        title = { BasicText("Delete all announcements?", style = TextStyle(color = p.bone, fontSize = 20.sp)) },
+        text = { BasicText("All messages will be removed from your inbox. This cannot be undone.", style = TextStyle(color = p.muted, fontSize = 14.sp)) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onConfirm) {
+                BasicText("Delete all", style = TextStyle(color = p.red, fontSize = 14.sp))
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                BasicText("Cancel", style = TextStyle(color = p.bone, fontSize = 14.sp))
+            }
+        },
+    )
 }

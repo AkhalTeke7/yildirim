@@ -1279,6 +1279,11 @@ private fun BentoSettingsControls(scope: BentoWorkspaceScope) {
 private fun BentoInboxControls(scope: BentoWorkspaceScope) {
     val context = LocalContext.current
     val items by InboxStore.items.collectAsState()
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) com.pricealert.dossier.ui.admin.InboxDeleteDialog(
+        onDismiss = { confirmDelete = false },
+        onConfirm = { confirmDelete = false; InboxStore.clear(context) },
+    )
     var notice by remember { mutableStateOf("") }
     var permission by remember {
         mutableStateOf(
@@ -1301,7 +1306,7 @@ private fun BentoInboxControls(scope: BentoWorkspaceScope) {
     BentoControlGroup("Announcements · ${items.count { !it.read }} unread") {
         BentoActionChips(listOf(
             "Mark all read" to { InboxStore.markAllRead(context); notice = "All announcements read" },
-            "Clear all" to { InboxStore.clear(context); notice = "Inbox cleared" },
+            "Delete all" to { confirmDelete = true },
             "Notification permission" to {
                 if (Build.VERSION.SDK_INT >= 33 && !permission) {
                     launcher.launch(Manifest.permission.POST_NOTIFICATIONS)

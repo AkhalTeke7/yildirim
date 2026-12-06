@@ -442,7 +442,7 @@ root.querySelector('[aria-label="Leave full screen"]').click();
 assert(!root.querySelector('.chart-card--full'), 'leaving fullscreen restores the page layout');
 
 const instrument = root.querySelector('[aria-label="Chart instrument"]');
-assert.equal(instrument.closest('label').querySelector('.chart-instrument__label').textContent, 'Instrument');
+assert.equal(instrument.closest('.chart-instrument').querySelector('.chart-instrument__label').textContent, 'Instrument');
 assert.equal(instrument.selectedOptions[0].textContent, 'Gold / USD');
 assert(root.querySelector('.chart-head__market').contains(root.querySelector('.chart-head__feed')), 'status is grouped with the instrument');
 assert.equal(root.querySelector('.chart-head__feed').textContent, 'Cached', 'loaded bars alone do not imply a live feed');

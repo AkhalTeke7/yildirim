@@ -213,22 +213,25 @@ fun BentoEquityHero(
 private fun EquitySummaryRow(name: String, amount: String, amountColor: Color) {
     val b = Dossier.bento
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 1.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(b.onViolet.copy(alpha = 0.07f))
+            .border(1.dp, b.onViolet.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             name,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 10.sp,
-            letterSpacing = 0.6.sp,
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 14.sp,
+            letterSpacing = 0.sp,
             color = b.onViolet.copy(alpha = 0.78f),
         )
         Text(
             amount,
-            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontFamily = Dossier.fonts.spaceGrotesk,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
+            fontSize = 15.sp,
             color = amountColor,
         )
     }
@@ -263,14 +266,7 @@ private fun BentoRealisedChart(
     val axisIndices = listOf(0, (points.size - 1) / 3, (points.size - 1) * 2 / 3, points.lastIndex).distinct()
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BentoMono("Cumulative realised P&L", color = b.onViolet.copy(alpha = 0.75f))
-            Spacer(Modifier.weight(1f))
-            BentoMono(
-                if (active == null) "Tap a point" else "${active + 1} / ${points.size}",
-                color = b.onViolet.copy(alpha = 0.55f),
-            )
-        }
+
         Canvas(
             Modifier
                 .fillMaxWidth()

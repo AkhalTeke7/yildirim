@@ -111,6 +111,7 @@ internal class ChartReplayState(
     var firstBarMs by mutableStateOf(0L); private set
     var busy by mutableStateOf(false); private set
     var downloading by mutableStateOf(false); private set
+    var downloadProgress by mutableStateOf<Float?>(null); private set
     var stopping by mutableStateOf(false); private set
     var message by mutableStateOf("Checking local history…"); private set
     /** Revealed M1 bars, kept in order for the simulation and progress. */
@@ -297,6 +298,7 @@ internal class ChartReplayState(
      */
     private suspend fun downloadRange(from: LocalDate?, to: LocalDate, snapStart: Boolean = true): Boolean {
         downloading = true
+        downloadProgress = null
         stopping = false
         busy = true
         message = "Reading the Dukascopy calendar…"
@@ -350,6 +352,7 @@ internal class ChartReplayState(
             val missing = mutableListOf<String>()
             for ((index, period) in periods.withIndex()) {
                 currentCoroutineContext().ensureActive()
+                downloadProgress = null
                 message = "History ${index + 1}/${periods.size} · $period"
                 val result = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
@@ -363,6 +366,9 @@ internal class ChartReplayState(
                             }) { job?.ensureActive() }
                         },
                         report = ::report,
+                        onProgress = { completed, total ->
+                            workScope.launch { downloadProgress = if (total > 0) ((index + completed.toFloat() / total) / periods.size).coerceIn(0f, 1f) else null }
+                        },
                         checkCancelled = { job?.ensureActive() })
                 }
                 imported += result.imported

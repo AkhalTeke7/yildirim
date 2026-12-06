@@ -19,6 +19,22 @@ plot(ta.sma(close, 5), "SMA")"""
     check(run.error == null) { run.error!!.pretty }
     check(run.result!!.barsEvaluated == 50)
     check(run.result!!.drawings.plots.isNotEmpty())
+    val ema = """//@version=5
+indicator("EMA Cross Signal", overlay=true)
+fastEMA = ta.ema(close, 9)
+slowEMA = ta.ema(close, 21)
+plot(fastEMA, color=color.blue, title="Fast EMA")
+plot(slowEMA, color=color.orange, title="Slow EMA")
+buySignal = ta.crossover(fastEMA, slowEMA)
+sellSignal = ta.crossunder(fastEMA, slowEMA)
+plotshape(buySignal, style=shape.triangleup, location=location.belowbar, color=color.green, size=size.small, title="Buy Signal")
+plotshape(sellSignal, style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small, title="Sell Signal")"""
+    val emaRun = AiIndicatorValidation.run(ema, bars, "1", "TEST")
+    check(emaRun.error == null) { emaRun.error!!.pretty }
+    check(emaRun.result!!.barsEvaluated == bars.size)
+    check(emaRun.result!!.drawings.plots.size >= 2)
+    val linked = AiIndicatorValidation.run(ema.replace("color.blue", "[color.blue](http://color.blue)"), bars, "1", "TEST")
+    check(linked.error != null && linked.result == null) { "Markdown-corrupted code must not be installed" }
     val syntax = AiIndicatorValidation.run("indicator(\"x\")\nplot(", bars, "1", "TEST")
     check(syntax.error != null && syntax.result == null)
     val unsupported = AiIndicatorValidation.run("//@version=4\nindicator(\"x\")\nplot(close)", bars, "1", "TEST")

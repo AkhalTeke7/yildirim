@@ -100,8 +100,8 @@ internal enum class AiTurnPhase { THINKING, PROCESSING, TOOL, RESPONDING }
  * resets and the whole deck unmounts.
  */
 internal fun aiTurnPhase(stream: StreamUi): AiTurnPhase? = when {
-    stream.text.isNotBlank() -> AiTurnPhase.RESPONDING
     stream.tool != null -> AiTurnPhase.TOOL
+    com.pricealert.dossier.ui.ai.readableStream(stream.text).isNotBlank() -> AiTurnPhase.RESPONDING
     stream.sending && stream.tools.isNotEmpty() -> AiTurnPhase.PROCESSING
     stream.sending -> AiTurnPhase.THINKING
     else -> null
@@ -606,24 +606,22 @@ private fun RespondingCard(stream: StreamUi) {
     val b = Dossier.bento
     val gradient = Brush.linearGradient(listOf(shade(b.teal, 1.28f), shade(b.teal, 0.72f)))
     val labelInk = mix(b.teal, Color.White, 0.72f)
-    val answer = stream.text
+    val answer = com.pricealert.dossier.ui.ai.readableStream(stream.text)
     val scroll = rememberScrollState()
     LaunchedEffect(answer.length) { scroll.animateScrollTo(scroll.maxValue) }
-    val annotated = buildAnnotatedString {
-        append(answer)
-        withStyle(SpanStyle(color = b.accent)) { append("▌") }
-    }
     PhaseCardScaffold(gradient, "04 · Responding", labelInk, pill = "Streaming") {
-        androidx.compose.material3.Text(
-            annotated,
-            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll),
-            fontFamily = Dossier.fonts.inter,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            lineHeight = 18.5.sp,
-            letterSpacing = (-0.2).sp,
-            color = b.onTeal,
-        )
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalMarkdownTone provides MarkdownTone(
+                    ink = b.onTeal, soft = b.onTeal.copy(alpha = 0.82f), dim = b.onTeal.copy(alpha = 0.62f),
+                    codeBackground = Color(0x3D000000), codeBar = Color(0x52000000), codeCell = Color(0x2E000000),
+                    divider = b.onTeal.copy(alpha = 0.18f),
+                ),
+            ) {
+                com.pricealert.dossier.ui.ai.MarkdownContent(answer.ifBlank { "Preparing the next step…" })
+            }
+            androidx.compose.material3.Text("▌", color = b.accent)
+        }
     }
 }
 

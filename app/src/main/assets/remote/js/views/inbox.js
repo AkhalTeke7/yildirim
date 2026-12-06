@@ -7,7 +7,7 @@
  */
 
 import { api } from '../api.js';
-import { button, el, mono, pill, render, sectionLabel, state } from '../ui.js';
+import { confirmAction, button, el, mono, pill, render, sectionLabel, state } from '../ui.js';
 import { ADMIN_WORKER_ORIGIN, articleModal, parseArticle, workerImageSrc } from './inbox-article.js';
 import { direction, excerpt, levelLabel, levelTone, timeText } from '../inbox-format.js';
 
@@ -62,7 +62,9 @@ export default async function inboxView(ctx, container, feature) {
             disabled: !view.unread,
             onClick: () => act(() => api.post('/api/inbox/read', { all: true })),
           }),
-          button('Clear', { variant: 'quiet', icon: 'trash', onClick: () => act(() => api.del('/api/inbox')) }))),
+          button('Delete all', { variant: 'quiet', icon: 'trash', disabled: !items.length, onClick: async () => {
+            if (await confirmAction({ title: 'Delete all announcements?', message: 'All messages will be removed from your inbox. This cannot be undone.', confirmLabel: 'Delete all' })) await act(() => api.del('/api/inbox'));
+          } }))),
       el('div', { class: 'inbox-list' }, items.map(card)));
     if (focusedId) [...page.querySelectorAll('.inbox-card')]
       .find((node) => node.dataset.inboxId === focusedId)?.focus({ preventScroll: true });

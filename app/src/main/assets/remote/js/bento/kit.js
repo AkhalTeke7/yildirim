@@ -651,7 +651,7 @@ export function field(opts = {}) {
   }
   if (opts.control) text.appendChild(opts.control);
   if (opts.hint) text.appendChild(el('span', { class: 'b-field__hint', text: opts.hint }));
-  wrap.appendChild(el('span', { class: 'b-field__badge' }, icon(badge, opts.badgeSize || 34)));
+  wrap.appendChild(el('span', { class: 'b-field__badge' }, icon(badge, opts.badgeSize || 34, { bare: !!opts.plainIcon })));
   wrap.appendChild(text);
   if (opts.key) wrap.appendChild(el('span', { class: 'b-field__key', text: opts.key }));
   if (opts.chevron) wrap.appendChild(el('span', { class: 'b-field__chev' }, icon('chevd', 30, { bare: false })));

@@ -15,7 +15,8 @@ assert '!replayInput && interval != snapshot.interval' in route
 screen = read('java/com/pricealert/dossier/ui/markets/MarketsScreen.kt')
 assert screen.count('rememberReplaySnapshot(snapshot, replayState, primary = index == 0)') == 2
 assert screen.count('replay = replayState,') == 2
-assert screen.count('.align(Alignment.BottomCenter)') >= 2
+assert 'A sibling of the capture/plot, not an overlay' in screen
+assert 'The weighted chart above shrinks to make room for this footer.' in screen
 assert 'vm.setCandles(snapshot.candles, if (snapshot.status == "Replay") "replay" else "live")' in screen
 assert 'replay: ChartReplayState?,' in screen
 print('OK — revealed replay bars feed per-pane studies; source labels/storage scopes and bottom native transports are wired')

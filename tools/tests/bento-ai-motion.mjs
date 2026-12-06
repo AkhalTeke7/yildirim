@@ -93,6 +93,15 @@ assert(thinkingCard, 'the thinking card stays mounted underneath');
 assert(thinkingCard.classList.contains('is-covered'), 'the covered card is dimmed/inset');
 assert(parseFloat(thinkingCard.style.left) >= 8, 'covered card is inset from the edge, left=' + thinkingCard.style.left);
 assert.equal(root.querySelector('.b-ai-deck__answer-text')?.textContent, 'Hello! Gold holds above 3,500.');
+emit('ai.delta', { skillId: 'market-analyst', runId: 'r1', text: '\n\n## Readable now\n**Strong trend**\n\n```pine\nplot(close)\n```\n' });
+assert(root.querySelector('.b-ai-deck__answer-text h2'), 'headings render during streaming');
+assert(root.querySelector('.b-ai-deck__answer-text strong'), 'emphasis renders during streaming');
+assert(root.querySelector('.b-ai-deck__answer-text pre'), 'ordinary code renders during streaming');
+for (const text of ['```t', 'ool {"tool":"create_test_indicator","args":{"code":"secret']) {
+ emit('ai.delta', { skillId: 'market-analyst', runId: 'r1', text });
+ assert(!root.querySelector('.b-ai-deck__answer-text').textContent.includes('create_test_indicator'), 'partial tool protocol is never printed');
+}
+
 
 // --- Turn completes: deck gone, plain Bento chat remains ---------------
 await sleep(250);

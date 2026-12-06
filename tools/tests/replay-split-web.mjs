@@ -109,6 +109,8 @@ const replayButton = [...root.querySelectorAll('button')].find((node) => node.ge
 assert(replayButton, 'the rail offers the replay');
 replayButton.click();
 assert(capturedHost, 'the replay dialog received its host');
+assert.equal(capturedHost.overlay.parentElement.className, 'chart-body', 'one shared footer belongs to the whole workspace');
+assert.equal(capturedHost.overlay.closest('.chart'), null, 'replay controls never belong to a single pane');
 
 capturedHost.candlesAt = async (minutes) => {
   askedMinutes.push(minutes);

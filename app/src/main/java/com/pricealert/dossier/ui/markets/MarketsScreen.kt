@@ -1843,18 +1843,6 @@ private fun MarketCard(
                     },
                 )
 
-                if (replaying && replay != null) {
-                    // Compact bottom transport: progress, play/pause, one bar.
-                    ReplayOverlay(
-                        state = replay,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
-                        // Send to journal — same sheet the chart rail uses; during a replay
-                        // it files the replay candles with the REPLAY label.
-                        onSendToJournal = openJournalSheet,
-                    )
-                }
                 // The tool rail that the pencil opens floats over the plot's left
                 // edge, in the card exactly as in the full window.
                 if (toolsOpen) {
@@ -1979,6 +1967,15 @@ private fun MarketCard(
                     }
                 }
             }
+        }
+        // A sibling of the capture/plot, not an overlay: reserve real space
+        // below the time axis in single and split layouts.
+        if (replaying && replay != null) {
+            ReplayOverlay(
+                state = replay,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                onSendToJournal = openJournalSheet,
+            )
         }
         },
     )
@@ -3315,7 +3312,10 @@ private fun FullscreenChartDialog(
                     window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
                         View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                        View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 }
                 window.setBackgroundDrawable(ColorDrawable(bgArgb))
                 // NO_LIMITS can make the window's frame extend past the physical
@@ -3326,7 +3326,8 @@ private fun FullscreenChartDialog(
                 )
                 @Suppress("DEPRECATION")
                 window.addFlags(
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                         WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
                         WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
                 )
@@ -3353,6 +3354,9 @@ private fun FullscreenChartDialog(
                 // cheap no-op, while still fixing any OEM that resets the frame.
                 val attrs = window.attributes
                 var frameChanged = false
+                // Do not inherit a floating dialog's offset after rotation on OEM ROMs.
+                if (attrs.x != 0) { attrs.x = 0; frameChanged = true }
+                if (attrs.y != 0) { attrs.y = 0; frameChanged = true }
                 if (attrs.width != WindowManager.LayoutParams.MATCH_PARENT) {
                     attrs.width = WindowManager.LayoutParams.MATCH_PARENT; frameChanged = true
                 }
@@ -3590,15 +3594,6 @@ private fun FullscreenChartDialog(
                         // strip the elapsed and the todo tools leave free, and it
                         // scrolls on its own so the clear action is never cut off by
                         // the gesture bar.
-                        if (replay != null) {
-                            ReplayOverlay(
-                                state = replay,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
-                                onSendToJournal = onSendToJournal,
-                            )
-                        }
                         if (toolsOpen) {
                             ChartToolRail(
                                 tool = localTool,
@@ -3639,7 +3634,9 @@ private fun FullscreenChartDialog(
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .then(bottomInsets)
-                                .padding(start = 14.dp, bottom = 34.dp),
+                                // The open rail starts at 10dp and occupies 48dp. Keep
+                                // its close tile outside that hit area, with a clear gap.
+                                .padding(start = if (toolsOpen) 76.dp else 14.dp, bottom = 34.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (b != null) {
@@ -3720,6 +3717,16 @@ private fun FullscreenChartDialog(
                             }
                         }
                     }
+                }
+                // The weighted chart above shrinks to make room for this footer.
+                // Drawing buttons remain inside the plot and cannot cover it.
+                if (replay != null) {
+                    ReplayOverlay(
+                        state = replay,
+                        modifier = Modifier.fillMaxWidth().then(bottomInsets)
+                            .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        onSendToJournal = onSendToJournal,
+                    )
                 }
                 if (alertArmed) {
                     Row(

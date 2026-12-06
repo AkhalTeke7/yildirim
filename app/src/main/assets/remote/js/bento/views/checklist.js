@@ -97,8 +97,8 @@ function groupArt(index) {
     // 3 · the risk gauge
     2: [
       line('M80 180A90 90 0 0 1 260 180', { 'stroke-opacity': '.22', 'stroke-width': 16 }),
-      line('M80 180A90 90 0 0 1 118 106', { 'stroke-opacity': '.5', 'stroke-width': 16 }),
-      line('M170 180 208 112', { 'stroke-opacity': '.7', 'stroke-width': 4 }),
+      line('M80 180A90 90 0 0 1 215 102.058', { 'stroke-opacity': '.5', 'stroke-width': 16 }),
+      line('M170 180 208 114.182', { 'stroke-opacity': '.7', 'stroke-width': 4 }),
       svgEl('circle', { cx: 170, cy: 180, r: 9, fill: 'currentColor', 'fill-opacity': '.75' }),
     ],
     // 4 · targets
@@ -427,12 +427,13 @@ export default async function checklistView(ctx) {
     const setupField = input({
       value: setup,
       label: 'Plan title',
+      icon: 'pencil', plainIcon: true, badgeSize: 22,
       placeholder: 'Plan the trade',
       maxlength: 80,
       onInput: (value) => { setup = value; },
     });
     const plan = el('div', { class: 'b-plan-editor' },
-      el('section', { class: 'b-plan-editor__setup' }, label('Plan title'), setupField),
+      el('section', { class: 'b-plan-editor__setup' }, setupField),
       btn('Save title', { class: 'b-plan-editor__save', onClick: async () => {
         const answer = await send({ setup: setup.trim() || 'Plan the trade' }, 'Plan saved');
         if (answer.ok) sheetUi.close();
@@ -446,15 +447,15 @@ export default async function checklistView(ctx) {
       id: group.id, title: group.title,
       items: (group.items || []).map((item) => ({ id: item.id, label: item.label })), draft: '',
     }));
-    const sheetUi = openSheet({ eyebrow: 'Checklist', title: 'The questions', body: el('div', { class: 'b-stack' }) });
+    const sheetUi = openSheet({ eyebrow: 'Checklist', title: 'Edit plan', body: el('div', { class: 'b-stack b-check-editor' }) });
     const root = sheetUi.body.firstElementChild;
     const nextId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     function repaint() {
       const newGroup = input({ label: 'New group', placeholder: 'Psychology' });
       render(root,
         hint('Organise the checks you want to answer before entering a trade.'),
-        ...rows.map((group, groupIndex) => tile({ wide: true, pad: 'lg', class: 'b-question-editor' },
-          el('div', { class: 'b-question-editor__heading' }, icon(glyphFor(groupIndex), 22, { bare: true }), label(`Group ${groupIndex + 1}`)),
+        ...rows.map((group, groupIndex) => el('details', { class: 'b-question-editor', open: group.expanded ?? groupIndex === 0, onToggle: (event) => { group.expanded = event.currentTarget.open; } },
+          el('summary', { class: 'b-question-editor__heading' }, icon(glyphFor(groupIndex), 22, { bare: true }), el('span', { text: group.title || `Group ${groupIndex + 1}` }), mono(`${group.items.length} checks`)),
           input({ value: group.title, label: 'Group name', icon: 'folder', badgeSize: 22, onInput: (value) => { group.title = value.slice(0, 60); } }),
           ...group.items.map((item, index) => el('div', { class: 'b-question-editor__row' },
             input({ value: item.label, label: `Question ${index + 1}`, icon: 'check', badgeSize: 22, onInput: (value) => { item.label = value.slice(0, 60); } }),
@@ -463,6 +464,7 @@ export default async function checklistView(ctx) {
             onInput: (value) => { group.draft = value.slice(0, 60); } }),
           btn('Add question', { sm: true, icon: 'plus', onClick: () => {
             if (!group.draft.trim()) return;
+            if (rows.reduce((n, row) => n + row.items.length, 0) >= (sheet.limit || 40)) { ctx.toast('Maximum number of questions reached', { tone: 'error' }); return; }
             group.items.push({ id: nextId('u'), label: group.draft.trim() });
             group.draft = '';
             repaint();
@@ -475,7 +477,8 @@ export default async function checklistView(ctx) {
         continuous(newGroup, btn('Add group', { sm: true, icon: 'plus', onClick: () => {
           const title = newGroup.value.trim();
           if (!title) return;
-          rows.push({ id: nextId('g'), title, items: [], draft: '' });
+          if (rows.length >= (sheet.groupLimit || 20)) { ctx.toast('Maximum number of groups reached', { tone: 'error' }); return; }
+          rows.push({ id: nextId('g'), title, items: [], draft: '', expanded: true });
           repaint();
         } })),
         btn('Save list', { icon: 'check', wide: true, onClick: async () => {

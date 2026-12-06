@@ -58,8 +58,8 @@ data class AiTurnResult(
  *
  * It used to live inside `AiViewModel.send()`. It moved here unchanged so the AI
  * screen and the Remote Access web console run the *same* turn: same provider
- * selection, same three-round tool budget, same `draft_alert` rule (the model
- * proposes, a human saves), and the same `ai_messages` rows — which is why a
+ * selection, same three-round tool budget, same alert permission rules (drafts need Save;
+ * direct creation needs an explicit user request), and the same `ai_messages` rows — which is why a
  * conversation started in a browser shows up in the app's AI thread.
  */
 class AiChatRunner(private val app: PriceAlertApp) {
@@ -122,10 +122,15 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val marker = AiAttachments.historyMarker(attachments)
         val stored = if (marker.isBlank()) effectivePrompt else (effectivePrompt + "\n\n" + marker).trim()
         dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = stored, time = clock()))
-        val systemPrompt = skill.systemPrompt + AppGuide.systemContext() + LocalTools.systemPromptAddon()
+        val allowAlertWrite = AiAlertIntent.requestsCreation(text)
+        val systemPrompt = skill.systemPrompt + AppGuide.systemContext() + LocalTools.systemPromptAddon() +
+            if (allowAlertWrite) "\nThe user explicitly requested actual alert creation. Use create_alert when the exact tracked pair and target are known; otherwise ask for the missing details. Do not merely explain Save or claim that you lack this tool. Only created=true confirms a saved alert."
+            else ""
         var rounds = 0
         var lastAnswer = ""
         var indicatorInstalled = false
+        var toolSummary = ""
+        var createdAlertId: String? = null
         val allowIndicatorWrite = AiIndicatorValidation.userRequestedIndicator(text)
 
         while (rounds < maxRounds) {
@@ -183,6 +188,11 @@ class AiChatRunner(private val app: PriceAlertApp) {
 
             val full = builder.toString()
             val call = LocalTools.parse(full)
+            if (call == null && ToolProtocol.attempted(full)) {
+                val error = "The model returned an invalid tool command; it was not executed. Please retry."
+                dao.insert(AiMessageEntity(skillId = skillId, role = "assistant", content = error, time = clock()))
+                return AiTurnResult(skillId, error, proposals, error)
+            }
             val cleanText = LocalTools.stripToolFence(full)
             if (cleanText.isNotBlank()) {
                 lastAnswer = cleanText
@@ -196,22 +206,51 @@ class AiChatRunner(private val app: PriceAlertApp) {
                 )
             }
             if (call == null || rounds == maxRounds - 1) {
+                val fallback = when {
+                    call != null -> "The tool-call limit was reached. This last command was not executed."
+                    cleanText.isBlank() && toolSummary.isNotBlank() -> toolSummary
+                    else -> ""
+                }
+                if (fallback.isNotBlank()) {
+                    lastAnswer = fallback
+                    dao.insert(AiMessageEntity(skillId = skillId, role = "assistant", content = fallback, time = clock()))
+                }
                 return AiTurnResult(skillId, lastAnswer, proposals)
             }
             rounds++
 
-            if (call.name == "draft_alert") {
+            onEvent(AiTurnEvent.Tool(call.name))
+            if (call.name == "draft_alert" || call.name == "create_alert") {
                 val proposal = buildProposal(call)
                 if (proposal == null) {
                     dao.insert(
                         AiMessageEntity(
                             skillId = skillId,
                             role = "tool",
-                            content = "Tool error: draft_alert needs a valid tracked pair and a numeric level. " +
+                            content = "Tool error: alert needs a valid tracked pair, positive numeric level and supported direction. " +
                                 "Fix the call (pair must match the tracked list exactly) or answer normally.",
                             time = clock(),
                         )
                     )
+                    continue
+                }
+                if (call.name == "create_alert") {
+                    val result = when {
+                        !allowAlertWrite -> org.json.JSONObject().put("error", "No explicit alert-creation permission in the user's current message. Ask for confirmation or use draft_alert.")
+                        createdAlertId != null -> org.json.JSONObject().put("error", "An alert was already created in this turn. Do not create duplicates.").put("id", createdAlertId)
+                        else -> {
+                            val saved = AlertFactory.create(app, proposal.pair, proposal.level, proposal.note, proposal.channel,
+                                triggerDirection = proposal.direction)
+                            saved.fold(onSuccess = { alert ->
+                                createdAlertId = alert.id
+                                org.json.JSONObject().put("created", true).put("id", alert.id).put("pair", alert.pair)
+                                    .put("target", alert.target).put("direction", alert.state).put("channel", alert.channel)
+                            }, onFailure = { error -> org.json.JSONObject().put("error", error.message ?: "Alert could not be created") })
+                        }
+                    }
+                    toolSummary = if (result.optBoolean("created")) "Alert created and armed: ${proposal.pair} @ ${proposal.level} · ${proposal.direction} · ${proposal.channel}. No Save action is required."
+                        else "Alert was not created: ${result.optString("error")}"
+                    dao.insert(AiMessageEntity(skillId = skillId, role = "tool", content = "create_alert: $result", time = clock()))
                     continue
                 }
                 proposals += proposal
@@ -227,11 +266,18 @@ class AiChatRunner(private val app: PriceAlertApp) {
                 continue
             }
 
-            onEvent(AiTurnEvent.Tool(call.name))
             val result = if (call.name == LocalTools.INDICATOR_TOOL && indicatorInstalled) {
                 org.json.JSONObject().put("error", "An indicator was already installed in this turn; do not create duplicates.")
             } else withContext(Dispatchers.IO) { app.aiTools.execute(call, allowIndicatorWrite) }
             if (call.name == LocalTools.INDICATOR_TOOL && result.optBoolean("installed")) indicatorInstalled = true
+            if (call.name == LocalTools.INDICATOR_TOOL) {
+                toolSummary = if (result.optBoolean("installed")) {
+                    "Indicator created, tested and attached to ${result.optString("symbol")} · ${result.optString("interval")} " +
+                        "on ${result.optInt("barsEvaluated")} candles. This execution test is not a strategy backtest. " +
+                        "Warnings: ${result.optJSONArray("warnings") ?: "[]"}"
+                } else "Indicator was not installed. ${result.optString("error").ifBlank { "The test did not succeed." }}"
+            }
+
             dao.insert(
                 AiMessageEntity(
                     skillId = skillId,
@@ -258,7 +304,8 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val channel = args.optString("channel").ifBlank { "Phone" }
             .let { if (it in AlertFactory.CHANNELS) it else "Phone" }
         val note = args.optString("note").trim().take(500)
-        val direction = args.optString("direction").trim().ifBlank { "target" }
+        val direction = args.optString("direction").trim().lowercase(Locale.ROOT).ifBlank { "target" }
+        if (direction !in setOf("target", "above", "below", "up", "down")) return null
         return AlertProposal(
             id = UUID.randomUUID().toString(),
             pair = pair,

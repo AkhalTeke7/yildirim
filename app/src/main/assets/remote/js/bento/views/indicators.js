@@ -1,3 +1,4 @@
+import { indicatorInputName, indicatorInputHelp } from '../../indicator-input-labels.js';
 import { region, renderWorkspace } from '../desktop.js';
 /**
  * Indicators & Pine — the shared library, per-chart attachments and interpreter.
@@ -101,7 +102,7 @@ export default async function indicatorsView(ctx) {
     const query = term.trim().toLocaleLowerCase();
     if (tab === 'chart') {
       const shown = attached.filter((item) => `${item.title || item.name || ''}`.toLocaleLowerCase().includes(query));
-      render(cardsHost, ...(shown.length ? shown.map(attachedCard) : [tile({ wide: true, pad: 'lg' },
+      render(cardsHost, ...(shown.length ? shown.map(attachedCard) : [tile({ wide: true, pad: 'sm', class: 'b-indicator-empty' },
         label(query ? 'No matching studies' : 'No studies on chart'),
         hint(query ? 'Try another search.' : 'Attach one from the library to draw it on the live chart.'))]),
       tile({ dashed: true, wide: true, pad: 'lg', class: 'b-indicator-add-library', click: () => { tab = 'library'; term = ''; paint(); } },
@@ -301,7 +302,7 @@ export default async function indicatorsView(ctx) {
         if (!spec.id || declared.has(spec.id)) continue;
         declared.add(spec.id);
         const kind = String(spec.kind || '').toUpperCase();
-        const title = spec.title || spec.id;
+        const title = indicatorInputName(spec.title || spec.id);
         const current = String(draftSettings[spec.id] ?? spec.default ?? '');
         if (kind === 'BOOL') {
           const control = toggle(current.toLowerCase() === 'true', (value) => { draftSettings[spec.id] = String(value); });
@@ -334,6 +335,10 @@ export default async function indicatorsView(ctx) {
             input({ type: numeric ? 'number' : 'text', value: current, label: title,
               onInput: (value) => { draftSettings[spec.id] = value; } })));
         }
+        const help = indicatorInputHelp(spec);
+        if (help) controls.at(-1).append(el('button', { type: 'button', class: 'b-indicator-help',
+          title: help, 'data-tip': help, 'aria-label': `About ${title}` }, '?'));
+        controls.at(-1).dataset.settingsGroup = spec.group || 'Inputs';
       }
       // Preserve values for declarations this interpreter cannot yet describe.
       for (const [key, value] of Object.entries(draftSettings)) {
@@ -341,7 +346,15 @@ export default async function indicatorsView(ctx) {
         controls.push(tile({ pad: 'sm' }, label(key),
           input({ value: String(value), mono: true, label: key, onInput: (next) => { draftSettings[key] = next; } })));
       }
-      render(controlsRoot, ...(controls.length ? controls : [hint('No declared inputs.')]));
+      const groups = new Map();
+      for (const control of controls) {
+        const name = control.dataset.settingsGroup || 'Saved values';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(control);
+      }
+      render(controlsRoot, ...(controls.length ? [...groups].map(([name, fields]) =>
+        el('section', { class: 'b-indicator-input-group', 'aria-label': name },
+          label(indicatorInputName(name)), el('div', { class: 'b-stack b-indicator-input-group__fields' }, ...fields))) : [hint('No declared inputs.')]));
     }
     paintInputs();
     const sheetUi = openSheet({ eyebrow: 'Attached study', title: item.title || item.name || 'Settings',

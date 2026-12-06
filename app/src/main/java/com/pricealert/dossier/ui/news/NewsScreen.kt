@@ -96,7 +96,7 @@ import java.util.TimeZone
  * server fetches the same week through the same [EventsApi] call and must not
  * invent its own country list.
  */
-internal const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
+internal val COUNTRIES = com.pricealert.dossier.data.local.CalendarCountries.codes.joinToString(",")
 
 class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as PriceAlertApp
@@ -457,7 +457,7 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     }
 
     val countries = remember(events) {
-        listOf("All") + events.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
+        listOf("All") + (COUNTRIES.split(",") + events.map { it.country }).filter { it.isNotBlank() }.distinct().sorted()
     }
     val isCurrentWeek = viewModel.isFollowingCalendar()
 
@@ -1149,13 +1149,13 @@ private fun ReleasedPill() {
         "RELEASED",
         Modifier
             .clip(Dossier.corner(999.dp))
-            .background(palette.red.copy(alpha = 0.14f))
-            .border(1.dp, palette.red.copy(alpha = 0.32f), Dossier.corner(999.dp))
+            .background(palette.up.copy(alpha = 0.14f))
+            .border(1.dp, palette.up.copy(alpha = 0.32f), Dossier.corner(999.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp),
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontSize = 8.sp,
         letterSpacing = 1.1.sp,
-        color = palette.red,
+        color = palette.up,
     )
 }
 
@@ -1204,7 +1204,7 @@ private fun utc4Clock(time: Long): String =
         .format(Date(time))
 
 /** Released = its time has passed AND it carries a real actual value (site parity). */
-private fun isReleased(event: EconEvent): Boolean {
+internal fun isReleased(event: EconEvent): Boolean {
     if (event.time > System.currentTimeMillis()) return false
     val actual = event.actual.trim()
     return actual.isNotEmpty() && actual != "-" && actual != "—" &&

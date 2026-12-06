@@ -1022,6 +1022,11 @@ fun BentoNewsScreen(
                         fontSize = 18.sp,
                         color = bentoInkForTile(),
                     )
+                    if (com.pricealert.dossier.ui.news.isReleased(event)) {
+                        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(bentoInkForTile().copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                            BentoMono("✓ Released", color = bentoInkForTile())
+                        }
+                    }
                     if (event.period.isNotBlank() || event.unit.isNotBlank()) {
                         BentoHint(listOf(event.period, event.unit).filter { it.isNotBlank() }.joinToString(" · "))
                     }
@@ -1068,8 +1073,10 @@ fun BentoNewsScreen(
     }
 
     if (countrySheet) {
+        var countrySearch by remember { mutableStateOf("") }
         BentoSheet("Country filter", "Weekly events", { countrySheet = false }) {
-            listOf("all" to "All countries", "US" to "United States (US)", "EU" to "Euro Area (EU)", "GB" to "United Kingdom (GB)", "JP" to "Japan (JP)", "AU" to "Australia (AU)", "CA" to "Canada (CA)", "CN" to "China (CN)").forEach { (code, label) ->
+            BentoInput(countrySearch, { countrySearch = it }, "Search countries", compact = true)
+            (listOf("all" to "All countries") + (com.pricealert.dossier.data.local.CalendarCountries.codes + events.map { it.country }).distinct().sorted().map { code -> code to if (code == "ERL") "Euro Area (EU)" else "${java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH)} ($code)" }).filter { (code, label) -> code.contains(countrySearch, true) || label.contains(countrySearch, true) }.forEach { (code, label) ->
                 BentoListRow(onClick = { country = code; countrySheet = false }) {
                     Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
                     if (country == code) BentoTickMark(size = 36.dp)
@@ -1294,11 +1301,11 @@ private fun DrawScope.checklistOrnamentBody(
             val dialTop = point(80f, 90f)
             val dialSize = Size(180f * sx, 180f * sy)
             val wire = Stroke(width = 16f * unit, cap = StrokeCap.Round)
-            // Trace the full upper semicircle like the SVG; the active arc ends
-            // at the same 118,106 point used by the web's gauge illustration.
+            // The active arc and the needle share the same -60 degree bearing,
+            // with one hub at (170, 180), matching both web gauge illustrations.
             drawArc(accent.copy(alpha = 0.22f), 180f, 180f, false, dialTop, dialSize, style = wire)
-            drawArc(accent.copy(alpha = 0.50f), 180f, 55f, false, dialTop, dialSize, style = wire)
-            drawLine(accent.copy(alpha = 0.70f), point(170f, 180f), point(208f, 112f), strokeWidth = 4f * unit, cap = StrokeCap.Round)
+            drawArc(accent.copy(alpha = 0.50f), 180f, 120f, false, dialTop, dialSize, style = wire)
+            drawLine(accent.copy(alpha = 0.70f), point(170f, 180f), point(208f, 114.182f), strokeWidth = 4f * unit, cap = StrokeCap.Round)
             drawCircle(accent.copy(alpha = 0.75f), radius = 9f * unit, center = point(170f, 180f))
         }
         // 4 · targets
@@ -1621,9 +1628,8 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     if (metaSheet) {
         var setupDraft by remember { mutableStateOf(state.setup.trim().ifBlank { "Plan the trade" }) }
         BentoSheet("Plan the trade", "Checklist", { metaSheet = false }) {
-            BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
-                BentoInput(setupDraft, { setupDraft = it.take(80) }, "Plan title", placeholder = "Plan the trade")
-            }
+            BentoInput(setupDraft, { setupDraft = it.take(80) }, "Plan title",
+                placeholder = "Plan the trade", icon = "pencil", compact = true, iconSize = 24.dp)
             BentoPillButton("Save title", {
                 viewModel.setPlan(view.pair, setupDraft.trim().ifBlank { "Plan the trade" }, view.timeframe)
                 metaSheet = false
@@ -1637,15 +1643,18 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
         var items by remember { mutableStateOf(state.items) }
         var drafts by remember { mutableStateOf(emptyMap<String, String>()) }
         var newGroup by remember { mutableStateOf("") }
-        BentoSheet("The questions", "Checklist editor", { editorOpen = false }) {
+        BentoSheet("Edit plan", "Checklist editor", { editorOpen = false }) {
             BentoHint("Organise the checks you want to answer before entering a trade.")
             groups.forEachIndexed { index, group ->
                 key(group.id) {
+                    var expanded by remember { mutableStateOf(index == 0 || items.none { it.group == group.id }) }
                     BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BentoGlyph(CHECKLIST_GLYPHS[index % CHECKLIST_GLYPHS.size], size = 22.dp, tint = b.accent, decorated = false)
-                            BentoLabel("Group ${index + 1}")
+                            Column(Modifier.weight(1f)) { BentoLabel(group.title.ifBlank { "Group ${index + 1}" }) }
+                            BentoLabel("${items.count { it.group == group.id }} checks ${if (expanded) "−" else "+"}")
                         }
+                        if (expanded) {
                         BentoInput(group.title, { title -> groups = groups.map { if (it.id == group.id) it.copy(title = title.take(PreTradeChecklist.MAX_LABEL)) else it } },
                             "Group name", icon = "folder", compact = true)
                         items.filter { it.group == group.id }.forEachIndexed { questionIndex, item ->
@@ -1669,6 +1678,7 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
                             groups = groups.filterNot { it.id == group.id }
                             items = items.filterNot { it.group == group.id }
                         }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "trash")
+                        }
                     }
                 }
             }
@@ -1891,7 +1901,7 @@ fun BentoAiScreen(
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         BentoTitleRow("Ask the market", right = {
-            BentoCircleButton("sliders", { onNavigate("settings/ai") }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
+            BentoPillButton("AI settings", { onNavigate("settings/ai") }, variant = BentoButtonVariant.QUIET, leadingIcon = "sliders")
         })
         if (notice != null) {
             BentoTileCard(wide = true, tone = BentoTone.LIME, pad = BentoPad.SMALL, onClick = { viewModel.clearNotice() }) {

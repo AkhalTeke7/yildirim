@@ -16,6 +16,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
+internal val LocalFullscreenPlot = staticCompositionLocalOf { false }
+
 private class ChartLayer {
     val entry = mutableStateOf<State<@Composable () -> Unit>?>(null)
 }
@@ -44,7 +46,11 @@ internal fun FullscreenChartLayer(content: @Composable () -> Unit) {
     val layer = LocalChartLayer.current
     // Keep route-scoped owners, theme, and density when rendering at the Activity root.
     val locals = currentCompositionLocalContext
-    val entry = rememberUpdatedState<@Composable () -> Unit> { CompositionLocalProvider(locals, content) }
+    val entry = rememberUpdatedState<@Composable () -> Unit> {
+        CompositionLocalProvider(locals) {
+            CompositionLocalProvider(LocalFullscreenPlot provides true, content = content)
+        }
+    }
     DisposableEffect(layer) {
         layer.entry.value = entry
         onDispose { if (layer.entry.value === entry) layer.entry.value = null }

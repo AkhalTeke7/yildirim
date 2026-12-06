@@ -70,8 +70,8 @@ if 'ChartBarsSelect(' in full_top or 'ChartIndicatorsChip(' in full_top or 'Char
     fail("FullscreenChartDialog must hide its secondary controls/OHLC strip")
 if 'Box(frameModifier.background(if (b != null) b.page else palette.bg))' not in full_body:
     fail("FullscreenChartDialog must cover the full window with an opaque background")
-if 'onFullscreenChange = { fullscreenChart = it }' not in markets:
-    fail("Fullscreen state must hide the underlying Markets page behind the dialog")
+if 'fullscreenChart) Modifier.pointerInput' in markets:
+    fail("The scrollable page must not carry a second fullscreen gesture lock")
 
 card_body = markets.split("// ── The card: mode 1 of three", 1)[1].split("    if (drawOpen) {", 1)[0]
 if card_body.rindex("PriceChart(") > card_body.index("ChartSegmentedPair("):

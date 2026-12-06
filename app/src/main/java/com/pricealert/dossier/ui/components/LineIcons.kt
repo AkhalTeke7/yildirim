@@ -61,6 +61,7 @@ object LineIconPaths {
         "fib" to listOf("M5 4h14", "M5 8h10", "M5 11h14", "M5 14h10", "M5 17h14", "M5 20h10"),
         "channel" to listOf("M4 14L19 5", "M5 20l15-9", "M4 14l1 6", "M19 5l1 6"),
         "columns" to listOf("M4 5h16v14H4z", "M12 5v14"),
+        "landscape" to listOf("M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z", "M17 11v7", "M5 5a6 6 0 0 1 9-1l2 2", "M16 2v4h-4"),
         "expand" to listOf("M9 4H4v5", "M15 4h5v5", "M15 20h5v-5", "M9 20H4v-5"),
         "text" to listOf("M5 6h14", "M12 6v13", "M9 19h6"),
         "longPosition" to listOf("M4 4h16v16H4z", "M4 13h16", "M12 11V6", "M9.5 8.5L12 6l2.5 2.5"),

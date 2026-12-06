@@ -36,7 +36,6 @@ import com.pricealert.dossier.ui.bento.rememberBentoViewModels
 import com.pricealert.dossier.ui.bento.bentoGateFor
 import com.pricealert.dossier.ui.bento.bentoRouteFor
 import com.pricealert.dossier.ui.bento.bentoSubtitleFor
-import com.pricealert.dossier.ui.bento.rememberBentoChartFullscreen
 import com.pricealert.dossier.ui.components.GrainOverlay
 import com.pricealert.dossier.ui.theme.Dossier
 
@@ -97,21 +96,13 @@ fun BentoAppScaffold(
         }
     }
 
-    // Two ways into a full-window chart: the route the trader can link to, and
-    // the expand button inside the card, which opens the very same dialog without
-    // changing the route. Both hide the brand header, because the header paints
-    // in the document below the dialog and showed through its top-left corner.
-    val chartFullscreen = rememberBentoChartFullscreen()
-    val hideShellChrome = currentRoute == "markets/fullscreen" || chartFullscreen
     fun sameSettingsFamily(from: String?, to: String?): Boolean =
         (from == "settings" || from?.startsWith("settings/") == true) &&
             (to == "settings" || to?.startsWith("settings/") == true)
 
     Box(Modifier.fillMaxSize().background(b.page)) {
         Column(Modifier.fillMaxSize().imePadding()) {
-            if (!hideShellChrome) {
-                BentoBrandHeader(bentoSubtitleFor(currentRoute), onMenu = { drawerOpen = true })
-            }
+            BentoBrandHeader(bentoSubtitleFor(currentRoute), onMenu = { drawerOpen = true })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 NavHost(
                     navController = nav,

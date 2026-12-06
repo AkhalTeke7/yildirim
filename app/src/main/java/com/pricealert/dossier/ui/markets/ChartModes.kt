@@ -455,7 +455,13 @@ internal fun ChartMarketSelect(
             )
             LineIcon("chevron", size = 13.dp, tint = palette.muted, modifier = Modifier.rotate(90f))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false; query = "" }) {
+        // Material's menu already scrolls its content; do not nest another
+        // scroll layout inside its unbounded content column.
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false; query = "" },
+            modifier = Modifier.heightIn(max = 400.dp),
+        ) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 DossierTextField(
                     value = query,
@@ -471,32 +477,30 @@ internal fun ChartMarketSelect(
                     meta.symbol.lowercase().contains(wanted) ||
                     meta.kind.name.lowercase().contains(wanted)
             }
-            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 340.dp)) {
-                val spotlight = remember { mutableStateOf(-1) }
-                shown.forEachIndexed { index, meta ->
-                    SpotlightDropdownMenuItem(
-                        index = index,
-                        spotlight = spotlight,
-                        text = {
-                            Text(
-                                meta.pair,
-                                fontFamily = Dossier.fonts.inter,
-                                fontSize = 13.sp,
-                                color = if (meta.pair == pair) palette.accent else palette.bone,
-                            )
-                        },
-                        onClick = { open = false; query = ""; onPick(meta) },
-                    )
-                }
-                if (shown.isEmpty()) {
-                    Text(
-                        "No matching instrument",
-                        fontFamily = Dossier.fonts.inter,
-                        fontSize = 12.sp,
-                        color = palette.muted,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
-                }
+            val spotlight = remember { mutableStateOf(-1) }
+            shown.forEachIndexed { index, meta ->
+                SpotlightDropdownMenuItem(
+                    index = index,
+                    spotlight = spotlight,
+                    text = {
+                        Text(
+                            meta.pair,
+                            fontFamily = Dossier.fonts.inter,
+                            fontSize = 13.sp,
+                            color = if (meta.pair == pair) palette.accent else palette.bone,
+                        )
+                    },
+                    onClick = { open = false; query = ""; onPick(meta) },
+                )
+            }
+            if (shown.isEmpty()) {
+                Text(
+                    "No matching instrument",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 12.sp,
+                    color = palette.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
             }
         }
     }

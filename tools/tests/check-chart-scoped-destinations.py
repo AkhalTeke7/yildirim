@@ -53,7 +53,7 @@ assert 'onOpenChartStyle = { onNavigate("chart-style") }' in trade
 assert "onOpenChartStyle: () -> Unit = {}," in markets  # BentoChartWorkspace + MarketCard
 assert "onOpenChartStyle = onOpenChartStyle," in markets  # BentoChartWorkspace -> MarketCard
 assert "ChartCommand.OPEN_STYLE -> openStyle()" in markets
-assert ".clickable { openStyle() }," in markets  # the chart's sliders button in Bento chrome
+assert 'ChartIconButton(icon = "sliders", contentDescription = "Chart appearance", onClick = { openStyle() })' in markets
 assert "onOpenAppearance = openStyle," in markets  # full-screen rail entry
 assert "private fun ChartLookDialog(" in markets  # Classic keeps its dialog
 

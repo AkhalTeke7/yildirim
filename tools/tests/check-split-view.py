@@ -146,7 +146,7 @@ if screen:
         "private data class PaneIndicators(",
         "private fun rememberPaneIndicators(index: Int, snapshot: ChartSnapshot): PaneIndicators",
         "private fun paneSnapshot(index: Int, primary: ChartSnapshot, extra: List<TradingViewChartFeed>): ChartSnapshot",
-        "paneIndicators += rememberPaneIndicators(index, snapshot)",
+        "paneIndicators += rememberPaneIndicators(index, rememberReplaySnapshot(snapshot, replayState, primary = index == 0))",
         "panes = paneUi,",
         "viewModel = focusedIndicators.vm",
     ):
@@ -183,7 +183,7 @@ if screen:
         if "ChartDrawings.decode(settings.chartDrawings, drawingKey)" not in pane:
             problems.append("MarketsScreen.kt: a pane must decode its own drawing sheet")
         # Alerts stay on the focused chart only: one alert line, one price source.
-        if "alertLine =" in pane:
+        if "alertLine =" in between(screen, "private fun RowScope.FeedPane(", "private fun RowScope.PaneChart("):
             problems.append("MarketsScreen.kt: extra panes must not carry the alert line")
         for needle in (
             "layers = paneUi?.layers.orEmpty()",
@@ -293,10 +293,9 @@ need(dialog, "if (paneLayout.count > 1) SplitChartGrid(", "MarketsScreen.kt / Fu
 need(dialog, "focused = focusedPane", "MarketsScreen.kt / FullscreenChartDialog")
 need(dialog, "onFocus = onFocusPane", "MarketsScreen.kt / FullscreenChartDialog")
 need(screen, "paneLayout = paneLayout,", "MarketsScreen.kt / fullscreen call site")
-# And the page behind the window must never stay hidden: the hide flag resyncs
-# from its own value, so a remember-key reset cannot leave a blank chart page.
-need(screen, "LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }", "MarketsScreen.kt")
-need(screen, "if (fullscreenChart) Modifier.pointerInput(Unit)", "MarketsScreen.kt")
+# Only the Activity root should intercept touches during fullscreen.
+need(screen, "FullscreenChartLayer {", "MarketsScreen.kt")
+assert "if (fullscreenChart) Modifier.pointerInput" not in screen
 
 # -------------------------------------------------------------------------- docs
 doc = read(ROOT / "docs/chart-split-view.md")

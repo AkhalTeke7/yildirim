@@ -40,12 +40,11 @@ assert "BentoChartWorkspace(\n            viewModel = viewModel," in bento
 assert "MarketCard(" in markets and "actions = viewModel.chartActions" in markets
 assert "enum class ChartCommand" in markets
 assert "fun requestChartCommand(action: ChartCommand)" in markets
-assert "LaunchedEffect(actions)" in markets, "commands must reach the card's own states"
-# Expanding the card must still hide the document's own header — now also for the
-# linked full-screen route, and without a second "Leave full mode" pill under an
-# already full-window dialog.
-assert "onFullscreenChange = { open ->" in bento and "chromeHidden = open" in bento
-assert "BentoChartFullscreenReporter()" in bento
+assert "LaunchedEffect(actions, market.symbol)" in markets, "commands must reach the card's own states"
+# Both entry points use the Activity layer; the embedded page remains scrollable
+# and does not keep a duplicate visibility flag for the linked route.
+assert "FullscreenChartLayer {" in markets and "initialFullscreen = fullscreen" in bento
+assert "chromeHidden" not in markets_fn
 assert "Leave full mode" not in bento
 
 # --------------------------------------------------- the one-by-one feature audit
@@ -57,7 +56,7 @@ checks = {
     ),
     "drawing tools rail (pinned, trend, rect, levels, position, undo/redo, trash)": (
         "internal fun ChartToolRail(" in modes
-        and ".clickable { toolsOpen = !toolsOpen }" in markets
+        and "onClick = { toolsOpen = !toolsOpen }" in markets
         and "ChartCommand.OPEN_TOOLS -> toolsOpen = true" in markets
     ),
     "alert line armed on the chart, tap/drag to place the price": (
@@ -88,7 +87,7 @@ checks = {
         # every chart appearance entry in Bento navigates to "chart-style".
         'onOpenChartStyle = { onNavigate("chart-style") }' in bento
         and "ChartCommand.OPEN_STYLE -> openStyle()" in markets
-        and ".clickable { openStyle() }" in markets
+        and "onClick = { openStyle() }" in markets
         and "onOpenAppearance = openStyle," in markets
         and "private fun ChartLookDialog(" in markets  # Classic keeps its dialog
     ),

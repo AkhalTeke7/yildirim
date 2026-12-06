@@ -51,6 +51,11 @@ export function createEquityChart(model, onOpen) {
   const chart = svgEl('svg', { class: 'b-equity__svg', role: 'group', 'aria-label': 'Cumulative realised P and L by trade' });
   const tip = el('div', { class: 'b-equity__tooltip', 'aria-hidden': 'true' });
   tip.inert = true;
+  tip.addEventListener('wheel', event => {
+    event.stopPropagation();
+    if (!event.target.closest('.b-equity__trade-list')) event.preventDefault();
+  }, { passive: false });
+
   plot.append(chart, tip);
   const axis = el('div', { class: 'b-equity__dates', 'aria-hidden': 'true' });
   const root = el('div', { class: 'b-equity' }, plot, axis);
@@ -70,15 +75,13 @@ export function createEquityChart(model, onOpen) {
     const { x, y } = coords[index];
     guide?.setAttribute('x1', x); guide?.setAttribute('x2', x); guide?.removeAttribute('visibility');
     const item = points[index], daily = grouped(item.date), last = daily[daily.length - 1];
-    const shown = daily.length <= 5 || daily.slice(0, 5).includes(item) ? daily.slice(0, 5) : [...daily.slice(0, 4), item];
     const dailyTotal = daily.reduce((sum, p) => sum + (p.value ?? 0), 0);
     tip.replaceChildren(
       el('div', { class: 'b-equity__tooltip-head' }, el('span', { text: item.date || 'Date unavailable' }), el('span', { text: `${daily.length} ${daily.length === 1 ? 'trade' : 'trades'}` })),
-      ...shown.map(p => el('button', { type: 'button', class: `b-equity__trade${p === item ? ' is-active' : ''}`, onClick: () => onOpen(p.trade, p.rank) },
+      el('div', { class: 'b-equity__trade-list', tabindex: '0', role: 'region', 'aria-label': 'Trades for this day' }, ...daily.map(p => el('button', { type: 'button', class: `b-equity__trade${p === item ? ' is-active' : ''}`, onClick: () => onOpen(p.trade, p.rank) },
         el('span', { class: `b-equity__result is-${p.outcome.toLowerCase()}`, text: p.outcome === 'WIN' || p.outcome === 'LOSS' ? p.outcome : '—' }),
         el('span', { class: 'b-equity__trade-info' }, el('strong', { text: p.trade.pair || '—' }), el('small', { text: `#${p.rank ?? '—'} · ${String(p.trade.direction || '—').toUpperCase()}` })),
-        el('strong', { text: p.value === null ? '—' : formatRealisedPnl(p.trade) }))),
-      ...(daily.length > shown.length ? [el('div', { class: 'b-equity__more', text: `+${daily.length - shown.length} more` })] : []),
+        el('strong', { text: p.value === null ? '—' : formatRealisedPnl(p.trade) })))),
       el('div', { class: 'b-equity__tooltip-foot' }, el('span', { text: `DAY ${pct(dailyTotal)}` }), el('span', { text: `TOTAL ${pct(last.cumulative)}` })));
     tip.inert = false;
     tip.setAttribute('aria-hidden', 'false');
@@ -89,6 +92,23 @@ export function createEquityChart(model, onOpen) {
     const tipWidth = Math.min(270, Math.max(0, width - 8));
     const gap = 14;
     tip.style.width = `${tipWidth}px`;
+    const tradeList = tip.querySelector('.b-equity__trade-list');
+    if (daily.length > 5) {
+      const rows = [...tradeList.children];
+      const firstFiveHeight = rows.slice(0, 5).reduce((sum, row) =>
+        sum + row.getBoundingClientRect().height + (parseFloat(getComputedStyle(row).marginTop) || 0), 0);
+      tradeList.style.maxHeight = `${firstFiveHeight || 280}px`;
+    }
+    // Contain wheel scrolling even at the list's first/last row. Never scroll
+    // the underlying journal when a trader tries to scroll this panel.
+    tradeList.addEventListener('wheel', event => {
+      event.stopPropagation();
+      if ((event.deltaY < 0 && tradeList.scrollTop <= 0) ||
+          (event.deltaY > 0 && tradeList.scrollTop + tradeList.clientHeight >= tradeList.scrollHeight) || event.deltaX) {
+        event.preventDefault();
+      }
+    }, { passive: false });
+
     const right = width - x - gap, left = x - gap;
     if (right >= tipWidth || left >= tipWidth) {
       tip.style.left = `${right >= tipWidth ? x + gap : x - gap - tipWidth}px`;
@@ -103,6 +123,11 @@ export function createEquityChart(model, onOpen) {
       const h = Math.min(tip.scrollHeight || 200, available);
       tip.style.left = `${Math.max(4, Math.min(width - tipWidth - 4, x - tipWidth / 2))}px`;
       tip.style.top = `${useBelow ? y + gap : y - gap - h}px`;
+    }
+    const selectedRow = tradeList.querySelector('.is-active');
+    if (selectedRow) {
+      const listBounds = tradeList.getBoundingClientRect(), rowBounds = selectedRow.getBoundingClientRect();
+      if (rowBounds.bottom > listBounds.bottom) tradeList.scrollTop += rowBounds.bottom - listBounds.bottom;
     }
   };
   const open = index => { if (points[index]) onOpen(points[index].trade, points[index].rank); };

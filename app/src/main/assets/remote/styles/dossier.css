@@ -4140,14 +4140,13 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .chart-card .chart-body { grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
 .chart-card .chart-body > .chart-tool-sidebar { grid-column: 1; grid-row: 1; align-self: stretch; min-height: 0; }
 .chart-card .chart-body > .chart-grid { grid-column: 2; grid-row: 1; min-width: 0; }
-/* Equal outer tracks keep favourites at the true command-row centre, even
-   when interval controls and action buttons have different widths. */
-.chart-card.chart-card--split .chart-commandbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; }
+/* Centre favourites in the available gap between intervals and actions. */
+.chart-card.chart-card--split .chart-commandbar { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px; }
 .chart-card.chart-card--split .chart-commandbar > .chart-topbar { grid-column: 1; grid-row: 1; min-width: 0; }
 .chart-card.chart-card--split .chart-commandbar > .chart-pinned-tools-dock { grid-column: 2; grid-row: 1; }
 .chart-card.chart-card--split .chart-commandbar > .chart-controls { grid-column: 3; grid-row: 1; justify-self: end; min-width: 0; max-width: 100%; }
 .chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { margin-inline: auto; overflow-x: auto; }
-@media (max-width: 1200px) {
+@media (max-width: 900px) {
   .chart-card.chart-card--split .chart-commandbar { grid-template-columns: minmax(0, 1fr) auto; }
   .chart-card.chart-card--split .chart-commandbar > .chart-controls { grid-column: 2; }
   .chart-card.chart-card--split .chart-commandbar > .chart-pinned-tools-dock { grid-column: 1 / -1; grid-row: 2; }
@@ -4222,9 +4221,9 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .chart-instrument__option small { color: var(--muted); font-size: 10px; }
 .chart-instrument__option:is(:hover,:focus-visible,[aria-selected='true']) { background: var(--panel-2); outline-offset: -2px; }
 .chart-instrument__picker > select[hidden] { display: none; }
-/* In split mode favourites wrap rather than cutting the final tool in half. */
-.chart-card--split .chart-pinned-tools-dock { overflow: visible; }
-.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { flex-wrap: wrap; justify-content: center; overflow: visible; padding: 8px; }
+/* Keep favourites on one line; overflow scrolls inside the available gap. */
+.chart-card--split .chart-pinned-tools-dock { overflow: hidden; }
+.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; padding: 8px; }
 
 /* Keep the table formatting context: display:block shrinks RTL columns to one side. */
 .msg-text .markdown table, .msg-text table { display: table; width: 100%; margin: 0; }

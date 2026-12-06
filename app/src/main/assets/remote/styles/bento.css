@@ -5240,3 +5240,9 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-indicator-cards { align-content: start; }
 .b-chart-indicator-panel { bottom: auto; max-height: 84dvh; }
 .b-indicator-help { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--hairline); color: var(--ink-soft); background: var(--surface-2); cursor: help; }
+
+/* Day tooltip: fixed summary chrome and a scroll-contained list of all trades. */
+.b-equity__tooltip { display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: contain; }
+.b-equity__tooltip-head, .b-equity__tooltip-foot { flex: 0 0 auto; }
+.b-equity__trade-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; }
+.b-equity__trade-list:focus-visible { outline: 2px solid #6540ee; outline-offset: -2px; border-radius: 8px; }

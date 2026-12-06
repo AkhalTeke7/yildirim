@@ -943,7 +943,8 @@ p { margin: 0; }
   display: flex;
   align-items: center;
   gap: 13px;
-  flex: 1 1 220px;
+  /* Fields must not acquire a 220px vertical basis in column forms. */
+  flex: 0 1 auto;
   min-width: 0;
   min-height: 74px;
   padding: 11px 16px 11px 11px;
@@ -3149,7 +3150,10 @@ body { font-size: 16px; }
 /* Replay calendar and 24-hour clock: the actual picker is drawn in the kit,
    while its values remain the fixed UTC−5 civil values expected by HistData. */
 .b-replay-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; position: relative; z-index: 6; margin: 2px 0 12px; }
-.b-replay-help { position: relative; display: inline-flex; align-items: center; }
+/* Anchor to the full title row, not to the tiny button at its far edge. */
+.b-replay-help { position: static; display: inline-flex; align-items: center; flex: none; }
+.b-replay-title-row { min-width: 0; }
+.b-replay-title-row > .b-title { min-width: 0; overflow-wrap: anywhere; }
 .b-replay-help__btn {
   display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
   border-radius: 50%; border: 1.5px solid var(--hairline-strong);
@@ -3161,18 +3165,20 @@ body { font-size: 16px; }
   transform: scale(1.05);
 }
 .b-replay-help__popover {
-  position: absolute; top: calc(100% + 10px); inset-inline-start: 0; z-index: 40;
-  width: min(360px, calc(100vw - 44px)); padding: 14px 16px; border-radius: 22px;
+  position: absolute; top: 100%; inset-inline-end: 0; inset-inline-start: auto; z-index: 40;
+  box-sizing: border-box; width: min(360px, 100%); max-width: 100%;
+  max-height: min(420px, 60dvh); overflow-y: auto; overflow-wrap: anywhere;
+  padding: 14px 16px; border-radius: 22px;
   border: 1px solid var(--hairline-strong); background: var(--surface);
   box-shadow: 0 20px 48px rgba(0, 0, 0, .55);
-  display: grid; gap: 8px;
+  display: none; gap: 8px;
   opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px);
   transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
 }
 .b-replay-help:hover .b-replay-help__popover,
 .b-replay-help:focus-within .b-replay-help__popover,
 .b-replay-help.is-open .b-replay-help__popover {
-  opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0);
+  display: grid; opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0);
 }
 .b-replay-help__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--hairline); }
 .b-replay-help__close {
@@ -5134,3 +5140,103 @@ html[data-bento-ui='bento'] .chart-text-editor__close:focus-visible { outline: 2
 .b-replay-transport__status { font-size: 9px; color: var(--ink-dim); }
 .b-replay-transport__status > summary { cursor: pointer; }
 .b-replay-transport__status[open] { flex-basis: 100%; }
+
+.b-replay-panel .b-btn.b-replay-play { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 700; }
+.b-replay-panel .b-btn.b-replay-play:disabled { opacity: .55; }
+
+/* Bento plan editor keeps its rounded surfaces, without a wall of inputs. */
+.b-check-editor { gap: 12px; min-width: 0; }
+.b-check-editor .b-question-editor { display: block; min-width: 0; padding: 0 18px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); }
+.b-question-editor > summary { cursor: pointer; padding-block: 18px; color: var(--ink); overflow-wrap: anywhere; }
+.b-question-editor > summary > span { flex: 1; min-width: 0; }
+.b-question-editor > summary .b-mono { flex: none; color: var(--ink-dim); font-size: 11px; }
+.b-question-editor[open] > :not(summary) { margin-bottom: 12px; }
+.b-question-editor > .b-continuous { flex-wrap: wrap; gap: 8px; }
+.b-question-editor__row > button { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .b-check-editor .b-question-editor { padding-inline: 12px; border-radius: 20px; }
+  .b-question-editor .b-field__badge { display: none; }
+}
+
+/* Quiet publication status, inheriting each tile's own theme ink. */
+.b-news-released { display: inline-flex; align-self: flex-start; width: fit-content; max-width: 100%; padding: 5px 10px; border: 1px solid currentColor; border-radius: 8px; font: 600 10px/1.3 'Space Grotesk', sans-serif; letter-spacing: .02em; }
+
+/* AI utilities: two quiet groups instead of a promotional provider tile. */
+.b-ai-tools { max-width: 560px; width: 100%; margin-inline: auto; }
+.b-ai-tools__provider, .b-ai-tools__history { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--hairline); border-radius: 20px; }
+.b-ai-tools__provider > strong, .b-ai-tools__provider > .b-mono { overflow-wrap: anywhere; }
+.b-ai-tools__provider > .b-mono { color: var(--ink-dim); font-size: 11px; }
+.b-ai-tools__history > .b-btn:last-child { color: var(--rose); }
+
+/* A title is one compact field, not a nested full-height form card. */
+.b-plan-editor > .b-plan-editor__setup { padding: 0; border: 0; background: transparent; }
+.b-plan-editor__setup > .b-field { flex: none; width: 100%; min-height: 66px; padding: 10px 14px; gap: 12px; border-radius: 18px; }
+.b-plan-editor__setup .b-field__badge { width: 24px; height: 24px; color: var(--ink-soft); }
+.b-plan-editor__setup .b-field__badge > svg { width: 22px; height: 22px; }
+.b-plan-editor__setup .b-input { font-size: 16px; }
+.b-plan-editor__save { min-height: 48px; }
+
+/* Real day-completion ring; moving perimeter also signals a live request. */
+.download-ring { --download-progress: 0%; position: relative; display: inline-grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; background: conic-gradient(currentColor var(--download-progress), transparent 0); border: 1px solid currentColor; vertical-align: middle; margin-inline-end: 10px; }
+.download-ring::after { content: ''; position: absolute; inset: -3px; border: 2px solid transparent; border-top-color: currentColor; border-radius: 50%; animation: download-ring-spin 1s linear infinite; }
+.download-ring__value { display: grid; place-items: center; position: absolute; inset: 3px; border-radius: 50%; background: var(--surface-2, var(--panel, #17151e)); font: 600 10px/1 monospace; letter-spacing: 0; }
+@keyframes download-ring-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .download-ring::after { animation-duration: 3s; } }
+
+.b-replay-status-pill { gap: 4px; min-width: 0; }
+.b-replay-status-pill > .b-mono { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+
+/* Streaming uses the same safe Markdown renderer as the finished answer. */
+.b-ai-deck__answer-text { min-width: 0; }
+.b-ai-deck__answer-text .markdown { color: inherit; font-weight: 400; }
+.b-ai-deck__answer-text .markdown > :first-child { margin-top: 0; }
+.b-ai-deck__answer-text pre { max-width: 100%; overflow-x: auto; white-space: pre; }
+
+/* Conversation entries retain their content height; only the thread scrolls.
+   Otherwise proposal tiles collapse into thin purple strips and hide Save. */
+.b-chat-thread > * { flex-shrink: 0; }
+.b-ai-proposal { min-height: min-content; overflow: visible; }
+.b-ai-proposal .b-btn { min-height: 44px; }
+
+/* Quiet glass statistics, readable without competing with the equity total. */
+.b-equity-summary__stats { display: grid; gap: 8px; }
+.b-analysis-page .b-equity-summary__row {
+  padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--on-violet) 16%, transparent);
+  border-radius: 14px; background: color-mix(in srgb, var(--on-violet) 7%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font-family: 'Inter', 'Vazirmatn', sans-serif; font-size: 14px; font-weight: 500;
+  letter-spacing: 0; text-transform: none;
+}
+.b-equity-summary__row > strong { font-family: 'Space Grotesk', 'Vazirmatn', sans-serif; font-size: 15px; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  /* Undo the handset shell gutter only for the calendar, not the whole page. */
+  .b-analysis-page .b-calendar { width: calc(100% + 44px); margin-inline: -22px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .b-analysis-page .b-calendar__header { padding-inline: 22px; }
+  .b-analysis-page .b-calendar__board { padding: 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .b-analysis-page .b-calendar__footer { padding-inline: 18px; }
+}
+
+.b-filter-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: 15px; background: var(--surface-2); color: var(--ink-soft); font-size: 12px; }
+.b-filter-date input { color: var(--ink); background: transparent; border: 0; font: inherit; min-width: 0; max-width: 100%; }
+.b-filter-date:focus-within { outline: 2px solid var(--accent-deep); }
+.b-ai-message .markdown-table { width: 100%; box-sizing: border-box; min-width: 0; }
+
+/* Bento inputs keep the rounded surface hierarchy rather than Classic frames. */
+.b-chart-sheet .indicator-settings__groups { display: grid; gap: 22px; padding-block: 10px; }
+.b-chart-sheet .indicator-settings__group { display: grid; gap: 14px; min-width: 0; padding: 18px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface-2); }
+.b-chart-sheet .indicator-settings__group-label { padding-bottom: 12px; border-bottom: 1px solid var(--hairline); color: var(--ink-soft); font: 600 11px/1.5 'Inter', sans-serif; letter-spacing: .08em; }
+.b-chart-sheet .indicator-settings__grid { display: grid; gap: 12px; }
+.b-chart-sheet .indicator-settings__row { gap: 12px; padding: 16px; border-radius: 16px; }
+.b-chart-sheet .indicator-settings__label { line-height: 1.5; gap: 6px; }
+.b-chart-sheet .indicator-settings__code { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--hairline); }
+@media (max-width: 480px) { .b-chart-sheet .indicator-settings__group { padding: 12px; } }
+
+.b-indicator-inputs { gap: 22px; }
+.b-indicator-input-group { display: grid; gap: 16px; padding: 18px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 24px; min-width: 0; }
+.b-indicator-input-group > .b-label { padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
+.b-indicator-input-group__fields { gap: 12px; }
+.b-indicator-input-group__fields > .b-tile { padding: 16px; }
+.b-indicator-empty { min-height: 0 !important; padding: 14px 18px !important; }
+.b-indicator-cards { align-content: start; }
+.b-chart-indicator-panel { bottom: auto; max-height: 84dvh; }
+.b-indicator-help { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--hairline); color: var(--ink-soft); background: var(--surface-2); cursor: help; }

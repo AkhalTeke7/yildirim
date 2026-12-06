@@ -1,3 +1,4 @@
+import { indicatorInputName, indicatorInputHelp } from '../indicator-input-labels.js';
 /**
  * Indicators — the Pine Script library, per-chart attachments and the interpreter.
  *
@@ -11,7 +12,7 @@
 import { api, query } from '../api.js';
 import { tableLayout } from '../pine-table-layout.js';
 import {
-  button, card, chip, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast,
+  button, card, chip, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast,
 } from '../ui.js';
 
 export default async function indicatorsView(ctx, container, feature) {
@@ -28,16 +29,20 @@ export default async function indicatorsView(ctx, container, feature) {
   const libraryRoot = el('div', { class: 'stack' });
   const chartRoot = el('div', { class: 'stack' });
   const runRoot = el('div', { class: 'stack' });
-  const compatRoot = el('div', { class: 'stack' });
   const targetRow = el('div', { class: 'row row--wrap' });
 
+  container.classList.add('classic-indicators');
+  const indicatorCard = (title, symbol, body, actions = null) => {
+    const node = card({ title, actions }, body);
+    node.querySelector('.section-label')?.prepend(icon(symbol));
+    return node;
+  };
   render(container,
     header(feature),
-    card({ title: 'Chart', rune: '𐰀', actions: targetRow }, chartRoot),
-    el('div', { class: 'grid grid--2' },
-      card({ title: 'Library', rune: '𐰀', actions: newScriptButton() }, libraryRoot),
-      card({ title: 'Run a script', rune: '𐰀' }, runRoot)),
-    card({ title: 'What the interpreter really supports', rune: '𐰀' }, compatRoot));
+    indicatorCard('Chart', 'chart', chartRoot, targetRow),
+    el('div', { class: 'grid grid--2 indicator-workspace' },
+      indicatorCard('Library', 'code', libraryRoot, newScriptButton()),
+      indicatorCard('Run a script', 'play', runRoot)));
 
   async function loadLibrary() {
     try {
@@ -75,9 +80,9 @@ export default async function indicatorsView(ctx, container, feature) {
   async function loadCompatibility() {
     try {
       compatibility = await api.get('/api/indicators/compatibility');
-      renderCompatibility();
-    } catch (error) {
-      render(compatRoot, state({ title: 'Could not read the compatibility list', text: error.message, tone: 'error' }));
+      renderLibrary();
+    } catch {
+      // Compatibility remains an engine/API contract for AI, not a UI section.
     }
   }
 
@@ -116,7 +121,7 @@ export default async function indicatorsView(ctx, container, feature) {
           version: script.version,
           lines: script.lines,
           updated: mono(fmt.relative(script.updatedAt)),
-          actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
+          actions: el('div', { class: 'indicator-library-actions' },
             iconButton('code', { title: 'Open the code', onClick: () => openScript(script) }),
             iconButton('attach', { title: 'Attach to the open chart', onClick: () => attach(script) }),
             iconButton('pencil', { title: 'Edit', onClick: () => openEditor(script) }),
@@ -274,6 +279,7 @@ export default async function indicatorsView(ctx, container, feature) {
   // -------------------------------------------------------------- attachments
 
   function renderAttachments() {
+    chartRoot.classList.toggle('indicator-empty', !attachments.length);
     if (!attachments.length) {
       render(chartRoot, state({
         title: 'Nothing attached to this chart',
@@ -298,7 +304,7 @@ export default async function indicatorsView(ctx, container, feature) {
           visible: toggleChip(item.visible, () => update(item, { visible: !item.visible })),
           overlay: toggleChip(item.overlay, () => update(item, { overlay: !item.overlay })),
           inputs: Object.keys(item.settings || {}).length,
-          actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
+          actions: el('div', { class: 'indicator-library-actions' },
             iconButton('sliders', { title: 'Inputs and code', onClick: () => openAttachment(item) }),
             iconButton('play', { title: 'Run it now', onClick: (event) => runAttachment(event.currentTarget, item) }),
             iconButton('trash', { title: 'Detach', danger: true, onClick: () => detach(item) })),
@@ -369,7 +375,7 @@ export default async function indicatorsView(ctx, container, feature) {
             value: String(draft.settings[key] ?? ''),
             onInput: (next) => { draft.settings[key] = next; },
           })))
-          : el('p', { class: 'hint hint--dim', text: 'This script declares no input.* settings.' }));
+          : el('p', { class: 'hint hint--dim', text: 'This indicator has no adjustable settings.' }));
         return;
       }
       const groups = new Map();
@@ -381,10 +387,10 @@ export default async function indicatorsView(ctx, container, feature) {
       const declared = new Set(specs.map((spec) => spec.id));
       const extra = Object.keys(draft.settings).filter((key) => !declared.has(key));
       render(inputsRoot, [...groups.entries()].map(([group, entries]) => el('section', { class: 'indicator-settings__group' },
-        el('div', { class: 'indicator-settings__group-label', text: group.toUpperCase() }),
+        el('div', { class: 'indicator-settings__group-label', text: indicatorInputName(group) }),
         el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))),
       extra.length ? el('section', { class: 'indicator-settings__group' },
-        el('div', { class: 'indicator-settings__group-label', text: 'SAVED VALUES' }),
+        el('div', { class: 'indicator-settings__group-label', text: 'Other saved settings' }),
         el('div', { class: 'indicator-settings__grid' }, extra.map((key) => field({ label: key,
           value: String(draft.settings[key] ?? ''), onInput: (next) => { draft.settings[key] = next; } })))) : null);
     };
@@ -392,8 +398,8 @@ export default async function indicatorsView(ctx, container, feature) {
       const value = draft.settings[spec.id] ?? spec.default ?? '';
       const commit = (next) => { draft.settings[spec.id] = String(next); paintInputs(); };
       const label = el('div', { class: 'indicator-settings__label' },
-        el('span', { text: spec.title || spec.id }),
-        spec.tooltip ? el('span', { class: 'indicator-settings__hint', text: spec.tooltip }) : null);
+        el('span', { text: indicatorInputName(spec.title || spec.id) }),
+        indicatorInputHelp(spec) ? el('button', { type: 'button', class: 'indicator-settings__help', title: indicatorInputHelp(spec), 'aria-label': `About ${indicatorInputName(spec.title || spec.id)}`, 'data-tip': indicatorInputHelp(spec) }, '?') : null);
       const kind = String(spec.kind || '').toUpperCase();
       if (kind === 'BOOL') {
         const on = String(value).toLowerCase() === 'true';
@@ -644,27 +650,6 @@ export default async function indicatorsView(ctx, container, feature) {
       el('span', { class: 'stat__value', text: String(count || 0) }));
   }
 
-  // ------------------------------------------------------------ compatibility
-
-  /** One compatibility column: a tick or a cross per line the engine reports. */
-  function compatColumn(title, mark, tone, lines) {
-    return el('div', { class: 'stack' },
-      sectionLabel('', title),
-      (lines || []).map((line) => el('div', { class: 'row', style: { gap: '8px' } },
-        mono(mark, tone),
-        el('span', { class: 'hint', text: line }))));
-  }
-
-  function renderCompatibility() {
-    render(compatRoot,
-      el('div', { class: 'grid grid--2' },
-        compatColumn('Implemented', '\u2713', 'up', compatibility.supported),
-        compatColumn('Not implemented', '\u2715', 'red', compatibility.notSupported)),
-      el('div', { class: 'hint hint--dim' },
-        `This is the interpreter's own statement, served by GET /api/indicators/compatibility \u2014 engine ${compatibility.engine || '\u2014'}, Pine ${(compatibility.versions || []).join(' and ') || '\u2014'}.`));
-    renderRun();
-  }
-
   off.push(ctx.bus.on('indicators.changed', async (data) => {
     if (!data) return;
     if (data.scripts) await loadLibrary();
@@ -682,7 +667,7 @@ export default async function indicatorsView(ctx, container, feature) {
   await Promise.all([loadCompatibility(), loadLibrary(), loadChart()]);
   renderRun();
 
-  return () => { chartRequest += 1; off.forEach((dispose) => dispose()); };
+  return () => { container.classList.remove('classic-indicators'); chartRequest += 1; off.forEach((dispose) => dispose()); };
 }
 
 function header(feature) {

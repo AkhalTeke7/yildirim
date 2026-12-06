@@ -157,7 +157,10 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
         _proposals.value = _proposals.value.filterNot { it.id == id }
     }
 
+    private val savingProposals = mutableSetOf<String>()
     fun saveProposal(id: String) = viewModelScope.launch {
+        if (!savingProposals.add(id)) return@launch
+        try {
         val proposal = _proposals.value.firstOrNull { it.id == id } ?: return@launch
         val result = AlertFactory.create(
             app = container,
@@ -165,6 +168,7 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
             targetRaw = proposal.level,
             note = proposal.note,
             channel = proposal.channel,
+            triggerDirection = proposal.direction,
         )
         result.onSuccess {
             _proposals.value = _proposals.value.filterNot { it.id == id }
@@ -172,6 +176,7 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
         }.onFailure {
             _notice.value = it.message ?: "Could not save the proposed alert"
         }
+        } finally { savingProposals.remove(id) }
     }
 
     init {
@@ -774,6 +779,7 @@ private fun ProposalCard(
 @Composable
 private fun StreamingBubble(stream: StreamUi) {
     val palette = Dossier.colors
+    val answer = readableStream(stream.text)
     val transition = rememberInfiniteTransition(label = "caret")
     val caretAlpha by transition.animateFloat(
         1f, 0.15f,
@@ -805,7 +811,7 @@ private fun StreamingBubble(stream: StreamUi) {
                 }
                 .padding(14.dp),
         ) {
-            if (stream.text.isBlank()) {
+            if (answer.isBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // A live-state dot, not an action icon: retain its semantic colour.
                     Box(Modifier.size(8.dp).background(palette.red, CircleShape))
@@ -818,18 +824,10 @@ private fun StreamingBubble(stream: StreamUi) {
                     )
                 }
             } else {
-                Text(
-                    buildAnnotatedString {
-                        pushStyle(SpanStyle(color = palette.bone))
-                        append(stream.text)
-                        pushStyle(SpanStyle(color = palette.red.copy(alpha = caretAlpha)))
-                        append(" ▍")
-                        pop()
-                    },
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
-                )
+                Column {
+                    MarkdownContent(answer)
+                    Text(" ▍", color = palette.red.copy(alpha = caretAlpha), fontSize = 13.sp)
+                }
             }
         }
     }
@@ -879,10 +877,10 @@ private fun Composer(
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoIcon(Icons.Filled.Memory, null, tint = palette.muted, modifier = Modifier.size(12.dp))
+                    BentoIcon(Icons.Filled.Memory, "Active provider: $modelLabel", tint = palette.muted, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.size(5.dp))
                     Text(
-                        modelLabel,
+                        "AI settings",
                         fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 9.5.sp,
                         color = palette.bone,

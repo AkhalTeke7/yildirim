@@ -68,7 +68,7 @@ class EventsApi(private val http: OkHttpClient) {
             "?minImportance=${URLEncoder.encode(minImportance.toString(), "UTF-8")}" +
             "&from=${URLEncoder.encode(fromIso, "UTF-8")}" +
             "&to=${URLEncoder.encode(toIso, "UTF-8")}" +
-            "&countries=${URLEncoder.encode(countries, "UTF-8")}"
+            (if (countries == CalendarCountries.query) "" else "&countries=${URLEncoder.encode(countries, "UTF-8")}")
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")

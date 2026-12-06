@@ -1,3 +1,4 @@
+import { indicatorInputName, indicatorInputHelp } from '../indicator-input-labels.js';
 import { t } from '../i18n.js';
 /**
  * Markets — live quotes, the shared candle chart and chart appearance.
@@ -489,7 +490,7 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorRoot = el('div');
   let indicatorDispose = null;
   let indicatorDialog = null;
-  const instrumentSelect = el('select', { 'aria-label': 'Chart instrument',
+  const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', hidden: true, tabindex: '-1',
     onChange: (e) => { clearInstrumentQuery(); openChart({ symbol: e.target.value }); } });
   // ~100 markets grouped by family is navigable but still long, so the control
   // carries its own search: the name, the symbol and the family are one haystack
@@ -502,6 +503,24 @@ export default async function marketsView(ctx, container, feature) {
   // Picking a market ends the search: leaving the filter on would hand the
   // trader a control that still shows one row of a hundred.
   const clearInstrumentQuery = () => { instrumentQuery = ''; instrumentSearchInput.value = ''; };
+  const instrumentOptions = el('div', { class: 'chart-instrument__options', role: 'listbox', 'aria-label': 'Instruments' });
+  const instrumentTrigger = el('summary', { class: 'chart-instrument__trigger', 'aria-label': 'Choose chart instrument' }, 'Select instrument');
+  const instrumentPicker = el('details', { class: 'chart-instrument__picker',
+    onToggle: () => { if (instrumentPicker.open) instrumentSearchInput.focus(); },
+    onKeydown: (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); instrumentPicker.open = false; instrumentTrigger.focus(); }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const options = [...instrumentOptions.querySelectorAll('[role="option"]')];
+        if (!options.length) return;
+        event.preventDefault();
+        const index = options.indexOf(document.activeElement);
+        options[(index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length].focus();
+      }
+    },
+  }, instrumentTrigger, el('div', { class: 'chart-instrument__menu' }, instrumentSearchInput, instrumentOptions), instrumentSelect);
+  const dismissInstrumentPicker = (event) => { if (!instrumentPicker.contains(event.target)) instrumentPicker.open = false; };
+  document.addEventListener('pointerdown', dismissInstrumentPicker, true);
+  off.push(() => document.removeEventListener('pointerdown', dismissInstrumentPicker, true));
   const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
   off.push(() => instrumentControl?.dispose());
   /**
@@ -1182,7 +1201,7 @@ export default async function marketsView(ctx, container, feature) {
   // The complete drawing rail stays at the left in every layout. Favourites
   // are a separate palette: floating in single mode, centred above split panes.
   const pinnedToolsDock = el('div', { class: 'chart-pinned-tools-dock' });
-  const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
+  const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid, replayOverlay);
   function selectDrawingTool(id) {
     chart.setTool(id);
     for (const e of paneCharts.values()) e.chart.setTool(id);
@@ -1643,7 +1662,6 @@ export default async function marketsView(ctx, container, feature) {
   });
   chartRoot.append(objectMenu);
 
-  chartRoot.append(replayOverlay);
   chart = createChart(chartRoot, {
     // The text-note editor floats over the whole pane grid, not one pane.
     overlayHost: paneGrid,
@@ -1719,9 +1737,9 @@ export default async function marketsView(ctx, container, feature) {
   render(chartCard,
     el('div', { class: 'chart-card__head' },
       el('div', { class: 'chart-head__market' },
-        instrumentControl?.node || el('label', { class: 'chart-instrument' },
+        instrumentControl?.node || el('div', { class: 'chart-instrument' },
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
-          el('span', { class: 'chart-instrument__control' }, instrumentSearchInput, instrumentSelect)),
+          el('div', { class: 'chart-instrument__control' }, instrumentPicker)),
         // Refresh lives beside the LIVE pill, not down in the toolbar: the
         // control that reloads the feed sits next to the feed's own status, in
         // Classic and in Bento (where the picker carries the pill and only the
@@ -1881,6 +1899,17 @@ export default async function marketsView(ctx, container, feature) {
         { label: INSTRUMENT_FAMILY_LABELS[kind] || kind },
         ...group.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })))));
     instrumentSelect.disabled = !matching.length;
+    instrumentTrigger.textContent = active?.pair || current.symbol || 'Select instrument';
+    render(instrumentOptions,
+      ...(matched.length ? [] : [el('p', { class: 'hint', text: 'No matching instrument', role: 'status' })]),
+      ...instrumentFamilies(matched).map(([kind, group]) => el('div', { class: 'chart-instrument__family', role: 'group', 'aria-label': INSTRUMENT_FAMILY_LABELS[kind] || kind },
+        el('div', { class: 'chart-instrument__family-title', text: INSTRUMENT_FAMILY_LABELS[kind] || kind }),
+        ...group.map(pair => el('button', { type: 'button', role: 'option', 'aria-selected': String(pair.symbol === current.symbol),
+          class: 'chart-instrument__option', onClick: () => {
+            instrumentPicker.open = false; clearInstrumentQuery(); renderPairs();
+            instrumentTrigger.focus(); openChart({ symbol: pair.symbol });
+          } }, el('span', { text: pair.pair }), el('small', { text: pair.symbol }))))));
+
     instrumentControl?.update({ pairs: matching, quotes, current, replay: replaying && focusedPane === 0 });
   }
 
@@ -2318,7 +2347,7 @@ export default async function marketsView(ctx, container, feature) {
         const keys = Object.keys(draft.settings);
         render(inputsRoot, keys.length
           ? el('div', { class: 'grid grid--2' }, keys.map((key) => field({ label: key, value: String(draft.settings[key] ?? ''), onInput: (next) => { draft.settings[key] = next; } })))
-          : el('p', { class: 'hint hint--dim', text: 'This script declares no input.* settings.' }));
+          : el('p', { class: 'hint hint--dim', text: 'This indicator has no adjustable settings.' }));
         return;
       }
       const groups = new Map();
@@ -2326,17 +2355,17 @@ export default async function marketsView(ctx, container, feature) {
       const declared = new Set(specs.map((spec) => spec.id));
       const extra = Object.keys(draft.settings).filter((key) => !declared.has(key));
       render(inputsRoot, [...groups.entries()].map(([group, entries]) => el('section', { class: 'indicator-settings__group' },
-        el('div', { class: 'indicator-settings__group-label', text: group.toUpperCase() }),
+        el('div', { class: 'indicator-settings__group-label', text: indicatorInputName(group) }),
         el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))),
       extra.length ? el('section', { class: 'indicator-settings__group' },
-        el('div', { class: 'indicator-settings__group-label', text: 'SAVED VALUES' }),
+        el('div', { class: 'indicator-settings__group-label', text: 'Other saved settings' }),
         el('div', { class: 'indicator-settings__grid' }, extra.map((key) => field({ label: key,
           value: String(draft.settings[key] ?? ''), onInput: (next) => { draft.settings[key] = next; } })))) : null);
     };
     const inputControl = (spec) => {
       const value = draft.settings[spec.id] ?? spec.default ?? '';
       const commit = (next) => { draft.settings[spec.id] = String(next); paintInputs(); };
-      const label = el('div', { class: 'indicator-settings__label' }, el('span', { text: spec.title || spec.id }), spec.tooltip ? el('span', { class: 'indicator-settings__hint', text: spec.tooltip }) : null);
+      const label = el('div', { class: 'indicator-settings__label' }, el('span', { text: indicatorInputName(spec.title || spec.id) }), indicatorInputHelp(spec) ? el('button', { type: 'button', class: 'indicator-settings__help', title: indicatorInputHelp(spec), 'aria-label': `About ${indicatorInputName(spec.title || spec.id)}`, 'data-tip': indicatorInputHelp(spec) }, '?') : null);
       const kind = String(spec.kind || '').toUpperCase();
       if (kind === 'BOOL') {
         const on = String(value).toLowerCase() === 'true';

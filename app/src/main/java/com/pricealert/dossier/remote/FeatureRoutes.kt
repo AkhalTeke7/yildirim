@@ -209,6 +209,7 @@ private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.
 // ======================================================================= markets
 
 private val historyDownloadMutex = Mutex()
+private val historyDownloadCounts = ConcurrentHashMap<String, Pair<Int, Int>>()
 private val historyDownloadProgress = ConcurrentHashMap<String, String>()
 /**
  * Symbols whose dashboard download was asked to stop.
@@ -284,7 +285,9 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             val symbol = DukascopyProtocol.resolve(call.query("symbol"))
             if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
             val message = historyDownloadProgress[symbol]
-            call.json(JSONObject().put("active", message != null).put("message", message ?: JSONObject.NULL))
+            val counts = historyDownloadCounts[symbol]
+            call.json(JSONObject().put("active", message != null).put("message", message ?: JSONObject.NULL)
+                .put("completed", counts?.first ?: JSONObject.NULL).put("total", counts?.second ?: JSONObject.NULL))
         }
         post("history") {
             call.require(deps) ?: return@post
@@ -331,6 +334,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         val from = if (since != null && requestedFrom.isBefore(since)) since else requestedFrom
                         val to = month?.atEndOfMonth() ?: day!!
                         historyDownloadStops.remove(symbol)
+                        historyDownloadCounts.remove(symbol)
                         historyDownloadProgress[symbol] = "Waiting to download $period from Dukascopy…"
                         try {
                             historyDownloadMutex.withLock {
@@ -356,6 +360,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                                     progress = { count -> report("Importing $label · $count candles…") }, checkCancelled = checkCancelled)
                                             },
                                             report = report,
+                                            onProgress = { completed, total -> historyDownloadCounts[symbol] = completed to total },
                                             checkCancelled = checkCancelled)
                                         JSONObject().put("ok", true).put("period", period)
                                             .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
@@ -367,6 +372,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 }
                             }
                         } finally {
+                            historyDownloadCounts.remove(symbol)
                             historyDownloadProgress.remove(symbol)
                             historyDownloadStops.remove(symbol)
                         }
@@ -1244,6 +1250,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 body.text("id", 64).ifBlank { null },
                 body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
                 if (body.has("confirmationMode")) body.text("confirmationMode", 32) else null,
+                triggerDirection = if (body.has("direction")) body.text("direction", 12) else null,
             ).fold(
                 onSuccess = { alert ->
                     syncMonitor(deps.app)
@@ -1726,6 +1733,9 @@ private fun Route.journalRoutes(deps: ServerDeps) {
             val outcome = call.query("outcome").orEmpty()
             val strategy = call.query("strategy").orEmpty()
             val search = call.query("search").orEmpty()
+            val direction = call.query("direction").orEmpty()
+            val from = call.query("from").orEmpty()
+            val to = call.query("to").orEmpty()
             val days = call.query("days").orEmpty().trim().toIntOrNull()?.takeIf { it > 0 }
             val since = days?.let { span ->
                 // A date range, not a time range: the trade's own journal date is the
@@ -1740,6 +1750,9 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                     (outcome.isBlank() || journalOutcome(trade) == outcome) &&
                     (strategy.isBlank() || strategy in journalStrategies(trade)) &&
                     (since == null || journalTradeDate(trade) >= since) &&
+                    (direction.isBlank() || trade.direction.equals(direction, ignoreCase = true)) &&
+                    (from.isBlank() || journalTradeDate(trade) >= from) &&
+                    (to.isBlank() || journalTradeDate(trade) <= to) &&
                     journalMatchesSearch(trade, search)
             }
             call.json(
@@ -2051,7 +2064,7 @@ private fun Route.newsRoutes(deps: ServerDeps) {
         get("events") {
             call.require(deps) ?: return@get
             val offset = call.query("week")?.toIntOrNull()?.coerceIn(-52, 8) ?: defaultWeekOffset()
-            val countries = call.query("countries")?.take(200)?.ifBlank { COUNTRIES } ?: COUNTRIES
+            val countries = call.query("countries")?.take(2048)?.ifBlank { COUNTRIES } ?: COUNTRIES
             val range = currentWeekRange(offset)
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")

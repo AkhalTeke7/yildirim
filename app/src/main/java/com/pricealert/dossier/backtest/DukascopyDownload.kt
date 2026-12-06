@@ -257,6 +257,7 @@ internal class DukascopyDownload(
         report: (String) -> Unit,
         checkCancelled: () -> Unit,
         pause: () -> Unit,
+        onProgress: (Int, Int) -> Unit,
     ): DukascopyImportResult {
         val todo = ArrayList<Pair<LocalDate, String>>(days.size)
         for (day in days) {
@@ -267,6 +268,9 @@ internal class DukascopyDownload(
                 todo += day to label
             }
         }
+        var completed = 0
+        onProgress(0, todo.size)
+        fun completedDay() { completed += 1; onProgress(completed, todo.size) }
         if (todo.isEmpty()) return DukascopyImportResult(0, emptyList())
 
         var imported = 0
@@ -294,13 +298,15 @@ internal class DukascopyDownload(
                     val fetched = await(futures[slot])
                     if (fetched.failed) {
                         missing.add(label)
+                        completedDay()
                         report("Dukascopy did not serve $label; continuing…")
                         continue
                     }
-                    val bars = fetched.candles ?: continue
-                    if (bars.isEmpty()) continue
+                    val bars = fetched.candles
+                    if (bars.isNullOrEmpty()) { completedDay(); continue }
                     importDay(label, bars)
                     imported += 1
+                    completedDay()
                     report("Saved $label · ${bars.size} candles.")
                 }
             }
@@ -349,6 +355,7 @@ internal class DukascopyDownload(
         importDay: (String, List<Candle>) -> Unit,
         report: (String) -> Unit = {},
         checkCancelled: () -> Unit = {},
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
         pause: () -> Unit = {},
     ): DukascopyImportResult {
         val instrument = DukascopyProtocol.instrument(code) ?: return DukascopyImportResult(0, listOf(period))
@@ -374,6 +381,7 @@ internal class DukascopyDownload(
             report = report,
             checkCancelled = checkCancelled,
             pause = pause,
+            onProgress = onProgress,
         )
     }
 
@@ -386,6 +394,7 @@ internal class DukascopyDownload(
         importDay: (String, List<Candle>) -> Unit,
         report: (String) -> Unit = {},
         checkCancelled: () -> Unit = {},
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
         pause: () -> Unit = {},
     ): DukascopyImportResult {
         val instrument = DukascopyProtocol.instrument(code) ?: return DukascopyImportResult(0, emptyList())
@@ -404,6 +413,7 @@ internal class DukascopyDownload(
             report = report,
             checkCancelled = checkCancelled,
             pause = pause,
+            onProgress = onProgress,
         )
     }
 

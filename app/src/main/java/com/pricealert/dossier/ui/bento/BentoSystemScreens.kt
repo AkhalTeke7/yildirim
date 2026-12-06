@@ -1858,6 +1858,11 @@ fun BentoSettingsScreen(
 fun BentoInboxScreen() {
     val context = LocalContext.current
     val items by InboxStore.items.collectAsState()
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) com.pricealert.dossier.ui.admin.InboxDeleteDialog(
+        onDismiss = { confirmDelete = false },
+        onConfirm = { confirmDelete = false; InboxStore.clear(context) },
+    )
     val b = Dossier.bento
     var selectedId by remember { mutableStateOf<Long?>(null) }
     val selected = items.firstOrNull { it.id == selectedId }
@@ -1873,7 +1878,7 @@ fun BentoInboxScreen() {
     BentoPage {
         // 24_P2 Inbox Header
         BentoTitleRow("Inbox", fontSize = 34.sp, right = {
-            BentoChip("Clear all", sm = true, onClick = { InboxStore.clear(context) })
+            if (items.isNotEmpty()) BentoChip("Delete all", sm = true, onClick = { confirmDelete = true })
         })
         // 24_P2 Lime UNREAD + Navy TOTAL
         BentoGrid {

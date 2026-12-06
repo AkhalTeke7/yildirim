@@ -33,8 +33,9 @@ internal fun replayPrice(value: Double, fixed: Int): String =
     ChartReplayState.formatPrice(value, fixed)
 
 /**
- * Compact bottom transport, above the time axis. Metadata and actions occupy
- * two short rows on phones; trade controls and status expand only on demand.
+ * Compact transport placed in a separate footer BELOW the chart and time axis.
+ * Metadata and actions occupy two short rows; details expand in layout space,
+ * never over candles or drawing controls.
  * Timeframe selection stays on the chart rail.
  */
 @Composable
@@ -196,7 +197,10 @@ internal fun ReplayStartDialog(
                     "days already saved stay saved.",
                 color = palette.muted, fontSize = 10.sp,
             )
-            Text(state.message, color = palette.muted, fontSize = 11.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.downloading) ReplayDownloadRing(state.downloadProgress, palette.accent)
+                Text(state.message, color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            }
             if (state.lastBarMs > 0L) {
                 val reserved = java.time.Instant.ofEpochMilli(state.lastBarMs)
                     .atOffset(java.time.ZoneOffset.ofHours(-5)).toLocalDate()
@@ -261,5 +265,19 @@ internal fun ReplayStartDialog(
                 color = palette.muted, fontSize = 9.sp,
             )
         }
+    }
+}
+
+/** Progress is completed days, not bytes or an invented time estimate. */
+@Composable
+internal fun ReplayDownloadRing(progress: Float?, color: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+        if (progress == null) androidx.compose.material3.CircularProgressIndicator(
+            modifier = Modifier.fillMaxSize(), color = color, strokeWidth = 2.dp)
+        else androidx.compose.material3.CircularProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxSize(), color = color,
+            strokeWidth = 3.dp, trackColor = color.copy(alpha = 0.15f))
+        Text(progress?.let { "${(it.coerceIn(0f, 1f) * 100).toInt()}%" } ?: "…",
+            fontSize = 9.sp, color = color)
     }
 }

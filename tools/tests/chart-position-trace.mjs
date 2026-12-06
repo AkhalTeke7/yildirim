@@ -166,7 +166,7 @@ fills = []; strokes = []; texts = [];
 chart.update({ symbol: 'XAUUSD', interval: '1', candles: openBars });
 chart.setDrawings([{ ...box, t1: openBars[260].t, t2: 99_000 }]);
 await wait();
-assert(fills.some((f) => f.color === '#22a86d') && fills.some((f) => f.color === '#e34f57'), 'reward and risk zones are shaded');
+assert(fills.filter(f=>f.color==='#676a6e').length>=2, 'both zones share a faint neutral fill');
 // A perimeter would be a stroked rect path in the drawing's own colour. Only the
 // entry line may be that long, so every stroke in that colour is a 2-point line.
 const ownColorStrokes = strokes.filter((s) => s.color === '#123456');

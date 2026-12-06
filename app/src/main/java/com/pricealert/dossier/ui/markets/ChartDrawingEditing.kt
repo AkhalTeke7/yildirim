@@ -11,6 +11,10 @@ internal fun positionLevels(tool: DrawingTool, entry: Double, pointer: Double, f
 
 /** Transform one drawing in data space; unrelated metadata is preserved. */
 internal fun editChartDrawing(d: ChartDrawing, part: String, start: Pair<Long, Double>, point: Pair<Long, Double>): ChartDrawing {
+    if (isPosition(d.tool) && Regex("position-(target|stop)-(start|end)").matches(part)) {
+        val parts = part.split("-")
+        return editChartDrawing(editChartDrawing(d, "position-${parts[1]}", start, point), "position-${parts[2]}", start, point)
+    }
     val dt = point.first - start.first
     val dp = point.second - start.second
     return when (part) {

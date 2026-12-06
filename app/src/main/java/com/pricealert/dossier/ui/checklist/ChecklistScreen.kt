@@ -513,8 +513,18 @@ private fun ChecklistEditorDialog(
                 .verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SectionLabel(rune = "𐰔", text = "Edit checklist")
+            SectionLabel(rune = "𐰔", text = "Edit plan")
             groups.forEach { group -> key(group.id) {
+                var expanded by remember { mutableStateOf(group.id == state.groups.firstOrNull()?.id || group.items.isEmpty()) }
+                Column(Modifier.fillMaxWidth().border(1.dp, palette.line, Dossier.corner(10.dp)).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(group.title.ifBlank { "Untitled group" }, modifier = Modifier.weight(1f),
+                        fontFamily = Dossier.fonts.inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.bone)
+                    Text("${group.items.size} checks  ${if (expanded) "−" else "+"}", fontSize = 12.sp, color = palette.dim)
+                }
+                if (expanded) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         DossierTextField(
@@ -567,6 +577,8 @@ private fun ChecklistEditorDialog(
                         }
                     }
                 }
+                }
+                }
             } }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -592,11 +604,11 @@ private fun ChecklistEditorDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("Cancel", onDismiss, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
                 DossierButton("Restore defaults", onRestore, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
-                DossierButton("Save list", {
+            }
+            DossierButton("Save list", {
                     if (groups.any { it.title.isBlank() }) error = "Every group needs a name."
                     else onSave(groups.map { ChecklistCategory(it.id, it.title.trim()) }, allItems.filter { it.label.isNotBlank() })
-                }, modifier = Modifier.weight(1f))
-            }
+                }, modifier = Modifier.fillMaxWidth())
         }
         pendingDelete?.let { group ->
             AlertDialog(

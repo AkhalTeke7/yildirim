@@ -41,6 +41,8 @@ export default async function analysisView(ctx, container, feature) {
   const page = el('div', { class: 'analysis-page' });
 
   let days = 30;
+  let importing = false;
+  let importInput = null;
   // Analyze scope: the Live journal by default; pick Backtest, a custom journal,
   // or All from the journal chips. Matches the phone's Analyze page.
   let journal = 'live';
@@ -49,6 +51,7 @@ export default async function analysisView(ctx, container, feature) {
   let outcome = '';
   let strategy = '';
   let search = '';
+  let direction = '', from = '', to = '';
   let stats = null;
   let trades = [];
   let month = monthKey(new Date());
@@ -79,7 +82,7 @@ export default async function analysisView(ctx, container, feature) {
     if (!quiet) render(page, state({ title: 'Reading the journal', text: 'analyzeJournal() on the phone', spin: true }));
     try {
       const [statsPayload, tradePayload, foldersPayload] = await Promise.all([
-        api.get(`/api/journal/stats${query({ days: days || '', journal, pair, outcome, strategy, search })}`),
+        api.get(`/api/journal/stats${query({ days: days || '', journal, pair, outcome, strategy, search, direction, from, to })}`),
         api.get('/api/journal/trades'),
         api.get('/api/journal/folders').catch(() => ({ folders: [] })),
       ]);
@@ -120,6 +123,8 @@ export default async function analysisView(ctx, container, feature) {
       if (journal !== 'all' && (trade.journal || 'live') !== journal) return false;
       const date = trade.journalDate || (trade.createdAt ? new Date(trade.createdAt).toISOString().slice(0, 10) : '');
       if (since && date < since) return false;
+      if (from && date < from || to && date > to) return false;
+      if (direction && String(trade.direction).toLowerCase() !== direction.toLowerCase()) return false;
       if (pair && trade.pair !== pair) return false;
       if (outcome && trade.outcome !== outcome) return false;
       if (strategy && !(trade.strategies || [trade.strategy]).includes(strategy)) return false;
@@ -197,7 +202,8 @@ export default async function analysisView(ctx, container, feature) {
             options: [['', 'All strategies'], ...strategyOptions().map((name) => [name, name])],
             onChange: (value) => { strategy = value; load(); },
           })),
-        button('Export', { icon: 'download', variant: 'ghost', onClick: exportCsv })));
+        button('Export CSV', { icon: 'download', variant: 'ghost', onClick: exportCsv }),
+        button('Import JSON', { icon: 'upload', variant: 'ghost', onClick: importBackup, disabled: importing })));
   }
 
   // The scope chips: every journal the phone knows, plus an "All" bookend.
@@ -219,7 +225,7 @@ export default async function analysisView(ctx, container, feature) {
   }
 
   function strategyOptions() {
-    return (stats?.strategyBuckets || []).map((bucket) => bucket.label).filter((label) => label && !label.startsWith('('));
+    return [...new Set(trades.flatMap(trade => [...(trade.strategies || []), trade.strategy]).filter(Boolean))].sort();
   }
 
   /** The extra filters the journal already had; the mock only shows the strategy one. */
@@ -235,9 +241,16 @@ export default async function analysisView(ctx, container, feature) {
       field({
         label: 'Outcome',
         value: outcome,
-        options: [['', 'All outcomes'], ['WIN', 'Wins'], ['LOSS', 'Losses'], ['BE', 'Break-even']],
+        options: [['', 'All outcomes'], ['WIN', 'Wins'], ['LOSS', 'Losses'], ['BE', 'Break-even'], ['OPEN', 'Open'], ['ANALYSIS', 'Analysis']],
         onChange: (value) => { outcome = value; load(); },
       }),
+      field({ label: 'Direction', value: direction, options: [['', 'All directions'], ['Long', 'Long'], ['Short', 'Short'], ['Analysis', 'Analysis']],
+        onChange: value => { direction = value; load(); } }),
+      ...[['From', from], ['To', to]].map(([label, value]) => field({ label, type: 'date', value,
+        onChange: next => { if (label === 'From') from = next; else to = next; load(); } })),
+      button('Clear filters', { variant: 'quiet', onClick: () => {
+        pair = outcome = strategy = search = direction = from = to = ''; load();
+      } }),
       field({
         label: 'Search',
         value: search,
@@ -741,6 +754,41 @@ export default async function analysisView(ctx, container, feature) {
 
   // ----------------------------------------------------------------- export
 
+  // Analysis exports a report CSV, but restores the journal's JSON backups.
+  // Keep the file input attached until selection/cancellation (important on mobile).
+  function importBackup() {
+    if (importing) return;
+    importInput?.remove();
+    const input = el('input', { type: 'file', accept: 'application/json,.json', hidden: true,
+      'aria-label': 'Import journal JSON backup',
+      onCancel: () => { input.remove(); if (importInput === input) importInput = null; },
+      onChange: async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        importing = true;
+        page.querySelectorAll('button').forEach(node => { if (node.textContent.includes('Import JSON')) node.disabled = true; });
+        try {
+          const payload = JSON.parse(await file.text());
+          if (disposed) return;
+          const result = await api.post('/api/journal/import', payload);
+          if (disposed) return;
+          toast(result.message || 'Journal imported', { tone: 'ok' });
+          await load({ quiet: true });
+        } catch (error) {
+          if (!disposed) toast(error.message, { tone: 'error', title: 'Import failed' });
+        } finally {
+          importing = false;
+          input.remove();
+          if (importInput === input) importInput = null;
+          if (!disposed) page.querySelectorAll('button').forEach(node => { if (node.textContent.includes('Import JSON')) node.disabled = false; });
+        }
+      },
+    });
+    importInput = input;
+    document.body.append(input);
+    input.click();
+  }
+
   /** A CSV of what is on the page: the figures first, then the trades behind them. */
   function exportCsv() {
     const s = stats;
@@ -808,6 +856,8 @@ export default async function analysisView(ctx, container, feature) {
     generation++;
     activeDayModal?.close();
     activeDayModal = null;
+    importInput?.remove();
+    importInput = null;
     window.clearTimeout(filters.timer);
     off.forEach((dispose) => dispose());
   };

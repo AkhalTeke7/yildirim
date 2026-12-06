@@ -949,7 +949,9 @@ function buildDrawing(kind, a, b) {
     if (d.tool === 'h') return [{ part: 'h', x: clamp(x1, plot.left + 10, plot.right - 10), y: y1 }];
     if (d.tool === 'v') return [{ part: 'v', x: x1, y: clamp(y1, plot.top + 10, plot.bottom - 10) }];
     if (isPosition(d.tool) && Number.isFinite(d.stopPrice)) return [
-      { part: 'position-entry', x: (x1 + x2) / 2, y: y1 },
+      ...[['target', y2], ['stop', yAt(d.stopPrice)]].flatMap(([level, y]) => [
+        { part: `position-${level}-start`, x: x1, y }, { part: `position-${level}-end`, x: x2, y },
+      ]),
       { part: 'position-target', x: (x1 + x2) / 2, y: y2 },
       { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
       { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
@@ -1004,7 +1006,7 @@ function buildDrawing(kind, a, b) {
       const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
       const left = Math.min(x1, x2) - 2, right = Math.max(x1, x2) + 2;
       if (x < left || x > right) continue;
-      for (const [part, price] of [['position-target', d.p2], ['position-entry', d.p1], ['position-stop', d.stopPrice]]) {
+      for (const [part, price] of [['position-target', d.p2], ['position-stop', d.stopPrice]]) {
         const distance = Math.abs(y - geometry.yAt(price));
         if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
       }
@@ -1093,9 +1095,8 @@ function buildDrawing(kind, a, b) {
   }
 
   /**
-   * A selected Long/Short box has no visible resize dots: any press inside it
-   * resolves to the nearest edge (target, entry, stop, start or end). Empty plot
-   * space remains a chart-pan surface and does not alter the selected drawing.
+   * Edges resize; the interior (including the entry line) moves the entire box.
+   * Never remap an interior press to a distant resize edge.
    */
   function positionAreaAt(x, y) {
     if (!geometry) return null;
@@ -1112,12 +1113,7 @@ function buildDrawing(kind, a, b) {
       const top = Math.min(...levels.map(([, levelY]) => levelY));
       const bottom = Math.max(...levels.map(([, levelY]) => levelY));
       if (x < left || x > right || y < top || y > bottom) continue;
-      const candidates = [
-        ...levels.map(([part, levelY]) => ({ drawing: d, part, distance: Math.abs(y - levelY) })),
-        { drawing: d, part: 'position-start', distance: Math.abs(x - x1) },
-        { drawing: d, part: 'position-end', distance: Math.abs(x - x2) },
-      ];
-      return candidates.sort((a, b) => a.distance - b.distance)[0];
+      return { drawing: d, part: 'move' };
     }
     return null;
   }
@@ -1128,6 +1124,14 @@ function buildDrawing(kind, a, b) {
    * hit-tested part maps to a direction-aware resize cursor.
    */
   function resizeCursor(part, d) {
+    if (/^position-(target|stop)-(start|end)$/.test(part)) {
+      if (!geometry || !d) return 'nwse-resize';
+      const [, level, edge] = part.split('-');
+      const leftEdge = (d.t1 <= d.t2) === (edge === 'start');
+      const aboveEntry = (level === 'target' ? d.p2 : d.stopPrice) > d.p1;
+      return leftEdge === aboveEntry ? 'nwse-resize' : 'nesw-resize';
+    }
+    if (part === 'move') return 'move';
     if (part === 'edge-left' || part === 'edge-right' || part === 'position-start' || part === 'position-end' || part === 'v' ||
         part === 'group-left' || part === 'group-right') return 'ew-resize';
     if (part === 'edge-top' || part === 'edge-bottom' || part === 'h' || part.startsWith('position-') || part === 'channel-up' || part === 'channel-down' ||
@@ -1166,6 +1170,9 @@ function buildDrawing(kind, a, b) {
       const handle = handles(selected).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
         .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
       if (handle) return resizeCursor(handle.part, selected);
+      const edge = positionLineAt(p.x, p.y) || positionXEdgeAt(p.x, p.y);
+      if (edge) return resizeCursor(edge.part, selected);
+      if (positionAreaAt(p.x, p.y)) return 'move';
     }
     return null;
   }
@@ -2509,9 +2516,9 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id);
-          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? zoneFillOf(d.targetColor, '#22a86d') : '#676a6e';
+          ctx.globalAlpha = active ? 0.14 : 0.10; ctx.fillStyle = '#676a6e';
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = active ? zoneFillOf(d.stopColor, '#e34f57') : '#676a6e';
+          ctx.fillStyle = '#676a6e';
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const traceStart = snapshot.replay ? Math.min(d.t1, d.t2) : d.t1;
           const traceEnd = snapshot.replay ? undefined : d.t2;

@@ -28,6 +28,7 @@ object AlertFactory {
         editingId: String? = null,
         confirmationConfig: StructureConfirmationConfig? = null,
         confirmationMode: String? = null,
+        triggerDirection: String? = null,
     ): Result<AlertEntity> {
         val normalized = normalizeNumber(targetRaw)
         val target = normalized.toDoubleOrNull()
@@ -48,7 +49,12 @@ object AlertFactory {
             // then the REST snapshot. Only when both fail is the direction guessed.
             val livePrice = app.tradingViewFeed.quotes.value[meta!!.symbol]?.price
                 ?: runCatching { app.priceApi.fetchPrices()[meta.symbol]?.price }.getOrNull()
-            val state = if (livePrice == null || livePrice < target) "up" else "down"
+            val state = when (triggerDirection?.lowercase(Locale.ROOT)) {
+                "above", "up" -> "up"
+                "below", "down" -> "down"
+                null, "", "target" -> if (livePrice == null || livePrice < target) "up" else "down"
+                else -> return Result.failure(IllegalArgumentException("Unknown alert direction"))
+            }
             val existing = editingId?.let { app.db.alertDao().byId(it) }
             val rawMode = confirmationMode ?: existing?.confirmationMode ?: StructureConfirmationConfig.MODE_NONE
             val inlineCfg = if (rawMode.startsWith("${StructureConfirmationConfig.MODE_MSS_1M}:")) {

@@ -2412,10 +2412,10 @@ html.is-chart-full { overflow: hidden; }
 .news-event__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin: 0; flex: 1 1 240px; min-width: 0; font: 500 13px/1.45 'Inter', sans-serif; color: var(--bone); overflow-wrap: anywhere; }
 .news-event--released .news-event__title { color: var(--muted); }
 .news-event--released .pill--released {
-  background: color-mix(in srgb, var(--red) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--red) 34%, transparent);
+  background: color-mix(in srgb, var(--up) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--up) 34%, transparent);
   border-radius: 999px;
-  color: var(--red);
+  color: var(--up);
   font-size: 8px;
   letter-spacing: 0.18em;
   padding: 3px 9px 2px;
@@ -3051,15 +3051,13 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .history-grid .field { margin: 0; }
 .history-panel [hidden] { display: none !important; }
 .chart-card--full .chart-controls > .history-open { flex: none; width: 38px; height: 38px; padding: 9px; border-radius: 10px; }
-.chart-card--full .history-open span { display: none; }
+.chart-card--full .history-open > span { display: inline; }
 .chart-card--full .history-open svg { width: 18px; height: 18px; }
 
-/*
- * The floating replay panel, drawn *over* the chart it drives. It is a child of
- * the chart root, so it never takes layout space from the candles and stays put
- * while the page scrolls or the chart goes full screen.
- */
-.chart-replay-host { position: absolute; bottom: 30px; left: 8px; right: 8px; z-index: 6; max-width: none; pointer-events: none; }
+/* One footer below the complete workspace, reserving its own row outside all
+ * plots and time axes in normal and fullscreen layouts. */
+.chart-body > .chart-replay-host { position: relative; grid-column: 1 / -1; grid-row: 2; min-width: 0; width: 100%; max-width: 100%; pointer-events: auto; }
+.chart-body:has(> .chart-replay-host:not(:empty)) { grid-template-rows: minmax(0, 1fr) auto; }
 .chart-replay-host:empty { display: none; }
 .chart-replay {
   pointer-events: auto;
@@ -3294,7 +3292,7 @@ h3.article__heading { font-size: 15px; }
 
 /* Feedback — bug reports and feature requests, mirrored by the in-app screen */
 .feedback-page { display: grid; gap: 14px; margin-top: 14px; }
-.feedback-card { display: grid; gap: 12px; padding: 18px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; max-width: 720px; }
+.feedback-card { display: grid; gap: 12px; padding: 18px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; width: 100%; max-width: 720px; min-width: 0; box-sizing: border-box; margin-inline: auto; }
 .feedback-kinds { display: flex; gap: 8px; flex-wrap: wrap; }
 .feedback-kind { display: inline-flex; gap: 8px; align-items: center; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
 .feedback-kind.is-on { border-color: var(--bone); color: var(--bone); background: var(--panel); }
@@ -4172,3 +4170,91 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .chart-replay__status > summary { cursor: pointer; }
 .chart-replay__status[open] { flex-basis: 100%; }
 .chart-replay__gap:not([hidden]) { flex-basis: 100%; }
+
+/* Replay remains a named action even in fullscreen: do not reduce its label to
+   font-size:0 like the neighbouring icon-only actions. */
+.chart-card .chart-toolbar__tools > .button.history-open,
+.chart-card--full .chart-toolbar__tools > .button.history-open {
+  display: inline-flex; flex: 0 0 auto; width: auto; min-width: 76px;
+  height: 36px; padding: 6px 9px; gap: 6px; font-size: 11px;
+}
+.chart-replay .chart-replay-play { background: var(--up, #a4e04b); border-color: transparent; color: #101410; font-weight: 700; }
+.chart-replay .chart-replay-play:disabled { opacity: .55; }
+
+/* Plan editor: scan the group overview, expand only what needs editing. */
+.check-editor { gap: 12px; padding: 2px; scrollbar-gutter: stable; }
+.check-editor__group { display: block; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; }
+.check-editor__summary { cursor: pointer; padding: 16px 0; font-weight: 600; overflow-wrap: anywhere; }
+.check-editor__summary .mono { float: inline-end; font-size: 11px; font-weight: 400; }
+.check-editor__group[open] > :not(summary) { margin-bottom: 12px; }
+.check-editor__group[open] > .check-editor__head { padding-top: 12px; border-top: 1px solid var(--line); }
+.check-editor__row .field, .check-editor__add .field { min-width: 0; }
+.check-editor__group .icon-button { flex-shrink: 0; min-width: 40px; min-height: 40px; }
+@media (max-width: 600px) {
+  .check-editor__group { padding-inline: 10px; }
+  .check-editor__head { gap: 6px; }
+}
+
+.ai-tools { display: grid; gap: 16px; width: 100%; max-width: 520px; margin-inline: auto; }
+.ai-tools__section { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.ai-tools__section > .mono { overflow-wrap: anywhere; }
+.ai-tools .ai-cache-btn { width: 100%; min-height: 44px; justify-content: center; }
+
+/* Real day-completion ring; moving perimeter also signals a live request. */
+.download-ring { --download-progress: 0%; position: relative; display: inline-grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; background: conic-gradient(currentColor var(--download-progress), transparent 0); border: 1px solid currentColor; vertical-align: middle; margin-inline-end: 10px; }
+.download-ring::after { content: ''; position: absolute; inset: -3px; border: 2px solid transparent; border-top-color: currentColor; border-radius: 50%; animation: download-ring-spin 1s linear infinite; }
+.download-ring__value { display: grid; place-items: center; position: absolute; inset: 3px; border-radius: 50%; background: var(--surface-2, var(--panel, #17151e)); font: 600 10px/1 monospace; letter-spacing: 0; }
+@keyframes download-ring-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .download-ring::after { animation-duration: 3s; } }
+
+/* The Classic search belongs to the instrument dropdown, not a second field. */
+.chart-instrument__control::after { display: none; }
+.chart-instrument__picker { position: relative; width: 100%; min-width: 0; }
+.chart-instrument__trigger { display: block; list-style: none; position: relative; padding: 11px 36px 11px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-2); color: var(--bone); font: 600 13px 'Inter', sans-serif; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-instrument__trigger::-webkit-details-marker { display: none; }
+.chart-instrument__trigger::after { content: ''; position: absolute; inset-inline-end: 16px; top: 15px; width: 7px; height: 7px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); }
+.chart-instrument__trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-instrument__menu { position: absolute; top: calc(100% + 6px); inset-inline-start: 0; z-index: 52; width: max(100%, 260px); max-width: calc(100vw - 32px); padding: 10px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 12px 30px #0005; }
+.chart-instrument__menu .chart-instrument__search { display: block; width: 100%; height: 38px; min-width: 0; box-sizing: border-box; }
+.chart-instrument__options { max-height: min(360px, 50dvh); overflow-y: auto; margin-top: 8px; }
+.chart-instrument__family-title { padding: 10px 8px 5px; color: var(--muted); font: 10px 'JetBrains Mono', monospace; }
+.chart-instrument__option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: transparent; color: var(--bone); font: 13px 'Inter', sans-serif; text-align: start; cursor: pointer; }
+.chart-instrument__option small { color: var(--muted); font-size: 10px; }
+.chart-instrument__option:is(:hover,:focus-visible,[aria-selected='true']) { background: var(--panel-2); outline-offset: -2px; }
+.chart-instrument__picker > select[hidden] { display: none; }
+/* In split mode favourites wrap rather than cutting the final tool in half. */
+.chart-card--split .chart-pinned-tools-dock { overflow: visible; }
+.chart-card--split .chart-pinned-tools-dock .chart-pinned-tools { flex-wrap: wrap; justify-content: center; overflow: visible; padding: 8px; }
+
+/* Keep the table formatting context: display:block shrinks RTL columns to one side. */
+.msg-text .markdown table, .msg-text table { display: table; width: 100%; margin: 0; }
+.markdown .markdown-table { width: 100%; box-sizing: border-box; min-width: 0; }
+.analysis-filters { flex-wrap: wrap; }
+
+/* Classic indicators: distinct section symbols and a tidy, wrapping action group. */
+.classic-indicators .section-label > svg { width: 17px; height: 17px; flex: none; color: var(--muted); }
+.classic-indicators .indicator-workspace { align-items: start; }
+.classic-indicators .indicator-workspace > * { min-width: 0; }
+.indicator-library-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 5px; }
+.indicator-library-actions .button--icon { border-radius: 9px; }
+
+/* Indicator inputs share this structure in the library and every chart pane. */
+.indicator-settings__groups { gap: 20px; padding-block: 8px; }
+.indicator-settings__group { gap: 14px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); min-width: 0; }
+.indicator-settings__group-label { padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 10px; line-height: 1.5; letter-spacing: .12em; }
+.indicator-settings__grid { gap: 10px; min-width: 0; }
+.indicator-settings__row { padding: 12px; min-height: 46px; gap: 16px; flex-wrap: wrap; }
+.indicator-settings__label { gap: 5px; font-size: 13px; line-height: 1.5; flex-basis: 140px; }
+.indicator-settings__hint { line-height: 1.5; }
+.indicator-settings__input { height: 36px; max-width: 100%; }
+.indicator-settings__chips, .indicator-settings__colors { gap: 8px; flex-wrap: wrap; max-width: 100%; }
+.indicator-settings__code { margin-top: 16px; padding-top: 18px; }
+.indicator-settings__code > summary { padding-block: 10px; line-height: 1.5; }
+@media (max-width: 480px) {
+  .indicator-settings__group { padding: 12px; }
+  .indicator-settings__row { gap: 10px; }
+}
+/* An empty attachment list must be smaller than a populated one. */
+.indicator-empty .state { padding: 14px 10px; gap: 6px; }
+.indicator-settings__help { width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--panel-2); color: var(--muted); cursor: help; font: 600 12px 'Inter', sans-serif; }
+.indicator-settings__label > .indicator-settings__help { justify-self: start; }

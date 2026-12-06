@@ -3,7 +3,7 @@ import { report, getInbox, markInboxRead, clearInbox } from '../actions.js';
 import { openInboxArticleSheet } from '../flows.js';
 import { ADMIN_WORKER_ORIGIN, parseArticle, workerImageSrc } from '../../views/inbox-article.js';
 import { direction, excerpt, levelLabel, levelTone, timeText } from '../../inbox-format.js';
-import { btn, chip, el, hint, icon, label, mono, tile, titleRow } from '../kit.js';
+import { confirmSheet, btn, chip, el, hint, icon, label, mono, tile, titleRow } from '../kit.js';
 
 export default async function inboxView(ctx) {
   const page = el('div', { class: 'b-stack b-inbox-page' });
@@ -73,8 +73,8 @@ export default async function inboxView(ctx) {
       el('div', { class: 'b-inbox-actions' },
         btn('Mark all read', { sm: true, variant: 'ghost', disabled: !unread,
           onClick: () => act(() => markInboxRead(), 'All marked read') }),
-        btn('Clear all', { sm: true, variant: 'ghost', disabled: !items.length,
-          onClick: () => act(() => clearInbox(), 'Inbox cleared') })),
+        btn('Delete all', { sm: true, icon: 'trash', variant: 'ghost', disabled: !items.length,
+          onClick: () => confirmSheet({ title: 'Delete all announcements?', text: 'All messages will be removed from your inbox. This cannot be undone.', confirmLabel: 'Delete all', onConfirm: () => act(() => clearInbox(), 'Inbox cleared') }) })),
       el('div', { class: 'b-grid b-inbox-summary' },
         tile({ tone: 'lime', art: 'abc', pad: 'lg' }, label('Unread'), el('strong', { class: 'b-tile__value', text: unread })),
         tile({ tone: 'navy', art: 'b', pad: 'lg' }, label('Total'), el('strong', { class: 'b-tile__value', text: items.length }))),

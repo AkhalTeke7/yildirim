@@ -97,6 +97,10 @@ export function editDrawing(original, part, start, point) {
   } else if (isPosition(d.tool) && part.startsWith('position-')) {
     const direction = d.tool === 'long' ? 1 : -1;
     const epsilon = Math.max(Math.abs(d.p1) * 1e-9, 1e-9);
+    if (/^position-(target|stop)-(start|end)$/.test(part)) {
+      const [, level, edge] = part.split('-');
+      return editDrawing(editDrawing(d, `position-${level}`, start, point), `position-${edge}`, start, point);
+    }
     if (part === 'position-entry') d.p1 = point.p; else if (part === 'position-target') d.p2 = d.p1 + direction * Math.max(epsilon, direction * (point.p - d.p1));
     else if (part === 'position-stop') d.stopPrice = d.p1 - direction * Math.max(epsilon, -direction * (point.p - d.p1));
     else if (part === 'position-start') d.t1 = point.t;

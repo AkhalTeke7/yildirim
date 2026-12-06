@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -837,9 +838,15 @@ fun BentoCalendarBoard(
     while (cells.size % 7 != 0) cells.add(null)
     val byDay = days.associateBy { it.day }
     val boardRadius = 28.dp
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // BentoPage reserves 18dp per side. Reclaim it for the phone calendar only.
+    val bleed = Modifier.layout { measurable, constraints ->
+        val extra = if (constraints.maxWidth < 564.dp.roundToPx()) 36.dp.roundToPx() else 0
+        val child = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
+        layout(constraints.maxWidth, child.height) { child.placeRelative(-extra / 2, 0) }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth().then(bleed)) {
         val desktopBoard = maxWidth >= 600.dp
-        val boardPadding = if (desktopBoard) 18.dp else 12.dp
+        val boardPadding = if (desktopBoard) 18.dp else 4.dp
         val gap = if (maxWidth < 380.dp) 3.dp else 5.dp
         val cellWidth = (maxWidth - boardPadding * 2 - gap * 7) / 7.8f
         val cellHeight = if (desktopBoard) 96.dp else 56.dp
@@ -888,8 +895,9 @@ fun BentoCalendarBoard(
             }
             // The board: weekday header, a row per week with the WEEK well at the end.
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(boardRadius)).background(c.board)
-                    .then(if (b.dark) Modifier.border(1.dp, b.hairline, RoundedCornerShape(boardRadius)) else Modifier)
+                Modifier.fillMaxWidth()
+                    .then(if (desktopBoard) Modifier.clip(RoundedCornerShape(boardRadius)).background(c.board)
+                        .then(if (b.dark) Modifier.border(1.dp, b.hairline, RoundedCornerShape(boardRadius)) else Modifier) else Modifier)
                     .padding(boardPadding),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {

@@ -1,3 +1,4 @@
+import { isReleased } from '../../news-status.js';
 import { region, renderWorkspace } from '../desktop.js';
 /**
  * News — the phone's weekly economic calendar, drawn as Bento tiles.
@@ -16,7 +17,7 @@ import { region, renderWorkspace } from '../desktop.js';
  * `/api/news/countries` for the country sheet.
  */
 import { getNews, getNewsCountries } from '../actions.js';
-import { btn, chip, circleBtn, closeSheet, el, hint, icon, label, mono, openSheet, render, tickSvg, tile, titleRow } from '../kit.js';
+import { btn, chip, circleBtn, closeSheet, el, hint, icon, input, label, mono, openSheet, render, tickSvg, tile, titleRow } from '../kit.js';
 
 // The phone's three buckets, in its order and with its wording.
 const IMPORTANCE = [
@@ -36,7 +37,9 @@ const COUNTRY_NAMES = {
 };
 function countryName(code) {
   const iso = String(code || '').toUpperCase() === 'ERL' ? 'EU' : String(code || '').toUpperCase();
-  return COUNTRY_NAMES[iso] ? `${COUNTRY_NAMES[iso]} (${iso})` : iso;
+  let name = COUNTRY_NAMES[iso];
+  try { name ||= new Intl.DisplayNames(['en'], { type: 'region' }).of(iso); } catch {}
+  return name ? `${name} (${iso})` : iso;
 }
 const VALUE_BOXES = [['ACTUAL', 'actual'], ['FORECAST', 'forecast'], ['PREVIOUS', 'previous']];
 // A relative offset such as 0 is not a durable key: on Monday it denotes a
@@ -285,12 +288,18 @@ export default async function newsView(ctx) {
   function openCountrySheet() {
     const options = [{ id: '', label: 'All countries' },
       ...countries.map((code) => ({ id: code, label: countryName(code) }))];
+    const list = el('div', { class: 'b-stack' });
+    function filter(query = '') {
+      render(list, ...options.filter(option => option.label.toLowerCase().includes(query.toLowerCase().trim()))
+        .map(option => sheetRow(option.label, option.id === country, () => {
+          country = option.id;
+          closeSheet();
+          paint();
+        })));
+    }
+    filter();
     openSheet({ eyebrow: 'Weekly events', title: 'Country filter', body: el('div', { class: 'b-stack b-news-sheet' },
-      ...options.map((option) => sheetRow(option.label, option.id === country, () => {
-        country = option.id;
-        closeSheet();
-        paint();
-      }))) });
+      input({ label: 'Search countries', placeholder: 'Name or code', onInput: filter }), list) });
   }
 
   function backToThisWeek() {
@@ -315,6 +324,7 @@ export default async function newsView(ctx) {
         impactBars(level),
         el('span', { class: 'b-news-event__country', text: String(event.country || '—').toUpperCase() }))),
     el('strong', { class: 'b-news-event__title', text: event.title || 'Economic release' }),
+    isReleased(event, serverNow ? serverNow + Math.max(0, Date.now() - serverReceivedAt) : Date.now()) ? el('span', { class: 'b-news-released', text: '✓ Released' }) : null,
     period ? hint(period, 'b-news-event__period') : null,
     el('div', { class: 'b-news-event__values' },
       ...VALUE_BOXES.map(([keyLabel, key]) => el('div', { class: 'b-news-event__value' },
@@ -330,7 +340,7 @@ export default async function newsView(ctx) {
         ...[['Actual', 'actual', 'lime'], ['Forecast', 'forecast', 'violet'], ['Previous', 'previous', 'navy']].map(([title, key, tone]) =>
           tile({ tone, pad: 'sm', class: 'b-news-detail__value' }, label(title.toUpperCase()),
             mono(eventValue(event[key]), 'b-news-detail__value-num')))),
-      hint(`Released ${dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false })} local · ${utcLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false })} UTC`));
+      hint(`${isReleased(event) ? 'Released' : 'Scheduled'} ${dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false })} local · ${utcLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false })} UTC`));
   }
 
   function noteSelection() {

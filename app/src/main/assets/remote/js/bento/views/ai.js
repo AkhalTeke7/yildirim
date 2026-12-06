@@ -1,3 +1,4 @@
+import { readableStream } from '../../stream-content.js';
 import { region, renderWorkspace } from '../desktop.js';
 /**
  * AI console — skills, threads, streaming turns, proposals and provider keys.
@@ -471,8 +472,8 @@ export default async function aiView(ctx) {
   }
   function turnPhase() {
     if (!streaming) return null;
-    if (streaming.text) return 'responding';
     if (streaming.tool) return 'tool';
+    if (readableStream(streaming.text)) return 'responding';
     if (Array.isArray(streaming.tools) && streaming.tools.length) return 'processing';
     return 'thinking';
   }
@@ -494,8 +495,8 @@ export default async function aiView(ctx) {
       + '<g class="b-ai-cloud" fill="#e6e0ff">'
       + '<circle cx="45" cy="29" r="9.4"/><circle cx="60" cy="20.5" r="12.6"/><circle cx="75" cy="29" r="8.8"/>'
       + '<rect x="45" y="25" width="30" height="11"/></g>'
-      + '<g class="b-ai-bolt" transform="translate(42 33.2) scale(1.5)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#c8f43c"/></g>'
-      + '<g class="b-ai-bolt b-ai-bolt--2" transform="translate(58.9 37.8) scale(1.12)"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#b9a9ff"/></g>'
+      + '<g transform="translate(42 33.2) scale(1.5)"><g class="b-ai-bolt"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#c8f43c"/></g></g>'
+      + '<g transform="translate(58.9 37.8) scale(1.12)"><g class="b-ai-bolt b-ai-bolt--2"><path d="M13 3 6 13h5l-1 8 8-11h-5z" fill="#b9a9ff"/></g></g>'
       + '</svg>';
     return wrap;
   }
@@ -534,7 +535,7 @@ export default async function aiView(ctx) {
       el('div', { class: 'b-ai-deck__bar' }, el('span', { class: 'b-ai-deck__bar-run' })));
   }
   function respondingBody() {
-    const answerNode = el('span', { class: 'b-ai-deck__answer-text', text: streaming?.text || '' });
+    const answerNode = el('div', { class: 'b-ai-deck__answer-text md' }, markdown(readableStream(streaming?.text) || 'Preparing the next step…'));
     deckLive.answerText = answerNode;
     return el('div', { class: 'b-ai-deck__body' },
       el('div', { class: 'b-ai-deck__answer' }, answerNode, el('span', { class: 'b-ai-stream-caret', 'aria-hidden': 'true' })));
@@ -616,7 +617,7 @@ export default async function aiView(ctx) {
     if (!deckNode || !threadRoot.contains(deckNode)) { paintThread(); return; }
     if (deckStack[deckStack.length - 1] !== phase) pushPhase(phase);
     if (phase === 'responding' && deckLive.answerText) {
-      deckLive.answerText.textContent = streaming.text || '';
+      render(deckLive.answerText, markdown(readableStream(streaming.text) || 'Preparing the next step…'));
     } else if (phase === 'tool' && deckLive.toolName) {
       deckLive.toolName.textContent = streaming.tool || '';
       if (deckLive.toolCallNo) deckLive.toolCallNo.textContent = `Call ${Math.max((streaming.tools || []).length, 1)}`;
@@ -637,15 +638,17 @@ export default async function aiView(ctx) {
       el('strong', { class: 'b-tile__value b-tile__value--md', text: `${proposal.pair || 'No instrument'} · ${proposal.level ?? 'No level'}` }),
       hint(proposal.note || ''),
       el('div', { class: 'b-row b-row--wrap' },
-        btn('Save as alert', { sm: true, disabled: !proposal.pair || !Number.isFinite(Number(proposal.level)) || Number(proposal.level) <= 0, onClick: async () => {
+        btn('Save as alert', { sm: true, disabled: !proposal.pair || !Number.isFinite(Number(proposal.level)) || Number(proposal.level) <= 0, onClick: async (event) => {
+          const button = event.currentTarget; button.disabled = true;
           const answer = await report(ctx, () => saveAlert({
             pair: proposal.pair, target: proposal.level,
             note: proposal.note || `Proposed by the ${active} skill`,
-            channel: proposal.channel || 'Phone',
+            channel: proposal.channel || 'Phone', direction: proposal.direction,
           }), 'Alert armed on the phone');
-          if (answer.ok) { proposals.splice(index, 1); paintThread(); }
+          if (answer.ok) { proposals = proposals.filter(p => p.id !== proposal.id); paintThread(); }
+          else button.disabled = false;
         } }),
-        btn('Dismiss', { sm: true, variant: 'quiet', onClick: () => { proposals.splice(index, 1); paintThread(); } })));
+        btn('Dismiss', { sm: true, variant: 'quiet', onClick: () => { proposals = proposals.filter(p => p.id !== proposal.id); paintThread(); } })));
   }
   function paintThread() {
     resetDeck();
@@ -733,7 +736,7 @@ export default async function aiView(ctx) {
       if (disposed || active !== skillId) return;
       streaming = null;
       messages = result.messages || messages;
-      proposals = [...proposals, ...(result.proposals || [])];
+      proposals = [...new Map([...proposals, ...(result.proposals || [])].map(p => [p.id, p])).values()];
       if (result.error) ctx.toast(result.error, { tone: 'error' });
     } catch (error) {
       if (!disposed && active === skillId) {
@@ -793,16 +796,16 @@ export default async function aiView(ctx) {
   }
 
   function toolsSheet() {
-    const { provider, key, keys } = activeCredential(providers, activeProvider, activeKey);
-    openSheet({ eyebrow: 'AI console', title: 'AI tools', body: el('div', { class: 'b-stack' },
-      tile({ tone: 'violet', pad: 'lg' }, label('Provider · next reply'),
-        el('strong', { class: 'b-tile__value b-tile__value--md', text: provider?.name || activeProvider }),
-        keys.length > 1 && key ? hint(key.name) : null,
-        hint(`${key?.model || provider?.model || provider?.defaultModel || 'Phone default model'} · keys stay on the phone`),
-        btn('AI provider settings', { wide: true, variant: 'ghost', icon: 'sliders', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai'); } })),
-      btn('Custom API endpoint', { wide: true, variant: 'ghost', icon: 'key', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai/custom'); } }),
-      btn('Export history', { wide: true, variant: 'ghost', onClick: exportHistory }),
-      btn('Wipe history', { wide: true, variant: 'quiet', onClick: wipeHistory })) });
+    const { provider, key } = activeCredential(providers, activeProvider, activeKey);
+    openSheet({ eyebrow: 'AI console', title: 'AI tools', body: el('div', { class: 'b-stack b-ai-tools' },
+      el('section', { class: 'b-ai-tools__provider' },
+        label('Provider'),
+        el('strong', { text: provider?.name || activeProvider }),
+        mono(key?.model || provider?.model || provider?.defaultModel || 'Offline app guide'),
+        btn('Provider settings', { wide: true, variant: 'ghost', icon: 'sliders', onClick: () => { ctx.closeSheet(); ctx.go('settings/ai'); } })),
+      el('section', { class: 'b-ai-tools__history' }, label('History'),
+        btn('Export history', { wide: true, variant: 'ghost', icon: 'download', onClick: exportHistory }),
+        btn('Delete all history', { wide: true, variant: 'quiet', icon: 'trash', onClick: wipeHistory }))) });
   }
 
   await Promise.all([loadSkills(), loadProviders()]);
@@ -829,7 +832,7 @@ export default async function aiView(ctx) {
       streaming.tools = [...(streaming.tools || []), toolName];
       refreshStreaming();
     }),
-    ctx.on('ai.proposal', (data) => { if (data?.proposal && (!data.skillId || data.skillId === active)) { proposals.push(data.proposal); paintThread(); } }),
+    ctx.on('ai.proposal', (data) => { if (data?.proposal && (!data.skillId || data.skillId === active)) { if (!proposals.some(p => p.id === data.proposal.id)) proposals.push(data.proposal); paintThread(); } }),
     ctx.on('messages.changed', (data) => {
       if (!data || data.skillId !== active || !Array.isArray(data.messages)) return;
       ++threadGeneration; // The socket is newer than any outstanding GET.

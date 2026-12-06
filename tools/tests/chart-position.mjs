@@ -17,6 +17,12 @@ assert(editDrawing(short,'position-target',{t:100,p:100},{t:100,p:120}).p2 < 100
 assert.deepEqual(editDrawing(long,'position-entry',{t:100,p:100},{t:100,p:102}),{...long,p1:102}); // entry handle changes only entry price
 assert.deepEqual(editDrawing(long,'move',{t:100,p:100},{t:110,p:102}),{...long,t1:110,t2:210,p1:102,p2:112,stopPrice:97});
 assert.equal(editDrawing(long,'position-end',{t:100,p:100},{t:250,p:102}).t2,250);
+for (const d of [long, short]) for (const level of ['target','stop']) for (const edge of ['start','end']) {
+ const next=editDrawing(d,`position-${level}-${edge}`,{t:100,p:100},{t:150,p:level==='target'?d.p2+(d.tool==='long'?2:-2):d.stopPrice+(d.tool==='long'?-2:2)});
+ assert.equal(next[edge==='start'?'t1':'t2'],150);
+ assert.notEqual(next[level==='target'?'p2':'stopPrice'],d[level==='target'?'p2':'stopPrice']);
+ assert.equal(next.p1,d.p1);
+}
 const bounds=drawingBounds([long,short]);assert.deepEqual(bounds,{minT:100,maxT:200,minP:90,maxP:110});
 const resized=resizeGroup([long,short],bounds,'group-top',{t:0,p:130});
 assert.equal(resized[0].p1,110);assert.equal(resized[0].p2,130);assert.equal(resized[0].stopPrice,100);
@@ -46,26 +52,34 @@ p('pointermove',50,50);p('pointerdown',50,50);p('pointerup',50,50);await wait();
 assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill');
 chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
-assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
-// A single position keeps five internal resize targets, but no visible resize dots.
+assert(fills.filter(f=>f.color==='#676a6e').length>=2,'selected reward and risk zones retain neutral fill');
+// A position exposes all four corners plus edge midpoints, without painted dots.
 for (const background of ['#f0f0f0','#101010']) {
   arcs.length=0;fills.length=0;textPaint.length=0;chart.setStyle({background});await wait();
-  assert.equal(arcs.length,0,'resize targets are not painted as visible dots');assert.equal(chart.handlePoints().length,5,'five functional resize targets remain available');
+  assert.equal(arcs.length,0,'resize targets are not painted as visible dots');assert.equal(chart.handlePoints().length,8,'all corners and edge midpoints remain available');
   for(const prefix of ['Target ','Entry ','Stop ']) assert(textPaint.some(x=>x.text.startsWith(prefix)&&x.color==='#ffffff'),'position labels have readable white text');
   assert(fills.filter(f=>f.color==='#20242a').length>=3,'labels have opaque high-contrast backgrounds');
 }
-const handlePoints=chart.handlePoints();const columnX=handlePoints[0].x,column=handlePoints.filter(a=>Math.abs(a.x-columnX)<0.5);
-let targetHandle={x:columnX,y:Math.min(...column.map(a=>a.y))};
-assert(targetHandle.y<Math.max(...column.map(a=>a.y)),'the level handles are painted in one column');
+const targetHandle=chart.handlePoints().find(h=>h.part==='position-target');
 p('pointerdown',targetHandle.x,targetHandle.y);p('pointermove',targetHandle.x,targetHandle.y-25);p('pointerup',targetHandle.x,targetHandle.y-25);await wait();
 assert(changes.at(-1)[0].p2>saved.p2);saved=changes.at(-1)[0];
-// Resize from the selected fill area, well away from every edge/legacy handle.
+// Move from the selected fill area, well away from every edge/legacy handle.
 const areaHandles=chart.handlePoints();const startHandle=areaHandles.find(h=>h.part==='position-start'),endHandle=areaHandles.find(h=>h.part==='position-end');
-const entryHandle=areaHandles.find(h=>h.part==='position-entry'),targetPoint=areaHandles.find(h=>h.part==='position-target');
+const entryHandle=startHandle,targetPoint=areaHandles.find(h=>h.part==='position-target');
 const areaX=(startHandle.x+endHandle.x)/2,areaY=(entryHandle.y+targetPoint.y)/2;
 const interiorBefore=changes.at(-1)[0];p('pointerdown',areaX,areaY);p('pointermove',areaX,areaY-24);p('pointerup',areaX,areaY-24);await wait();
-const interiorAfter=changes.at(-1)[0];assert.equal(['t1','t2','p1','p2','stopPrice'].filter(key=>interiorAfter[key]!==interiorBefore[key]).length,1,'position fill drag resizes only the nearest edge');
+const interiorAfter=changes.at(-1)[0];assert.equal(['t1','t2','p1','p2','stopPrice'].filter(key=>interiorAfter[key]!==interiorBefore[key]).length,3,'position body drag translates all three price levels');
 saved=interiorAfter;
+for (const part of ['position-target-start','position-target-end','position-stop-start','position-stop-end']) {
+ const h=chart.handlePoints().find(h=>h.part===part), before=structuredClone(changes.at(-1)[0]);
+ p('pointerdown',h.x,h.y);p('pointermove',h.x+16,h.y+(part.includes('target')?-16:16));p('pointerup',h.x+16,h.y+(part.includes('target')?-16:16));await wait();
+ const after=changes.at(-1)[0];
+ assert.notEqual(after[part.endsWith('start')?'t1':'t2'],before[part.endsWith('start')?'t1':'t2'],'corner resizes time');
+ assert.notEqual(after[part.includes('target')?'p2':'stopPrice'],before[part.includes('target')?'p2':'stopPrice'],'corner resizes price too');
+ assert.equal(after.p1,before.p1,'corner never moves entry');
+}
+saved=changes.at(-1)[0];
+
 assert.equal(chart.setSelectedPosition({entry:100,target:90,stop:95}),false);
 assert(chart.setSelectedPosition({entry:100,target:112,stop:96}));await wait();
 assert.equal(changes.at(-1)[0].stopPrice,96);assert(texts.some(x=>x.includes('R:R 3.00')));chart.undo();await wait();assert.equal(changes.at(-1)[0].stopPrice,saved.stopPrice);

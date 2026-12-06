@@ -47,14 +47,13 @@ function ticksFor(values) {
 
 export function createEquityChart(model, onOpen) {
   const { points, days } = model;
-  const heading = el('div', { class: 'b-equity__heading' }, el('span', { text: 'Cumulative realised P&L' }), el('span', { text: 'Select a point for trade details' }));
   const plot = el('div', { class: 'b-equity__plot' });
   const chart = svgEl('svg', { class: 'b-equity__svg', role: 'group', 'aria-label': 'Cumulative realised P and L by trade' });
   const tip = el('div', { class: 'b-equity__tooltip', 'aria-hidden': 'true' });
   tip.inert = true;
   plot.append(chart, tip);
   const axis = el('div', { class: 'b-equity__dates', 'aria-hidden': 'true' });
-  const root = el('div', { class: 'b-equity' }, heading, plot, axis);
+  const root = el('div', { class: 'b-equity' }, plot, axis);
   let active = -1, coords = [], markers = [], guide = null, observer = null, disposed = false, hideTimer = null;
   const grouped = date => days.get(date) || [];
   const activate = (index) => {

@@ -144,7 +144,7 @@ export default async function checklistView(ctx, container, feature) {
     const body = el('div', { class: 'check-editor' });
     const editor = { newGroup: '' };
     const dialog = modal({
-      title: 'The questions on this sheet',
+      title: 'Edit plan',
       body,
       actions: [
         button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
@@ -184,7 +184,8 @@ export default async function checklistView(ctx, container, feature) {
       while (used.has(id));
       return id;
     };
-    renderKeepingPlace(body, rows.map((group) => el('section', { class: 'check-editor__group' },
+    renderKeepingPlace(body, rows.map((group, groupIndex) => el('details', { class: 'check-editor__group', open: group.expanded ?? groupIndex === 0, onToggle: (event) => { group.expanded = event.currentTarget.open; } },
+      el('summary', { class: 'check-editor__summary' }, el('span', { text: group.title || 'Untitled group' }), mono(`${group.items.length} checks`)),
       el('div', { class: 'check-editor__head' },
         field({ label: 'Group name', value: group.title,
           onInput: (value) => { group.title = value.slice(0, 60); } }),
@@ -196,7 +197,7 @@ export default async function checklistView(ctx, container, feature) {
         } })),
       group.items.length
         ? group.items.map((item, index) => el('div', { class: 'check-editor__row' },
-          field({ label: 'Question', value: item.label, onInput: (value) => { item.label = value.slice(0, 60); } }),
+          field({ label: `Question ${index + 1}`, value: item.label, onInput: (value) => { item.label = value.slice(0, 60); } }),
           iconButton('trash', { title: 'Remove this question', onClick: () => { group.items.splice(index, 1); refresh(); } })))
         : el('p', { class: 'hint', text: 'No questions in this group yet.' }),
       el('div', { class: 'check-editor__add' },
@@ -218,7 +219,7 @@ export default async function checklistView(ctx, container, feature) {
           const title = editor.newGroup.trim();
           if (!title) return;
           if (rows.length >= (sheet.groupLimit || 20)) { toast('Maximum number of groups reached', { tone: 'error' }); return; }
-          rows.push({ id: nextId('g', new Set(rows.map((row) => row.id))), title, items: [], draft: '' });
+          rows.push({ id: nextId('g', new Set(rows.map((row) => row.id))), title, items: [], draft: '', expanded: true });
           editor.newGroup = ''; refresh();
         } })),
       el('p', { class: 'hint hint--dim', text: 'Changes are applied when you save the list.' }));

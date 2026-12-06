@@ -95,6 +95,11 @@ assert.equal(metals.length, 2, 'the metals family holds the two metals');
 // --- search: the classic field narrows the grouped select --------------------
 const searchBox = container.querySelector('.chart-instrument__search');
 assert.ok(searchBox, 'the classic instrument control carries its own search field');
+const classicPicker = searchBox.closest('details');
+assert.ok(classicPicker, 'search lives inside the instrument dropdown');
+assert.equal(classicPicker.open, false, 'search is concealed until the picker opens');
+assert.ok(select.hidden, 'the native compatibility select is not a duplicate visible control');
+assert.equal(classicPicker.querySelectorAll('[role="option"]').length, PAIRS.length, 'the custom menu exposes every market');
 const type = (node, value) => {
   node.value = value;
   node.dispatchEvent(new dom.window.Event('input', { bubbles: true }));

@@ -87,6 +87,7 @@ export default async function journalView(ctx) {
   let direction = '';
   let strategy = '';
   let sort = 'newest';
+  let from = '', to = '';
   let pageLimit = INITIAL_CARDS;
   let data = { trades: [], stats: {}, folders: [], strategies: [], pairs: [] };
   let ranks = new Map();
@@ -129,6 +130,8 @@ export default async function journalView(ctx) {
     const tokens = searchTokens(search);
     const rows = ordered().filter((trade) => {
       const record = searchRecord(trade);
+      const date = String(trade.journalDate || '').slice(0, 10);
+      if (from && date < from || to && date > to) return false;
       if (pair && trade.pair !== pair) return false;
       if (outcome && tradeOutcome(trade) !== outcome) return false;
       if (direction && String(record.dir).toLowerCase() !== direction.toLowerCase()) return false;
@@ -323,6 +326,12 @@ export default async function journalView(ctx) {
           { label: 'Strategy', options: [{ id: '', label: 'All strategies' }, ...[...new Set([...data.strategies.map(s => s.name), ...data.trades.flatMap(strategyNames)])].filter(Boolean).map(name => ({ id: name, label: name }))], value: strategy, onChange: v => { strategy = v; refine(); } },
         ] }),
         el('div', { class: 'b-filter-bar b-journal-filter-area__extra' },
+          ...[['From', from], ['To', to]].map(([name, value]) => el('label', { class: 'b-filter-date' },
+            el('span', { text: name }), el('input', { type: 'date', value, 'aria-label': name,
+              onChange: event => { if (name === 'From') from = event.target.value; else to = event.target.value; refine(); } }))),
+          el('button', { type: 'button', class: 'b-filter-bar__select', text: 'Clear filters', onClick: () => {
+            search = pair = outcome = direction = strategy = from = to = ''; sort = 'newest'; refine();
+          } }),
           journalFilterSelect({ label: 'Direction', options: [{ id: '', label: 'All directions' }, ...['Long', 'Short', 'Analysis'].map(d => ({ id: d, label: d }))], value: direction, onChange: v => { direction = v; refine(); } }),
           journalFilterSelect({ label: 'Sort', options: [{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], value: sort, onChange: v => { sort = v; refine(); } })))),
       region('dossiers', rows.length ? el('div', { class: 'b-list b-journal-list' },

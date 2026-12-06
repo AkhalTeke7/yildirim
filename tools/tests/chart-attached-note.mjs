@@ -37,10 +37,10 @@ assert(add.hidden, 'hover away from configured position does not reveal the targ
 move(point);
 assert.equal(add.hidden,false,'hovering the configured note location exposes its action');
 const marker = root.querySelector('.chart-note-marker');
-assert(marker.hidden, 'no plus on hover alone');
+assert(marker.hidden, 'no marker on hover alone');
 chart.setSelectionById('line');
 await new Promise(resolve => setTimeout(resolve, 30));
-assert(!marker.hidden && marker.textContent === '+', 'selecting the tool reveals its note anchor without hovering it');
+assert(!marker.hidden && marker.textContent === '' && marker.hasAttribute('aria-label'), 'selecting the tool reveals its note anchor without hovering it');
 marker.click();
 assert(root.querySelector('.chart-attached-note textarea'));
 root.querySelector('.chart-attached-note [aria-label="Cancel"]').click();
@@ -51,7 +51,7 @@ assert.deepEqual([add.style.left, add.style.top], position, 'the note target sta
 assert.equal(add.textContent, '', 'the target is a text cursor, not a moving plus');
 add.click();
 const input = root.querySelector('.chart-attached-note textarea');
-assert(input,'the plus opens an inline editor');
+assert(input,'the note target opens an inline editor');
 input.value = 'بررسی روند'; input.dispatchEvent(new window.Event('input'));
 root.querySelector('.chart-attached-note [aria-label=Bold]').click();
 root.querySelector('.chart-attached-note [aria-label=Italic]').click();

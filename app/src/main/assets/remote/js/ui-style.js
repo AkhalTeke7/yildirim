@@ -3,8 +3,9 @@
  *
  * `index.html` is the classic dashboard; `bento.html` is the independent Bento UI.
  * Both import this tiny module so a choice made in one is honoured in the other,
- * but no view, stylesheet or route is shared. The value lives in this browser,
- * because the choice is about *how this screen looks*, not about the phone's data.
+ * but no view, stylesheet or route is shared. An explicit choice lives in this
+ * browser; a new browser with no choice starts in Bento. The choice is about
+ * *how this screen looks*, not about the phone's data.
  *
  * Each style keeps its own theme as well: the classic document reads the phone's
  * themeMode from /api/settings, and the Bento document reads its own palettes
@@ -12,6 +13,7 @@
  */
 
 const KEY = 'yildirim.ui.style';
+const COOKIE = 'yildirim_ui_style';
 
 export const UI_STYLES = [
   { id: 'classic', label: 'Classic' },
@@ -20,10 +22,14 @@ export const UI_STYLES = [
 
 export function getUiStyle() {
   try {
-    return localStorage.getItem(KEY) === 'bento' ? 'bento' : 'classic';
-  } catch {
-    return 'classic';
-  }
+    const saved = localStorage.getItem(KEY);
+    if (saved === 'classic' || saved === 'bento') return saved;
+  } catch { /* private mode: the cookie below can still carry an explicit choice */ }
+  try {
+    const saved = document.cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE}=(classic|bento)(?:;|$)`))?.[1];
+    if (saved) return saved;
+  } catch { /* document is unavailable */ }
+  return 'bento';
 }
 
 export function setUiStyle(style) {
@@ -41,8 +47,6 @@ export function setUiStyle(style) {
  * travels with the navigation instead, and `ServerRoutes` draws Classic or Bento
  * from it. Name and lifetime match `ServerErrorPages.STYLE_COOKIE`.
  */
-const COOKIE = 'yildirim_ui_style';
-
 function rememberForServer(style) {
   try {
     document.cookie = `${COOKIE}=${style === 'bento' ? 'bento' : 'classic'}; path=/; max-age=31536000; samesite=strict`;
@@ -76,7 +80,7 @@ export function switchUi(style, hash = (typeof location !== 'undefined' ? locati
   return value;
 }
 
-/** Follow the browser's explicit style choice at every viewport size. */
+/** Follow the saved style (Bento on first visit) at every viewport size. */
 export function followSavedStyle() {
   if (getUiStyle() !== 'bento') return false;
   if (typeof location !== 'undefined') {

@@ -138,7 +138,11 @@ const bars = Array.from({ length: 300 }, (_, i) => (i < 280
   : i === 285 ? { t: start + i * step, o: 100, c: 92, h: 101, l: 88 }
     : i < 295 ? { t: start + i * step, o: 92, c: 96, h: 99, l: 91 }
       : { t: start + i * step, o: 96, c: 112, h: 115, l: 96 }));
-const box = { id: 'long', tool: 'long', t1: bars[280].t, t2: bars[295].t, p1: 100, p2: 110, stopPrice: 90, color: '#123456' };
+const box = {
+  id: 'long', tool: 'long', t1: bars[280].t, t2: bars[295].t,
+  p1: 100, p2: 110, stopPrice: 90, color: '#123456',
+  targetColor: '#14b8a6', stopColor: '#a855f7',
+};
 chart.update({ symbol: 'XAUUSD', interval: '1', candles: bars });
 chart.setDrawings([box]);
 texts = []; fills = [];
@@ -146,8 +150,21 @@ await wait();
 const badges = texts.filter((n) => /^(STOP|TARGET|CLOSED|OPEN)/.test(n.t));
 assert.equal(badges.length, 1, 'exactly one verdict chip per position');
 assert.match(badges[0].t, /^STOP 90\.00 · -1\.00R$/, 'the box says it was stopped, in R');
-// Recognisable tone: the stop colour on the chip's backing rectangle.
-assert(fills.some((f) => f.color === '#e34f57' && f.w > 20), 'verdict chip uses the stop tone');
+// The chosen colors tint their own box zones, while the outcome badge keeps
+// the fixed semantic stop tone rather than stealing the user-selected color.
+assert(fills.some((f) => f.color === '#14b8a6' && f.alpha === 0.10), 'target color fills the reward zone');
+assert(fills.some((f) => f.color === '#a855f7' && f.alpha === 0.10), 'stop color fills the risk zone');
+assert(fills.some((f) => f.color === '#e34f57' && f.w > 20), 'verdict chip keeps the semantic stop tone');
+
+// A target reached by a different box uses its custom tint for the zone, while
+// the badge continues to use the standard semantic target green.
+texts = []; fills = [];
+chart.setDrawings([{ ...box, id: 'target', t1: bars[290].t, t2: bars[299].t }]);
+await wait();
+const targetBadge = texts.filter((n) => /^(STOP|TARGET|CLOSED|OPEN)/.test(n.t)).at(-1);
+assert(targetBadge?.t.startsWith('TARGET'), 'the second box reaches its target');
+assert(fills.some((f) => f.color === '#14b8a6' && f.alpha === 0.10), 'the custom target tint remains on its zone');
+assert(fills.some((f) => f.color === '#22a86d' && f.w > 20), 'the target badge remains semantic green');
 
 // The same box, retimed so it ends before the stop candle: the stop that
 // happens after the right edge can no longer be this trade's exit.
@@ -166,7 +183,9 @@ fills = []; strokes = []; texts = [];
 chart.update({ symbol: 'XAUUSD', interval: '1', candles: openBars });
 chart.setDrawings([{ ...box, t1: openBars[260].t, t2: 99_000 }]);
 await wait();
-assert(fills.filter(f=>f.color==='#676a6e').length>=2, 'both zones share a faint neutral fill');
+assert(fills.some(f => f.color === '#14b8a6' && f.alpha === 0.10), 'the open target zone stays tinted');
+assert(fills.some(f => f.color === '#a855f7' && f.alpha === 0.10), 'the open stop zone stays tinted');
+assert(!fills.some(f => f.color === '#676a6e'), 'the position zones no longer collapse to one neutral gray');
 // A perimeter would be a stroked rect path in the drawing's own colour. Only the
 // entry line may be that long, so every stroke in that colour is a 2-point line.
 const ownColorStrokes = strokes.filter((s) => s.color === '#123456');

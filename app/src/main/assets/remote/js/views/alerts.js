@@ -100,10 +100,7 @@ export default async function alertsView(ctx, container, feature) {
 
   function renderList() {
     if (!alerts.length) {
-      render(listRoot, state({
-        title: 'No alerts armed',
-        action: button('New alert', { icon: 'plus', onClick: () => openEditor(null) }),
-      }));
+      render(listRoot, state({ title: 'No alerts armed' }));
       return;
     }
     render(listRoot, table({

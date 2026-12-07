@@ -661,6 +661,7 @@ export default async function marketsView(ctx, container, feature) {
         // drop them so the next live update repaints from the feed it belongs to.
         for (const [index, entry] of paneCharts.entries()) {
           delete entry.replaySnapshot;
+          delete entry.replayIntervalOverride;
           delete entry.root.dataset.replay;
           entry.root.dataset.source = entry.snapshot.symbol;
           entry.indicatorResults = [];
@@ -2954,8 +2955,15 @@ export default async function marketsView(ctx, container, feature) {
     for (let index = 1; index < paneLayout.count; index += 1) {
       const entry = ensurePane(index);
       const pane = payload.panes.find((item) => item.index === index);
-      entry.label.textContent = paneLabelText(pane, index);
-      if (pane) { entry.snapshot = pane; entry.chart.update(chartSnapshotForPane(pane)); hydratePaneHidden(index, pane); refreshDrawingsForPane(pane); }
+      const replayPane = pane && entry.replayIntervalOverride && paneFollowsReplay(pane)
+        ? { ...pane, interval: entry.replayIntervalOverride } : pane;
+      entry.label.textContent = paneLabelText(replayPane, index);
+      if (replayPane) {
+        entry.snapshot = replayPane;
+        entry.chart.update(chartSnapshotForPane(replayPane));
+        hydratePaneHidden(index, replayPane);
+        refreshDrawingsForPane(replayPane);
+      }
     }
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);
@@ -3132,16 +3140,31 @@ export default async function marketsView(ctx, container, feature) {
       if (replaying) {
         const entry = paneCharts.get(paneIndex);
         if (entry && paneFollowsReplay(entry.snapshot)) {
+          const liveSymbol = entry.snapshot?.liveSymbol || entry.snapshot?.symbol || snapshot.liveSymbol || snapshot.symbol;
+          // Remember this replay-only interval locally so a delayed update from
+          // the pane's previous live feed cannot snap the selector/candles back.
+          entry.replayIntervalOverride = chosen;
           entry.snapshot = {
             ...(entry.snapshot || {}),
-            symbol: entry.snapshot?.symbol || snapshot.liveSymbol || snapshot.symbol,
+            symbol: entry.snapshot?.symbol || liveSymbol,
             interval: chosen,
           };
           entry.label.textContent = paneLabelText(entry.snapshot, paneIndex);
+          if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); renderHead(); }
+          // Keep the real pane feed's interval in sync too. Its live candles are
+          // intentionally ignored until replay exits, but without this request
+          // a later panes.update (or replay exit) resurrected the old interval.
+          api.post('/api/markets/panes/open', {
+            index: paneIndex,
+            symbol: liveSymbol,
+            interval: chosen,
+            bars: Number(historySelect.value || 300),
+          }).catch(() => {});
           await paintReplayPanes();
           if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); renderHead(); }
           return true;
         }
+        if (entry) delete entry.replayIntervalOverride;
       }
       chartBusy.style.display = 'flex';
       try {
@@ -3346,10 +3369,16 @@ export default async function marketsView(ctx, container, feature) {
     if (!entry) return;
     // While a replay owns the card, a live pane update may change which
     // instrument or timeframe the cell is on — but its candles belong to the
-    // replay, so the feed's tape is dropped and the cell is re-aggregated.
-    if (replaying && paneFollowsReplay({ ...entry.snapshot, ...data })) {
-      delete data.candles;
-      entry.snapshot = { ...entry.snapshot, ...data };
+    // replay, so the feed's tape is dropped and the cell is re-aggregated. Keep
+    // a user's in-replay interval choice over delayed updates from the prior
+    // feed; otherwise the selector and candles jump back a moment after a tap.
+    const updatedPane = { ...entry.snapshot, ...data };
+    if (entry.replayIntervalOverride && !paneFollowsReplay(updatedPane)) delete entry.replayIntervalOverride;
+    if (replaying && paneFollowsReplay(updatedPane)) {
+      const liveMetadata = { ...data };
+      delete liveMetadata.candles;
+      entry.snapshot = { ...entry.snapshot, ...liveMetadata };
+      if (entry.replayIntervalOverride) entry.snapshot.interval = entry.replayIntervalOverride;
       entry.label.textContent = paneLabelText(entry.snapshot, data.index);
       paintReplayPanes();
       scheduleInsights();
@@ -3358,7 +3387,7 @@ export default async function marketsView(ctx, container, feature) {
     if ((data.symbol && data.symbol !== entry.snapshot?.symbol) || (data.interval && data.interval !== entry.snapshot?.interval)) {
       insightGeneration += 1; entry.indicatorResults = []; entry.chart.setInsights(null);
     }
-    entry.snapshot = { ...entry.snapshot, ...data };
+    entry.snapshot = updatedPane;
     entry.chart.update(chartSnapshotForPane(entry.snapshot));
     entry.label.textContent = paneLabelText(entry.snapshot, data.index);
     if (focusedPane === data.index) {

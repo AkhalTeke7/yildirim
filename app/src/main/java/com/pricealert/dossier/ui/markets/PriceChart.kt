@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.corner
 import androidx.compose.ui.graphics.Path
@@ -1842,18 +1843,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val left = minOf(xOf(drawing.t1), xOf(drawing.t2)); val right = maxOf(xOf(drawing.t1), xOf(drawing.t2))
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
-            // Semantic win/loss tones are kept ONLY for the outcome badge below.
-            val rewardColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+            // Target/Stop zone colors tint their own box regions; the outcome
+            // badge below keeps the fixed semantic tone regardless of these picks.
+            val targetZoneColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
                 ?: rewardDefault
-            val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+            val stopZoneColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
                 ?: riskDefault
-            // The same very faint neutral fill in both zones; selection only adds
-            // four percentage points of opacity, never a hue change.
-            val positionFill = Color(0xFF676A6E)
-            val rewardAlpha = if (selected) 0.14f else 0.10f
-            val riskAlpha = rewardAlpha
-            drawRect(positionFill.copy(alpha = rewardAlpha), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
-            drawRect(positionFill.copy(alpha = riskAlpha), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
+            val zoneAlpha = if (selected) 0.14f else 0.10f
+            drawRect(targetZoneColor.copy(alpha = zoneAlpha), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
+            drawRect(stopZoneColor.copy(alpha = zoneAlpha), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {
                 val price = if (trace.closed) trace.price else visualPrice?.takeIf { it.isFinite() } ?: trace.price
                 val progress = yOf(price.coerceIn(minOf(drawing.p2, stop), maxOf(drawing.p2, stop)))
@@ -1883,8 +1881,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                         " · " + String.format(Locale.US, "%+.2fR", value)
                     } ?: ""
                     val tone = when (trace.outcome) {
-                        PositionOutcome.STOP -> riskColor
-                        PositionOutcome.TARGET -> rewardColor
+                        PositionOutcome.STOP -> riskDefault
+                        PositionOutcome.TARGET -> rewardDefault
                         PositionOutcome.EXPIRED -> chartFurniture
                         PositionOutcome.OPEN -> color
                     }
@@ -1993,13 +1991,22 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             )
             // Optional equilibrium line through the middle of the box.
             drawing.midLine?.let { style ->
+                // Use round-capped, short dashes for actual dots. With the old
+                // square 2dp-on / 3dp-off pattern the stroke could visually merge
+                // into a continuous line on dense displays and small chart panes.
+                val isDot = style == "dot"
                 val effect = when (style) {
-                    "dot" -> PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
-                    "dash" -> PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+                    "dot" -> PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 4.dp.toPx()))
+                    "dash" -> PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
                     else -> null
                 }
                 val midY = (y1 + y2) / 2f
-                drawLine(color.copy(alpha = 0.85f), Offset(x1, midY), Offset(x2, midY), strokeWidth = stroke, pathEffect = effect)
+                drawLine(
+                    color.copy(alpha = 0.85f), Offset(x1, midY), Offset(x2, midY),
+                    strokeWidth = stroke,
+                    cap = if (isDot) StrokeCap.Round else StrokeCap.Butt,
+                    pathEffect = effect,
+                )
             }
         }
         else -> Unit

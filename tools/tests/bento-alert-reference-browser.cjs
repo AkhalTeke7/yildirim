@@ -46,6 +46,8 @@ async function main() {
   await go();
   await page.evaluate(async () => (await import('/js/bento/theme.js')).setBentoTheme('day'));
   await page.getByText('No alerts armed', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'New alert', exact: true }).count(), 1,
+    'the header plus is the only create-alert action in the empty state');
   assert.equal(await page.locator('.b-armed-alerts .b-empty .b-hint').count(), 0, 'empty alert state has no instructional copy');
   assert.equal(await page.locator('.b-region--channels, .b-region--engine').count(), 0);
   assert.equal(await editor.isVisible(), false);
@@ -104,6 +106,8 @@ async function main() {
   for (const key of ['direction', 'state', 'above', 'below', 'crosses']) assert(!(key in draft), `Client must not send ${key}`);
   await page.locator('.b-alert-note').filter({ hasText: 'Watch the retest' }).waitFor();
   assert.equal(await page.locator('.b-alert-note').textContent(), note);
+  assert.equal(await page.getByRole('button', { name: 'New alert', exact: true }).count(), 1,
+    'the header plus remains the only create-alert action with alerts armed');
   await screenshot('alerts-armed-desktop');
   const arm = page.getByRole('switch', { name: 'Arm EUR / USD', exact: true });
   await arm.click();

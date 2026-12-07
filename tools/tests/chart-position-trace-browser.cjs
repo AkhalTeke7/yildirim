@@ -19,9 +19,9 @@ chart.setDrawings([{id:'position',tool:'long',t1:bars[280].t,t2:bars[295].t,p1:1
 const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html');return res.end(html)}const file=path.join(root,decodeURIComponent(req.url.split('?')[0]));if(!file.startsWith(root+path.sep)){res.statusCode=403;return res.end()}fs.readFile(file,(error,data)=>{if(error){res.statusCode=404;return res.end()}res.setHeader('Content-Type','text/javascript');res.end(data)})});
 (async()=>{const {default:binary}=await import('@sparticuz/chromium');await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});try{
 const page=await browser.newPage({viewport:{width:1000,height:600}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-await page.goto(`http://127.0.0.1:${server.address().port}/`);await page.waitForFunction(()=>window.ready&&window.events.filter(e=>e.color==='#676a6e').length>=2);
+await page.goto(`http://127.0.0.1:${server.address().port}/`);await page.waitForFunction(()=>window.ready&&window.events.some(e=>e.color==='#22a86d')&&window.events.some(e=>e.color==='#e34f57'));
 let events=await page.evaluate(()=>window.events);assert(!events.some(e=>e.type==='stroke'&&e.color==='#ffffff'&&e.dash.join(',')==='4,4'));
-const f=events.filter(e=>e.type==='fill'&&e.color==='#676a6e').at(-1), box=await page.locator('canvas').boundingBox();
+const f=events.filter(e=>e.type==='fill'&&e.color==='#22a86d').at(-1), box=await page.locator('canvas').boundingBox();
 await page.evaluate(()=>window.events=[]);await page.mouse.move(box.x+f.x+f.w/2,box.y+f.y+f.h/2);
 await page.waitForFunction(()=>window.events.some(e=>e.color==='#22a86d')&&window.events.some(e=>e.color==='#e34f57'));
 await page.mouse.click(box.x+f.x+f.w/2,box.y+f.y+f.h/2);await page.mouse.move(25,25);

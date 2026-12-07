@@ -271,9 +271,17 @@ export default async function newsView(ctx) {
   }
 
   function sheetRow(text, active, onPick) {
-    return el('button', { class: `b-news-sheet-row${active ? ' is-active' : ''}`, type: 'button', onClick: onPick },
-      el('span', { class: 'b-news-sheet-row__label', text }),
-      active ? el('span', { class: 'b-news-sheet-row__check' }, tickSvg(36)) : null);
+    return el('button', {
+      class: `b-news-sheet-row${active ? ' is-active' : ''}`,
+      type: 'button',
+      'aria-pressed': active ? 'true' : 'false',
+      onClick: onPick,
+    },
+    el('span', {
+      class: `b-news-sheet-row__check${active ? '' : ' is-empty'}`,
+      'aria-hidden': 'true',
+    }, active ? tickSvg(36) : null),
+    el('span', { class: 'b-news-sheet-row__label', text }));
   }
 
   function openImpactSheet() {
@@ -288,7 +296,7 @@ export default async function newsView(ctx) {
   function openCountrySheet() {
     const options = [{ id: '', label: 'All countries' },
       ...countries.map((code) => ({ id: code, label: countryName(code) }))];
-    const list = el('div', { class: 'b-stack' });
+    const list = el('div', { class: 'b-stack b-news-sheet__options' });
     function filter(query = '') {
       render(list, ...options.filter(option => option.label.toLowerCase().includes(query.toLowerCase().trim()))
         .map(option => sheetRow(option.label, option.id === country, () => {

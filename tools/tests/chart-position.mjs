@@ -49,10 +49,12 @@ chart.setTool('long');p('pointerdown',220,220);p('pointermove',420,160);p('point
 let saved=changes.at(-1)[0];assert.equal(saved.tool,'long');assert(saved.stopPrice<saved.p1 && saved.p1<saved.p2);
 assert.equal(selected.id,saved.id,'drag placement selected');
 p('pointermove',50,50);p('pointerdown',50,50);p('pointerup',50,50);await wait();
-assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill');
+assert(fills.some(f=>f.color==='#22a86d'),'unselected position tints the target zone');
+assert(fills.some(f=>f.color==='#e34f57'),'unselected position tints the stop zone');
+assert(!fills.some(f=>f.color==='#676a6e'),'position zones are not one neutral gray');
 chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
-assert(fills.filter(f=>f.color==='#676a6e').length>=2,'selected reward and risk zones retain neutral fill');
+assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'),'selected reward and risk zones retain their separate colors');
 // A position exposes all four corners plus edge midpoints, without painted dots.
 for (const background of ['#f0f0f0','#101010']) {
   arcs.length=0;fills.length=0;textPaint.length=0;chart.setStyle({background});await wait();

@@ -82,6 +82,10 @@ Installable Android packages and release notes are published on **[GitHub Releas
 - **Minimum Android version:** Android 8.0 (API 26)
 - **Internet required for:** live prices and historical data.
 
+## 📜 License
+
+Copyright notice: **Akhal Teke**. This project is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**. See [LICENSE](./LICENSE) for the full terms. Third-party components, fonts, and assets may have separate licenses.
+
 ## 🔐 Privacy and important notes
 
 - Alerts, settings, and journal data are stored in the app's private storage on the device; these features do not require an account or a dedicated backend.

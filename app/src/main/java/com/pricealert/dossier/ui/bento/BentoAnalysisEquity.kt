@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,19 +51,12 @@ import com.pricealert.dossier.ui.theme.corner
 import java.util.Locale
 import kotlin.math.abs
 
-/**
- * The web's `equityModel` (bento/journal-equity.js) in Kotlin.
- *
- * One point per journal record, oldest first, carrying the running realised total,
- * the dossier rank and the outcome — everything the hero's summary rows and the
- * day panel need. The sort has to match the browser exactly (date, then
- * `createdAt`, then id), or one journal would draw two different curves.
- */
-data class BentoEquityPoint(
+/** A trade row belonging to a daily marker, with its own dossier rank/result. */
+data class BentoEquityTrade(
     val trade: TradeEntity,
     val date: String,
     val outcome: String,
-    /** `null` when the record has no realised result (open, analysis, unparseable P&L). */
+    /** `null` when this record has no realised result (open, analysis, unparseable P&L). */
     val value: Double?,
     val cumulative: Double,
     val rank: Int?,
@@ -69,10 +65,24 @@ data class BentoEquityPoint(
     val lost: Boolean get() = outcome == "LOSS"
 }
 
+/** One marker at the end of each date, representing that day's net P&L. */
+data class BentoEquityPoint(
+    val date: String,
+    val outcome: String,
+    val value: Double,
+    val cumulative: Double,
+    val tradeCount: Int,
+) {
+    val won: Boolean get() = outcome == "WIN"
+    val lost: Boolean get() = outcome == "LOSS"
+}
+
 data class BentoEquityModel(
+    /** One closing balance per journal date, oldest first. */
     val points: List<BentoEquityPoint> = emptyList(),
-    /** Points grouped by trade date, in the same order as [points]. */
-    val days: Map<String, List<BentoEquityPoint>> = emptyMap(),
+    /** Individual trade rows grouped by date, in the same order as [points]. */
+    val days: Map<String, List<BentoEquityTrade>> = emptyMap(),
+    val tradeCount: Int = 0,
     val total: Double = 0.0,
     val won: Double = 0.0,
     val lost: Double = 0.0,
@@ -82,12 +92,16 @@ data class BentoEquityModel(
 ) {
     val hasPoints: Boolean get() = points.isNotEmpty()
 
-    fun dayOf(point: BentoEquityPoint): List<BentoEquityPoint> = days[point.date].orEmpty()
+    fun dayOf(point: BentoEquityPoint): List<BentoEquityTrade> = days[point.date].orEmpty()
 
-    fun dayTotal(point: BentoEquityPoint): Double = dayOf(point).sumOf { it.value ?: 0.0 }
+    fun dayTotal(point: BentoEquityPoint): Double = point.value
 }
 
-/** Builds the hero model; [selected] is what the filters kept, [all] numbers the dossiers. */
+/**
+ * Mirrors the web's daily `equityModel`: trade rows sort by date, creation time
+ * and id, then one point closes each date. [selected] is the filtered set and
+ * [all] supplies stable dossier ranks.
+ */
 fun bentoEquityModel(selected: List<TradeEntity>, all: List<TradeEntity> = selected): BentoEquityModel {
     val ranks = journalRanks(all)
     val ordered = selected.sortedWith(
@@ -100,8 +114,8 @@ fun bentoEquityModel(selected: List<TradeEntity>, all: List<TradeEntity> = selec
     var lost = 0.0
     var wins = 0
     var losses = 0
-    val days = LinkedHashMap<String, MutableList<BentoEquityPoint>>()
-    val points = ordered.map { trade ->
+    val days = LinkedHashMap<String, MutableList<BentoEquityTrade>>()
+    ordered.forEach { trade ->
         val outcome = journalOutcome(trade)
         val value = if (outcome in DECIDED_OUTCOMES) journalPnl(trade.pnl) else null
         when (outcome) {
@@ -112,7 +126,7 @@ fun bentoEquityModel(selected: List<TradeEntity>, all: List<TradeEntity> = selec
             total += value
             if (value > 0) won += value else lost += value
         }
-        val point = BentoEquityPoint(
+        val point = BentoEquityTrade(
             trade = trade,
             date = journalTradeDate(trade),
             outcome = outcome,
@@ -121,17 +135,32 @@ fun bentoEquityModel(selected: List<TradeEntity>, all: List<TradeEntity> = selec
             rank = ranks[trade.id],
         )
         days.getOrPut(point.date) { mutableListOf() } += point
-        point
+    }
+    val dailyPoints = days.map { (date, entries) ->
+        val dayValue = entries.sumOf { it.value ?: 0.0 }
+        val outcome = when {
+            dayValue > 0 -> "WIN"
+            dayValue < 0 -> "LOSS"
+            else -> "BE"
+        }
+        BentoEquityPoint(
+            date = date,
+            outcome = outcome,
+            value = dayValue,
+            cumulative = entries.last().cumulative,
+            tradeCount = entries.size,
+        )
     }
     return BentoEquityModel(
-        points = points,
-        days = days,
+        points = dailyPoints,
+        days = days.mapValues { (_, entries) -> entries.toList() },
+        tradeCount = ordered.size,
         total = total,
         won = won,
         lost = lost,
         wins = wins,
         losses = losses,
-        noResult = points.size - wins - losses,
+        noResult = ordered.size - wins - losses,
     )
 }
 
@@ -141,7 +170,7 @@ internal fun bentoPercent(value: Double?): String =
 
 /**
  * The violet hero: net result, one row per outcome and the cumulative realised
- * P&L curve from the web — where a point is a selectable dossier, not a picture.
+ * P&L curve from the web — one selectable point per day, with the day's dossiers below.
  */
 @Composable
 fun BentoEquityHero(
@@ -149,7 +178,7 @@ fun BentoEquityHero(
     rangeLabel: String,
     selectedIndex: Int?,
     onSelect: (Int) -> Unit,
-    onOpenTrade: (BentoEquityPoint) -> Unit,
+    onOpenTrade: (BentoEquityTrade) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val b = Dossier.bento
@@ -165,7 +194,7 @@ fun BentoEquityHero(
                     .padding(horizontal = 11.dp, vertical = 5.dp),
             ) {
                 BentoMono(
-                    "${model.points.size} ${if (model.points.size == 1) "trade" else "trades"}",
+                    "${model.tradeCount} ${if (model.tradeCount == 1) "trade" else "trades"}",
                     color = b.onAccent,
                 )
             }
@@ -199,7 +228,7 @@ fun BentoEquityHero(
             BentoEquityDayPanel(model = model, point = selected, onOpenTrade = onOpenTrade)
         } else if (model.hasPoints) {
             Text(
-                "Select a point for trade details",
+                "Select a day for trade details",
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 9.sp,
                 letterSpacing = 1.2.sp,
@@ -240,9 +269,9 @@ private fun EquitySummaryRow(name: String, amount: String, amountColor: Color) {
 /**
  * The cumulative curve with selectable markers.
  *
- * Wins and undecided records are circles, losses are squares — the web's own
- * marker language — so a loss is visible without reading a number. A tap picks
- * the nearest marker and prints that day's trades underneath.
+ * Positive days are circles, negative days are squares, and flat days are
+ * neutral circles — the web's marker language applied to daily net P&L. A tap
+ * picks the nearest day and prints every trade underneath.
  */
 @Composable
 private fun BentoRealisedChart(
@@ -252,7 +281,7 @@ private fun BentoRealisedChart(
 ) {
     val b = Dossier.bento
     val points = model.points
-    if (points.size < 2) {
+    if (points.isEmpty()) {
         BentoHint("No trades match these filters yet.")
         return
     }
@@ -273,8 +302,8 @@ private fun BentoRealisedChart(
                 .height(132.dp)
                 .semantics {
                     contentDescription =
-                        "Cumulative realised profit and loss in percentage points over ${points.size} journal records, " +
-                            "ending ${bentoPercent(points.last().cumulative)}. Tap a point to see its trades."
+                        "Cumulative realised profit and loss in percentage points over ${points.size} days, " +
+                            "ending ${bentoPercent(points.last().cumulative)}. Tap a day to see its trades."
                 }
                 .pointerInput(points) {
                     detectTapGestures { offset ->
@@ -291,7 +320,7 @@ private fun BentoRealisedChart(
             val chartHeight = (chartBottom - chartTop).coerceAtLeast(1f)
 
             fun xOf(index: Int): Float =
-                if (points.size <= 1) left
+                if (points.size <= 1) (left + right) / 2f
                 else left + index.toFloat() / (points.size - 1).toFloat() * (right - left)
 
             fun yOf(value: Double): Float {
@@ -395,22 +424,18 @@ private fun nearestPointIndex(count: Int, tapX: Float, width: Float, paddingPx: 
 }
 
 /**
- * The day behind the selected point: every dossier of that date with its
- * outcome, pair, rank, direction and realised result, then the day and running
- * totals. Tapping a row opens that dossier.
+ * The selected date's complete trade list, with its day net and closing balance.
+ * The list owns a scroll region when it grows long; no trade is collapsed into a
+ * “more” count. Tapping a row opens that dossier.
  */
 @Composable
 private fun BentoEquityDayPanel(
     model: BentoEquityModel,
     point: BentoEquityPoint,
-    onOpenTrade: (BentoEquityPoint) -> Unit,
+    onOpenTrade: (BentoEquityTrade) -> Unit,
 ) {
     val b = Dossier.bento
     val day = model.dayOf(point)
-    val shown = if (day.size <= 5) day else {
-        val firstFour = day.take(4)
-        if (point in firstFour) day.take(5) else firstFour + point
-    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -435,37 +460,31 @@ private fun BentoEquityDayPanel(
                 color = b.onViolet.copy(alpha = 0.62f),
             )
         }
-        shown.forEach { entry ->
-            EquityTradeRow(
-                point = entry,
-                active = entry.trade.id == point.trade.id,
-                onOpen = { onOpenTrade(entry) },
-            )
-        }
-        if (day.size > shown.size) {
+        if (day.size > 4) {
             Text(
-                "+${day.size - shown.size} more",
+                "Scroll to see all trades",
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 9.sp,
                 color = b.onViolet.copy(alpha = 0.6f),
             )
         }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            day.forEach { entry ->
+                EquityTradeRow(entry) { onOpenTrade(entry) }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             BentoMono("Day ${bentoPercent(model.dayTotal(point))}", color = b.onViolet.copy(alpha = 0.8f))
-            BentoMono(
-                "Total ${bentoPercent(day.lastOrNull()?.cumulative ?: point.cumulative)}",
-                color = b.onViolet.copy(alpha = 0.8f),
-            )
+            BentoMono("Total ${bentoPercent(point.cumulative)}", color = b.onViolet.copy(alpha = 0.8f))
         }
     }
 }
 
 @Composable
-private fun EquityTradeRow(
-    point: BentoEquityPoint,
-    active: Boolean,
-    onOpen: () -> Unit,
-) {
+private fun EquityTradeRow(point: BentoEquityTrade, onOpen: () -> Unit) {
     val b = Dossier.bento
     val resultColor = when {
         point.won -> b.accent
@@ -476,7 +495,7 @@ private fun EquityTradeRow(
         Modifier
             .fillMaxWidth()
             .clip(Dossier.corner(12.dp))
-            .background(if (active) b.onViolet.copy(alpha = 0.10f) else Color.Transparent)
+            .background(Color.Transparent)
             .clickable(onClick = onOpen)
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

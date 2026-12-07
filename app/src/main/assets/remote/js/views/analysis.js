@@ -290,12 +290,13 @@ export default async function analysisView(ctx, container, feature) {
 
   function equityCard() {
     const values = Array.isArray(stats.equity) ? stats.equity : [];
-    // The hero is the journal itself here too: one node per record, drawn from
-    // the one model every other surface uses (Bento web, both phone skins), so
-    // the curve can answer "which trades is this day?" on the Classic page as
-    // well. The server's `stats.equity` remains the fallback for an empty cut.
+    // The hero is the journal itself here too: one closing node per date, drawn
+    // from the shared model (Bento web and both phone skins). The server's
+    // `stats.equity` remains the fallback for an empty cut.
     const model = equityModel(matchingTrades(), trades);
     const points = model.points;
+    const tradeCount = model.tradeCount || Math.max(values.length - 1, 0);
+    const curveCount = points.length ? `${points.length} days` : 'server curve';
     const data = points.length ? [0, ...points.map((point) => point.cumulative)] : values;
     return el('section', { class: 'analysis-card analysis-equity' },
       el('div', { class: 'analysis-card__head' },
@@ -303,8 +304,8 @@ export default async function analysisView(ctx, container, feature) {
         el('span', { class: 'analysis-card__aside', text: 'Cumulative PnL, %' })),
       curve(data, points),
       el('div', { class: 'analysis-equity__foot' },
-        mono(`${points.length || Math.max(values.length - 1, 0)} trades · closed in order`),
-        points.length ? mono('tap a node · the day opens as dossier cards') : null,
+        mono(`${tradeCount} trades · ${curveCount} · closed in order`),
+        points.length ? mono('tap a day node · the day opens as dossier cards') : null,
         mono(`now ${pct(stats.net)}`)));
   }
 
@@ -325,7 +326,9 @@ export default async function analysisView(ctx, container, feature) {
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `Equity curve, ${data.length - 1} trades, ending at ${pct(stats.net)}`);
+    svg.setAttribute('aria-label', points.length
+      ? `Equity curve by day, ${points.length} ${points.length === 1 ? 'day' : 'days'}, ending at ${pct(stats.net)}`
+      : `Equity curve from server statistics, ending at ${pct(stats.net)}`);
 
     const add = (name, attrs, parent = svg) => {
       const node = document.createElementNS(NS, name);
@@ -363,18 +366,18 @@ export default async function analysisView(ctx, container, feature) {
     // The nodes live in an HTML layer over the stretched svg: a circle inside a
     // preserveAspectRatio="none" viewBox scales into an ellipse, while a
     // positioned button stays round, stays a click target and stays reachable
-    // by keyboard. Squares are losses, circles wins and undecided records —
-    // the marker language the Bento hero and the phone already speak.
+    // by keyboard. Squares are net-negative days; circles are positive or flat,
+    // the shared marker language used by the Bento hero and phone.
     const plot = el('div', { class: 'analysis-curve__plot' }, svg);
     const nodes = points.map((point, index) => {
       const datum = index + 1; // datum 0 is the leading zero
-      const result = point.outcome === 'WIN' || point.outcome === 'LOSS' ? point.outcome : 'no result';
+      const result = point.outcome === 'WIN' ? 'net positive' : point.outcome === 'LOSS' ? 'net negative' : 'flat';
       const node = el('button', {
         type: 'button',
         class: `analysis-curve__node ${point.outcome === 'LOSS' ? 'is-loss' : point.outcome === 'WIN' ? 'is-win' : 'is-none'}`,
-        title: `${point.date || 'date unavailable'} · ${result} · ${pct(point.value)} · #${point.rank ?? '—'}`,
-        'aria-label': `Trade ${index + 1} of ${points.length}, ${point.date || 'date unavailable'}, `
-          + `${result}, ${pct(point.value)}. Open that day's trades.`,
+        title: `${point.date || 'date unavailable'} · ${point.tradeCount} trades · day ${pct(point.value)}`,
+        'aria-label': `Day ${index + 1} of ${points.length}, ${point.date || 'date unavailable'}, `
+          + `${point.tradeCount} trades, ${result}, day PnL ${pct(point.value)}. Open that day's trades.`,
         onClick: () => {
           nodes.forEach((other) => other.classList.toggle('is-active', other === node));
           openDayDossiers(point.date);

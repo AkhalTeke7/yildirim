@@ -22,7 +22,7 @@ import {
 } from './actions.js';
 import { ADMIN_WORKER_ORIGIN, parseArticle, trackArticleAction, workerImageSrc } from '../views/inbox-article.js';
 import {
-  CARD_THEMES, DEFAULT_THEME, SHARE_SECTIONS, drawShareCard, loadShareSections, readShareImage,
+  CARD_THEMES, DEFAULT_THEME, SHARE_SECTIONS, createArtworkScroller, drawShareCard, loadShareSections, readShareImage,
   saveShareSections, shareChartSrc, shareSectionsObject, shareSlotTimeframe,
 } from '../share-card.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
@@ -410,6 +410,7 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
   const themeRow = el('div', { class: 'b-share-stocks' });
   const artworkRow = scrollRow();
+  const artworkScroller = createArtworkScroller(artworkRow, { className: 'b-share-artwork-browser' });
   const chartRow = el('div', { class: 'b-share-charts' });
   const noArtworkRow = el('div', { class: 'b-share-standalone' });
   const sectionsRow = el('div', { class: 'b-row b-row--wrap' });
@@ -421,6 +422,7 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
   const cleanup = () => {
     if (cleaned) return;
     cleaned = closed = true; version += 1;
+    artworkScroller.dispose();
     objectUrls.forEach((url) => URL.revokeObjectURL(url));
     objectUrls.clear();
   };
@@ -511,6 +513,7 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
       pill(entry.label, theme === entry.id, () => { theme = entry.id; paintChoices(); paint(); }, entry.card)));
     render(artworkRow, ...artworkEntries.map((entry) => choice(entry.label, entry.src, artwork === entry.src,
       () => { artwork = entry.src; paintChoices(); paint(); })));
+    artworkScroller.refresh();
     render(noArtworkRow, pill('No artwork', !artwork,
       () => { artwork = ''; paintChoices(); paint(); }));
     const chartPills = chartEntries.map((entry) => pill(entry.label, chartEntry?.src === entry.src,
@@ -531,7 +534,7 @@ export async function openShareCardSheet(ctx, trade, options = {}) {
     preview,
     nameField,
     el('div', { class: 'b-send-grid b-send-grid--stack' },
-      sendCard('01', 'violet', 'image', 'Ink artwork · right side', artworkRow, noArtworkRow),
+      sendCard('01', 'violet', 'image', 'Ink artwork · right side', artworkScroller.node, noArtworkRow),
       sendCard('02', 'teal', 'candles', 'Journal chart · bottom', chartRow),
       sendCard('03', 'amber', 'palette', 'Card stock', themeRow),
       sendCard('04', 'ink', 'dossierNote', 'Card sections · printed on the card', sectionsRow)),

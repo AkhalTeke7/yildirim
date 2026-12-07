@@ -12,7 +12,7 @@ const ctx=new Proxy(raw,{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>{o[k]=v;return t
 dom.window.HTMLCanvasElement.prototype.getContext=()=>ctx;dom.window.HTMLCanvasElement.prototype.setPointerCapture=()=>{};
 const {createChart}=await import('../../app/src/main/assets/remote/js/chart.js');
 const root=document.createElement('div');Object.defineProperties(root,{clientWidth:{value:900},clientHeight:{value:500}});document.body.append(root);
-let changes=[],selected=null,selection=[],reasons=[];const chart=createChart(root,{onDrawingsChange:d=>changes.push(structuredClone(d)),onSelectionChange:(d,all,reason)=>{reasons.push(reason);selected=d;selection=all}});
+let changes=[],selected=null,selection=[],reasons=[],lastAnchor=null;const chart=createChart(root,{onDrawingsChange:d=>changes.push(structuredClone(d)),onSelectionChange:(d,all,reason,anchor)=>{reasons.push(reason);selected=d;selection=all;lastAnchor=anchor}});
 const cv=root.querySelector('canvas');const wait=()=>new Promise(r=>setTimeout(r,20));
 function p(type,x,y,shiftKey=false){const e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,shiftKey,bubbles:true});Object.defineProperty(e,'pointerId',{value:1});cv.dispatchEvent(e)}
 const bars=Array.from({length:300},(_,i)=>({t:1700000000000+i*60000,o:100,c:100,h:110,l:90,v:0}));
@@ -21,13 +21,13 @@ const box={id:'box',tool:'rect',t1:bars[255].t,p1:106,t2:bars[275].t,p2:96};
 const other={id:'other',tool:'h',t1:bars[260].t,p1:108,t2:bars[260].t,p2:108};
 chart.setDrawings([box,other]);await wait();let r=rects.at(-1);assert(r&&r.w>0&&r.h>0);
 // Click the border to select without changing data; resize targets stay hit-testable but invisible.
-p('pointerdown',r.x+r.w/2,r.y+r.h);p('pointerup',r.x+r.w/2,r.y+r.h);await wait();assert.equal(selected.id,'box');assert.equal(changes.length,0);assert(chart.handlePoints().length>=4, 'the single selection retains functional resize targets');assert.equal(arcs.length,0,'selected drawings do not paint visible resize/move handles');
+const firstTap={x:r.x+r.w/2,y:r.y+r.h};p('pointerdown',firstTap.x,firstTap.y);p('pointerup',firstTap.x,firstTap.y);await wait();assert.equal(selected.id,'box');assert.deepEqual(lastAnchor,firstTap,'selection callbacks include the pane-local tap point');assert.equal(changes.length,0);assert(chart.handlePoints().length>=4, 'the single selection retains functional resize targets');assert.equal(arcs.length,0,'selected drawings do not paint visible resize/move handles');
 // A stationary press on a resize target used to be swallowed by the edit
 // gesture. Report one tap on release, never a drawing mutation.
 const corner = chart.handlePoints()[0];
 reasons = [];
 p('pointerdown',corner.x,corner.y);p('pointerup',corner.x,corner.y);
-assert.deepEqual(reasons,['tap']);assert.equal(changes.length,0);
+assert.deepEqual(reasons,['tap']);assert.deepEqual(lastAnchor,{x:corner.x,y:corner.y},'stationary handle taps retain their actual pane-local point');assert.equal(changes.length,0);
 chart.setSelectedStyle({color:'#112233', width:3.2, fillColor:'#aabbcc', fillOpacity:0.35});await wait();
 assert.equal(changes.at(-1).find(d=>d.id==='box').fillColor,'#aabbcc');
 assert.equal(changes.at(-1).find(d=>d.id==='box').fillOpacity,0.35);

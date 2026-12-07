@@ -30,6 +30,15 @@ const server=http.createServer((req,res)=>{ if(req.url==='/'){res.setHeader('Con
     assert(await page.locator('.chart-card--full').count());
     if (!fallback) assert(await page.evaluate(() => document.fullscreenElement === document.documentElement), 'browser entered actual fullscreen');
     else assert.equal(await page.evaluate(() => document.fullscreenElement), null, 'fullscreen request was blocked');
+    const symbolPicker = page.locator('.chart-full-symbol-slot .chart-instrument__picker');
+    const symbolTrigger = symbolPicker.locator('.chart-instrument__trigger');
+    assert.equal((await symbolTrigger.innerText()).trim(), 'XAUUSD', 'Classic fullscreen shows only the bare symbol');
+    const symbolBounds = await symbolPicker.boundingBox(), intervalBounds = await page.locator('.chart-intervals').boundingBox();
+    assert(symbolBounds.x < intervalBounds.x && symbolBounds.x + symbolBounds.width <= intervalBounds.x + 1,
+      'the symbol selector sits immediately to the left of timeframe controls');
+    await symbolTrigger.click();
+    assert(await page.locator('.chart-full-symbol-slot .chart-instrument__menu').isVisible(),
+      'the compact selector opens the normal symbol-selection menu');
     async function openAlert() {
       await page.getByRole('button',{name:'Alert',exact:true}).click();
       const box=await page.locator('.chart canvas').boundingBox();

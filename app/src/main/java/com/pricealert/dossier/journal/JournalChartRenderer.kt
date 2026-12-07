@@ -12,6 +12,7 @@ import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.DrawingTool
+import com.pricealert.dossier.ui.markets.lineNoteBlockCenter
 import com.pricealert.dossier.ui.markets.barIntervalMsOfLabel
 import com.pricealert.dossier.ui.markets.isPosition
 import java.io.File
@@ -568,9 +569,25 @@ internal object JournalChartRenderer {
                 "middle" -> lines.lastIndex / 2f
                 else -> 0f
             }
+            val lineWidths = lines.map { line -> paint.measureText(line) }
+            val metrics = paint.fontMetrics
+            val angledLine = drawing.tool in setOf(DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.CHANNEL)
+            val lineCenter = if (angledLine) {
+                lineNoteBlockCenter(
+                    x1 = xAtTime(drawing.t1), y1 = yOf(drawing.p1),
+                    x2 = xAtTime(drawing.t2), y2 = yOf(drawing.p2),
+                    horizontal = horizontal, vertical = vertical,
+                    textWidth = lineWidths.maxOrNull() ?: 0f,
+                    textHeight = (metrics.descent - metrics.ascent) + lines.lastIndex * paint.fontSpacing,
+                    gap = 6f,
+                )
+            } else null
+            val firstLineBaseline = lineCenter?.let {
+                it.y - lines.lastIndex * paint.fontSpacing / 2f - (metrics.ascent + metrics.descent) / 2f
+            }
             lines.forEachIndexed { index, line ->
-                val textWidth = paint.measureText(line)
-                val noteX = if (isVline) {
+                val textWidth = lineWidths[index]
+                val noteX = if (lineCenter != null) lineCenter.x - textWidth / 2f else if (isVline) {
                     val lineX = xAtTime(drawing.t1)
                     when (horizontal) {
                         "left" -> lineX - textWidth - 6f
@@ -587,7 +604,9 @@ internal object JournalChartRenderer {
                     "bottom" -> bottom + paint.textSize + 6f
                     else -> top - 6f
                 }
-                canvas.drawText(line, noteX, noteY + paint.fontSpacing * (index - anchorLine), paint)
+                val baseline = firstLineBaseline?.plus(paint.fontSpacing * index)
+                    ?: noteY + paint.fontSpacing * (index - anchorLine)
+                canvas.drawText(line, noteX, baseline, paint)
             }
         }
 

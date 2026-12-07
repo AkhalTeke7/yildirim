@@ -25,7 +25,7 @@ import {
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, TOOL_SHORTCUTS, timeAlertLabel } from '../chart.js';
 import { createIndicatorListState } from '../indicator-list-state.js';
-import { layoutRect, viewportHeight, viewportWidth } from '../viewport.js';
+import { layoutPoint, layoutRect, viewportHeight, viewportWidth } from '../viewport.js';
 import { createColorPicker } from '../color-picker.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
@@ -420,19 +420,67 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   let dmenuDrag = null;
+  let dmenuRoot = chartRoot;
+  let objectMenuRoot = chartRoot;
+  let objectMenuAnchor = null;
+  function paneMenuArea(root) {
+    const grid = layoutRect(paneGrid), bounds = layoutRect(root);
+    return {
+      left: bounds.left - grid.left - paneGrid.clientLeft + root.clientLeft,
+      top: bounds.top - grid.top - paneGrid.clientTop + root.clientTop,
+      width: root.clientWidth,
+      height: root.clientHeight,
+    };
+  }
+  function placeMenuInPane(menu, root, point) {
+    const area = paneMenuArea(root);
+    const availableWidth = Math.max(0, area.width - 12);
+    const availableHeight = Math.max(0, area.height - 12);
+    if (menu === objectMenu) menu.style.minWidth = `${Math.min(214, availableWidth)}px`;
+    menu.style.maxWidth = `${availableWidth}px`;
+    menu.style.maxHeight = `${availableHeight}px`;
+    const width = Math.min(menu.offsetWidth || 232, availableWidth);
+    const height = Math.min(menu.offsetHeight || 160, availableHeight);
+    const gap = 10;
+    const x = Number.isFinite(point?.x) ? point.x : area.width / 2;
+    const y = Number.isFinite(point?.y) ? point.y : area.height / 2;
+    let left = x < area.width / 2 ? x + gap : x - width - gap;
+    let top = y < area.height / 2 ? y + gap : y - height - gap;
+    left = Math.max(6, Math.min(Math.max(6, area.width - width - 6), left));
+    top = Math.max(6, Math.min(Math.max(6, area.height - height - 6), top));
+    menu.style.left = `${Math.round(area.left + left)}px`;
+    menu.style.top = `${Math.round(area.top + top)}px`;
+    menu.style.right = 'auto';
+    return area;
+  }
+  function positionDrawingMenu(drawing, root, anchor) {
+    dmenuRoot = root || chartRoot;
+    const target = anchor || selectedDrawingChart?.drawingPoint?.(drawing?.id) || null;
+    placeMenuInPane(drawingMenu, dmenuRoot, target);
+    dmenuObserver?.observe(dmenuRoot);
+  }
   dmenuHead.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
-    const menu = drawingMenu.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
-    dmenuDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: menu.left - root.left, top: menu.top - root.top };
+    const menu = layoutRect(drawingMenu), grid = layoutRect(paneGrid);
+    const point = layoutPoint(event, paneGrid);
+    dmenuDrag = {
+      id: event.pointerId,
+      x: point.x - paneGrid.clientLeft,
+      y: point.y - paneGrid.clientTop,
+      left: menu.left - grid.left - paneGrid.clientLeft,
+      top: menu.top - grid.top - paneGrid.clientTop,
+    };
     dmenuHead.setPointerCapture?.(event.pointerId);
     event.preventDefault();
   });
   dmenuHead.addEventListener('pointermove', event => {
     if (!dmenuDrag || dmenuDrag.id !== event.pointerId) return;
-    const maxX = Math.max(0, chartRoot.clientWidth - drawingMenu.offsetWidth);
-    const maxY = Math.max(0, chartRoot.clientHeight - drawingMenu.offsetHeight);
-    drawingMenu.style.left = `${Math.max(0, Math.min(maxX, dmenuDrag.left + event.clientX - dmenuDrag.x))}px`;
-    drawingMenu.style.top = `${Math.max(0, Math.min(maxY, dmenuDrag.top + event.clientY - dmenuDrag.y))}px`;
+    const area = paneMenuArea(dmenuRoot);
+    const point = layoutPoint(event, paneGrid);
+    const maxX = Math.max(area.left + 6, area.left + area.width - drawingMenu.offsetWidth - 6);
+    const maxY = Math.max(area.top + 6, area.top + area.height - drawingMenu.offsetHeight - 6);
+    drawingMenu.style.left = `${Math.max(area.left + 6, Math.min(maxX, dmenuDrag.left + point.x - paneGrid.clientLeft - dmenuDrag.x))}px`;
+    drawingMenu.style.top = `${Math.max(area.top + 6, Math.min(maxY, dmenuDrag.top + point.y - paneGrid.clientTop - dmenuDrag.y))}px`;
     drawingMenu.style.right = 'auto';
     event.preventDefault();
   });
@@ -441,14 +489,21 @@ export default async function marketsView(ctx, container, feature) {
   dmenuHead.addEventListener('pointercancel', endDmenuDrag);
   const clampDmenu = () => {
     if (!drawingMenu.style.left || drawingMenu.style.display === 'none') return;
+    const area = paneMenuArea(dmenuRoot);
     const x = parseFloat(drawingMenu.style.left), y = parseFloat(drawingMenu.style.top);
-    drawingMenu.style.left = `${Math.max(0, Math.min(Math.max(0, chartRoot.clientWidth - drawingMenu.offsetWidth), x))}px`;
-    drawingMenu.style.top = `${Math.max(0, Math.min(Math.max(0, chartRoot.clientHeight - drawingMenu.offsetHeight), y))}px`;
+    const maxX = Math.max(area.left + 6, area.left + area.width - drawingMenu.offsetWidth - 6);
+    const maxY = Math.max(area.top + 6, area.top + area.height - drawingMenu.offsetHeight - 6);
+    drawingMenu.style.left = `${Math.max(area.left + 6, Math.min(maxX, x))}px`;
+    drawingMenu.style.top = `${Math.max(area.top + 6, Math.min(maxY, y))}px`;
   };
-  const dmenuObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampDmenu);
-  dmenuObserver?.observe(chartRoot);
+  const dmenuObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    clampDmenu();
+    if (!objectMenu.hidden) placeMenuInPane(objectMenu, objectMenuRoot, objectMenuAnchor);
+  });
+  dmenuObserver?.observe(paneGrid);
   off.push(() => dmenuObserver?.disconnect());
-  chartRoot.append(chartLegend, chartCrosshair, chartBusy, drawingMenu, indicatorIssue, indicatorList);
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, indicatorIssue, indicatorList);
+  paneGrid.append(drawingMenu);
 
   const STARRED_INTERVALS_KEY = 'yildirim.chart.starredIntervals';
   let starredIntervals = new Set();
@@ -517,6 +572,16 @@ export default async function marketsView(ctx, container, feature) {
   off.push(() => document.removeEventListener('pointerdown', dismissInstrumentPicker, true));
   const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
   off.push(() => instrumentControl?.dispose());
+  const classicInstrumentHolder = el('div', { class: 'chart-instrument__control' }, instrumentPicker);
+  const classicInstrumentControl = el('div', { class: 'chart-instrument' },
+    el('span', { class: 'chart-instrument__label', text: 'Instrument' }), classicInstrumentHolder);
+  const fullSymbolName = el('span', { class: 'chart-full-symbol-button__name', text: 'Select symbol' });
+  const fullSymbolButton = el('button', {
+    class: 'chart-full-symbol-button', type: 'button', title: 'Choose chart symbol',
+    'aria-label': 'Choose chart symbol', onClick: () => instrumentControl?.node?.click(),
+  }, fullSymbolName, el('span', { class: 'chart-full-symbol-button__arrow', 'aria-hidden': 'true', text: '▾' }));
+  const fullSymbolSlot = el('div', { class: 'chart-full-symbol-slot' });
+  if (instrumentControl) fullSymbolSlot.append(fullSymbolButton);
   /**
    * One indicator dialog, opened *for a pane*.
    *
@@ -1525,22 +1590,14 @@ export default async function marketsView(ctx, container, feature) {
   // old "Create box alert" chart-toolbar button, which armed a click mode and
   // then sent the user to a dialog far away from the drawing they had picked.
 
-  /**
-   * Where in the chart the menu should open. Pane 0 is `chartRoot`; an extra pane
-   * has its own root, so the anchor is measured on the chart that was tapped.
-   */
-  function menuAnchor(target) {
+  /** The target pane's local click point and root, before it is placed in the grid overlay. */
+  function menuAnchor(target, interaction = null) {
     const host = target?.pane ? paneCharts.get(target.pane) : null;
-    const bounds = chartRoot.getBoundingClientRect();
-    const own = host?.root.getBoundingClientRect();
-    const width = host ? own.width : bounds.width;
-    const point = host?.chart.drawingPoint?.(target.id) || chart.drawingPoint?.(target.id);
-    if (!point) return { x: width / 2, y: 60 };
-    // A pane's menu still lives in the main chart root, so offset it by the
-    // pane's own box; drawingPoint is relative to that pane's plot.
-    return host
-      ? { x: point.x + (own.left - bounds.left), y: point.y + (own.top - bounds.top) }
-      : { x: point.x, y: point.y };
+    const root = host?.root || chartRoot;
+    const owner = host?.chart || chart;
+    const point = interaction && Number.isFinite(interaction.x) && Number.isFinite(interaction.y)
+      ? interaction : owner?.drawingPoint?.(target.id);
+    return { root, point: point || null };
   }
 
   function closeObjectMenu() {
@@ -1575,35 +1632,23 @@ export default async function marketsView(ctx, container, feature) {
       subtitle ? el('span', { class: 'chart-object-menu__sub', text: subtitle }) : null);
   }
 
-  /**
-   * Place the open menu next to its drawing, kept inside the chart. It is
-   * measured after it is shown because its height depends on how many actions
-   * the target allows.
-   */
-  function placeObjectMenu(anchor) {
+  /** Place the actions beside the interaction, constrained to the pane that received it. */
+  function placeObjectMenu(root, point) {
     objectMenu.hidden = false;
-    const bounds = chartRoot.getBoundingClientRect();
-    const width = objectMenu.offsetWidth || 220;
-    const height = objectMenu.offsetHeight || 160;
-    const gap = 10;
-    let left = anchor.x + gap;
-    if (left + width > bounds.width - 6) left = anchor.x - width - gap;
-    left = Math.max(6, Math.min(bounds.width - width - 6, left));
-    let top = anchor.y - height / 2;
-    top = Math.max(6, Math.min(bounds.height - height - 6, top));
-    objectMenu.style.left = `${Math.round(left)}px`;
-    objectMenu.style.top = `${Math.round(top)}px`;
+    objectMenuRoot = root || chartRoot;
+    objectMenuAnchor = point || null;
+    placeMenuInPane(objectMenu, objectMenuRoot, objectMenuAnchor);
+    dmenuObserver?.observe(objectMenuRoot);
   }
 
-  const openObjectMenu = (target) => {
+  const openObjectMenu = (target, interaction = null) => {
     if (!target) return;
-    // One menu per tap. A drawing on the shared chart already reopened the
-    // phone-style drawing menu when it was selected at pointerdown, so this
-    // smaller menu would only stack on top of it — route the tap back through
-    // the selection instead. It stays for indicator boxes (no drawing behind
-    // them) and for panes, which have no selection menu of their own.
+    // The shared chart already has its selection inspector, so route a known
+    // drawing back through selection rather than stacking this alert menu on it.
+    // Indicator boxes have no drawing behind them; extra panes also keep this
+    // pane-aware quick-alert menu, positioned in the pane that was tapped.
     if (target.pane == null && target.id) {
-      if (chart?.setSelectionById?.(target.id)) return;
+      if (chart?.setSelectionById?.(target.id, interaction)) return;
     }
     objectMenuTarget = target;
     objectMenu.innerHTML = '';
@@ -1652,7 +1697,8 @@ export default async function marketsView(ctx, container, feature) {
     const node = el('div', { class: 'chart-object-menu__panel', role: 'none' }, head,
       el('div', { class: 'chart-object-menu__items', role: 'none' }, items));
     objectMenu.append(node);
-    placeObjectMenu(menuAnchor(target));
+    const anchor = menuAnchor(target, interaction);
+    placeObjectMenu(anchor.root, anchor.point);
     objectMenu.querySelector('button:not([disabled])')?.focus?.({ preventScroll: true });
   };
 
@@ -1727,14 +1773,14 @@ export default async function marketsView(ctx, container, feature) {
     if (objectMenu.hidden || objectMenu.contains(event.target)) return;
     closeObjectMenu();
   });
-  chartRoot.append(objectMenu);
+  paneGrid.append(objectMenu);
 
   chart = createChart(chartRoot, {
     // The text-note editor floats over the whole pane grid, not one pane.
     overlayHost: paneGrid,
     onAlert: reviewAlert,
-    onBoxAlert: (box) => openObjectMenu(box ? { ...box, kind: 'box' } : null),
-    onLevel: (level) => openObjectMenu(level),
+    onBoxAlert: (box, point) => openObjectMenu(box ? { ...box, kind: 'box' } : null, point),
+    onLevel: (level, point) => openObjectMenu(level, point),
     onDrawingsChange: (list) => {
       mirrorDrawings(chart, snapshot.symbol, list, false);
       persistDrawings(list);
@@ -1743,7 +1789,7 @@ export default async function marketsView(ctx, container, feature) {
     // storage or the phone; only the committed sheet is persisted and synced.
     onDrawingsLive: (list) => mirrorDrawings(chart, snapshot.symbol, list, true),
     onToolChange: selectDrawingTool,
-    onSelectionChange: (drawing, selection = [], reason = 'tap') => {
+    onSelectionChange: (drawing, selection = [], reason = 'tap', anchor = null) => {
       selectedDrawing = drawing;
       if (drawing) selectedDrawingChart = chart;
       if (!drawing) { drawingMenu.style.display = 'none'; return; }
@@ -1756,6 +1802,7 @@ export default async function marketsView(ctx, container, feature) {
       }
       buildDrawingMenu(drawing, selection);
       drawingMenu.style.display = 'flex';
+      positionDrawingMenu(drawing, chartRoot, anchor);
       clampDmenu();
     },
     onHover: (hover) => {
@@ -1804,9 +1851,7 @@ export default async function marketsView(ctx, container, feature) {
   render(chartCard,
     el('div', { class: 'chart-card__head' },
       el('div', { class: 'chart-head__market' },
-        instrumentControl?.node || el('div', { class: 'chart-instrument' },
-          el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
-          el('div', { class: 'chart-instrument__control' }, instrumentPicker)),
+        instrumentControl?.node || classicInstrumentControl,
         // Refresh lives beside the LIVE pill, not down in the toolbar: the
         // control that reloads the feed sits next to the feed's own status, in
         // Classic and in Bento (where the picker carries the pill and only the
@@ -1814,7 +1859,7 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { class: 'chart-head__details' }, chartTicker,
           el('div', { class: 'chart-head__live' }, chartFeedStatus, chartActions)))),
     el('div', { class: 'chart-commandbar' },
-      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+      el('div', { class: 'chart-topbar' }, fullSymbolSlot, intervalRow, historyWrap),
       pinnedToolsDock,
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
@@ -1966,7 +2011,9 @@ export default async function marketsView(ctx, container, feature) {
         { label: INSTRUMENT_FAMILY_LABELS[kind] || kind },
         ...group.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })))));
     instrumentSelect.disabled = !matching.length;
-    instrumentTrigger.textContent = active?.pair || current.symbol || 'Select instrument';
+    instrumentTrigger.textContent = chartCard.classList.contains('chart-card--full')
+      ? bareCode(current.symbol || current.liveSymbol) || 'Select instrument'
+      : active?.pair || current.symbol || 'Select instrument';
     render(instrumentOptions,
       ...(matched.length ? [] : [el('p', { class: 'hint', text: 'No matching instrument', role: 'status' })]),
       ...instrumentFamilies(matched).map(([kind, group]) => el('div', { class: 'chart-instrument__family', role: 'group', 'aria-label': INSTRUMENT_FAMILY_LABELS[kind] || kind },
@@ -1978,6 +2025,7 @@ export default async function marketsView(ctx, container, feature) {
           } }, el('span', { text: pair.pair }), el('small', { text: pair.symbol }))))));
 
     instrumentControl?.update({ pairs: matching, quotes, current, replay: replaying && focusedPane === 0 });
+    fullSymbolButton.disabled = Boolean(instrumentControl?.node?.disabled);
   }
 
   function renderIntervals() {
@@ -2167,8 +2215,13 @@ export default async function marketsView(ctx, container, feature) {
   // ------------------------------------------------------------------- header
 
   function renderHead() {
-    chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
-    instrumentControl?.update({ pairs, quotes, current: focusedSnapshot(), replay: replaying && focusedPane === 0 });
+    const current = focusedSnapshot();
+    const symbolName = bareCode(current.symbol || current.liveSymbol);
+    chartTicker.textContent = t(current.symbol || 'no instrument');
+    fullSymbolName.textContent = symbolName || 'Select symbol';
+    fullSymbolButton.setAttribute('aria-label', symbolName ? `Select symbol · ${symbolName}` : 'Select chart symbol');
+    instrumentControl?.update({ pairs, quotes, current, replay: replaying && focusedPane === 0 });
+    fullSymbolButton.disabled = Boolean(instrumentControl?.node?.disabled);
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     alertBadge.hidden = armed === 0;
     alertBadge.textContent = t(String(armed));
@@ -2183,6 +2236,17 @@ export default async function marketsView(ctx, container, feature) {
     chartCard.classList.toggle('chart-card--full', active);
     document.body.classList.toggle('is-chart-full', active);
     document.documentElement.classList.toggle('is-chart-full', active);
+    if (!instrumentControl) {
+      if (active) {
+        instrumentPicker.open = false;
+        fullSymbolSlot.append(instrumentPicker);
+      } else {
+        instrumentPicker.open = false;
+        classicInstrumentHolder.append(instrumentPicker);
+      }
+    }
+    renderPairs();
+    renderHead();
     expandButton.setAttribute('aria-pressed', String(active));
     expandButton.title = active ? 'Leave full screen' : 'Full screen chart';
     expandButton.setAttribute('aria-label', expandButton.title);
@@ -2821,7 +2885,8 @@ export default async function marketsView(ctx, container, feature) {
     entry = { root, label, chart: null, indicatorList: paneIndicatorList, snapshot: { symbol: '', interval: '' } };
     const paneChart = createChart(root, {
       overlayHost: paneGrid,
-      onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null),
+      onBoxAlert: (box, point) => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null, point),
+      onLevel: (level, point) => openObjectMenu(level ? { ...level, pane: index } : null, point),
       onDrawingsChange: (list) => {
         mirrorDrawings(entry.chart, entry.snapshot?.symbol, list, false);
         persistDrawingsForPane(entry.snapshot, list);
@@ -2829,14 +2894,15 @@ export default async function marketsView(ctx, container, feature) {
       onDrawingsLive: (list) => mirrorDrawings(entry.chart, entry.snapshot?.symbol, list, true),
       onHover: (hover) => mirrorHover(entry.chart, entry.snapshot?.symbol, hover),
       onToolChange: selectDrawingTool,
-      onSelectionChange: (drawing, selection = [], reason = 'tap') => {
-        // Share global selection but show menu per pane
+      onSelectionChange: (drawing, selection = [], reason = 'tap', anchor = null) => {
+        // Share global selection but place the menu in the pane that reported it.
         selectedDrawing = drawing;
         if (drawing && entry.chart) selectedDrawingChart = entry.chart;
         if (!drawing) { drawingMenu.style.display = 'none'; return; }
         if (reason !== 'tap') { if (drawingMenu.style.display !== 'none') drawingMenu.style.display = 'none'; return; }
         buildDrawingMenu(drawing, selection);
         drawingMenu.style.display = 'flex';
+        positionDrawingMenu(drawing, root, anchor);
         clampDmenu();
       },
     });

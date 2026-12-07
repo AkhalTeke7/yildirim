@@ -14,7 +14,7 @@ dom.window.HTMLCanvasElement.prototype.getContext=()=>new Proxy(raw,{get:(o,k)=>
 dom.window.HTMLCanvasElement.prototype.setPointerCapture=()=>{};
 const {createChart,timeAlertLabel}=await import('../../app/src/main/assets/remote/js/chart.js');
 const root=document.createElement('div');Object.defineProperties(root,{clientWidth:{value:900},clientHeight:{value:500}});document.body.append(root);
-const boxes=[];const levels=[];const chart=createChart(root,{onBoxAlert:box=>boxes.push(box),onLevel:level=>levels.push(level)});const canvas=root.querySelector('canvas');
+const boxes=[];const levels=[];const boxPoints=[];const levelPoints=[];const chart=createChart(root,{onBoxAlert:(box,point)=>{boxes.push(box);boxPoints.push(point)},onLevel:(level,point)=>{levels.push(level);levelPoints.push(point)}});const canvas=root.querySelector('canvas');
 const bars=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,h:110,l:90,v:1}));
 const wait=()=>new Promise(r=>setTimeout(r,35));
 function pointer(type,x,y){const e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,bubbles:true});Object.defineProperty(e,'pointerId',{value:1});canvas.dispatchEvent(e)}
@@ -26,6 +26,7 @@ let rect=fills.findLast(f=>f.color==='#123456');assert(rect&&rect.w>0);clickBox(
 assert.equal(boxes.length,0,'first tap selects the box without opening its menu');
 clickBox(rect);
 const drawn=boxes.pop();
+assert.deepEqual(boxPoints.pop(),{x:rect.x+rect.w/2,y:rect.y+rect.h/2},'box menus receive the actual chart-local interaction point');
 assert.deepEqual({top:drawn.top,bottom:drawn.bottom,source:drawn.source,id:drawn.id,tool:drawn.tool},
   {top:105,bottom:95,source:'drawing',id:'r',tool:'rect'});
 assert.equal(levels.length,0,'a box is not a level');
@@ -53,6 +54,7 @@ assert.equal(levels.length,0,'the first tap selects the level without opening it
 assert.equal(chart.findDrawing('h1').id,'h1');
 pointer('pointerdown',hPoint.x,hPoint.y);pointer('pointerup',hPoint.x,hPoint.y);
 assert.deepEqual(levels.pop(),{kind:'horizontal',price:104,id:'h1',tool:'h',locked:false});
+assert.deepEqual(levelPoints.pop(),hPoint,'level menus receive the actual chart-local interaction point');
 
 // A vertical level is a different kind: it carries the moment, not a price.
 chart.setDrawings([{id:'v1',tool:'v',t1:bars[70].t,t2:bars[70].t,p1:100,p2:100}]);
@@ -62,6 +64,7 @@ pointer('pointerdown',vPoint.x,vPoint.y);pointer('pointerup',vPoint.x,vPoint.y);
 assert.equal(levels.length,0,'the first tap selects a vertical level');
 pointer('pointerdown',vPoint.x,vPoint.y);pointer('pointerup',vPoint.x,vPoint.y);
 const vertical=levels.pop();
+assert.deepEqual(levelPoints.pop(),vPoint,'vertical-level menus preserve their chart-local tap position');
 assert.equal(vertical.kind,'vertical');
 assert.equal(vertical.time,bars[70].t,'a vertical level reports its time');
 assert.equal(vertical.price,undefined,'and never pretends to have a price');

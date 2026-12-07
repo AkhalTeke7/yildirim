@@ -1376,67 +1376,62 @@ companion guard is `tools/tests/check-ai-turn-deck.py`. No fabricated figures
 from the reference export (3,577 / 3,562.58 / "Loaded 240 candles") exist in
 either front end.
 
-## The Analysis equity hero — selectable points, on both front ends
+## The Analysis equity hero — daily points, on both front ends
 
-The Analysis hero is the same object in both front ends: the journal's own
-records, one point each, drawn as the cumulative realised P&L curve. The web
-(`bento/journal-equity.js` → `equityModel` + `createEquityChart`, used by
-`views/analysis.js`) has always let the trader pick a point; the phone used to
-paint a static sparkline, so the numbers could be read but the trades behind them
-could not be reached.
+The Analysis hero is the same object in both front ends: the journal's records
+are grouped by date and the curve draws one closing balance per day. Bento web
+(`bento/journal-equity.js` → `equityModel` + `createEquityChart`) exposes every
+trade for the selected day in a scrollable tooltip; Classic web opens that day's
+dossier cards. The phone uses the same daily nodes and scrollable full-day list.
 
 `BentoAnalysisEquity.kt` ports the model and the interaction:
 
-- `bentoEquityModel(selected, all)` sorts by `journalTradeDate`, then `createdAt`,
-  then id (the browser's exact order), derives each record's outcome with
-  `journalOutcome`, its realised value with `journalPnl`, and numbers its dossier
-  with `journalRanks(all)` — so a filtered view still prints `#07`, the same
-  number the journal list shows.
+- `bentoEquityModel(selected, all)` sorts trade rows by `journalTradeDate`, then
+  `createdAt`, then id (the browser's exact order), derives each record's outcome
+  with `journalOutcome`, realised value with `journalPnl`, and dossier rank with
+  `journalRanks(all)`. It keeps those rows for the day detail and emits one daily
+  point with that date's net P&L and closing cumulative balance.
 - The hero keeps the web's three summary rows under the net result: `N wins`
-  with the sum of the winning percentages, `N losses` with the losing sum, and
-  `N no result` for every open/analysis record. A loss marker is a square, a win
-  or undecided record a circle, as on the web.
-- Tapping the curve selects the nearest point and prints that day's panel
-  underneath: date and trade count, then one row per dossier (`WIN`/`LOSS`/`—`,
-  pair, `#rank · DIRECTION`, realised percentage), `+N more` when the day has
-  more than five, and the `Day ±x.xx%` / `Total ±x.xx%` footer. Tapping a row (or
-  the selected point again) opens `JournalBentoDossier` — the same dossier the
-  journal list opens, with share, duplicate, edit and delete.
+  with the sum of winning percentages, `N losses` with the losing sum, and
+  `N no result` for every open/analysis record. Marker shape and colour reflect
+  the day's net result: negative days are squares; positive or flat days are
+  circles.
+- Tapping the curve selects the nearest day and prints its date and trade count,
+  every dossier row (`WIN`/`LOSS`/`—`, pair, `#rank · DIRECTION`, realised
+  percentage), and the `Day ±x.xx%` / `Total ±x.xx%` footer. The full list scrolls
+  in place, with a scroll hint on longer days; no records are collapsed into a
+  `+N more` count. Tapping a row opens `JournalBentoDossier` — the same dossier
+  the journal list opens, with share, duplicate, edit and delete.
 
-The Classic analysis screen builds the same hero from the same model — a trader
-who turns Bento off must not lose the curve's ability to answer "which trades is
-this day?". `OverviewAnalysis` takes `equity: BentoEquityModel`, the picked index
-and an open-trade callback, and draws them with `ClassicEquityNodes`: identical
-geometry (a nearest-node tap search in the same padding, squares for losses,
-circles for wins and undecided records, a halo and a vertical guide on the picked
-node, date labels under the plot) but Classic ink — the `palette.feature` card,
-Fraunces numerals, JetBrains Mono labels, `featureUp`/`featureDown` for the line.
-`ClassicEquityDayPanel` prints that day underneath (`WIN`/`LOSS`/`—`, pair,
-`#rank · DIRECTION`, realised percentage, `+N MORE`, the `DAY` / `TOTAL` footer),
-and a row opens the Classic `TradeDossierDialog` — the same dossier the Classic
-journal list opens. The nodes follow the analysis filters
-(`bentoEquityModel(filteredTrades, trades)`) while the ranks stay numbered from
-every record, so a filtered view still prints each dossier's own number. One
-model, one percent formatter, two skins.
+The Classic analysis screen builds the same daily hero from the same model — a
+trader who turns Bento off must not lose the curve's ability to answer "which
+trades is this day?". `OverviewAnalysis` takes `equity: BentoEquityModel`, the
+picked day index and an open-trade callback, and draws `ClassicEquityNodes` with
+the same geometry and Classic ink. `ClassicEquityDayPanel` prints the complete
+list (`WIN`/`LOSS`/`—`, pair, `#rank · DIRECTION`, realised percentage) in its own
+scroll region, plus the `DAY` / `TOTAL` footer; there is no `+N MORE` cutoff. A
+row opens the Classic `TradeDossierDialog` — the same dossier the Classic journal
+list opens. Nodes follow the analysis filters (`bentoEquityModel(filteredTrades,
+trades)`) while ranks stay numbered from every record, so a filtered view still
+prints each dossier's own number. One model, one percent formatter, two skins.
 
-The Classic web page wears the same nodes now: `views/analysis.js` builds its
+The Classic web page uses the same daily nodes: `views/analysis.js` builds its
 hero from `equityModel(matchingTrades(), trades)` and paints one HTML button per
-record over the stretched svg (a circle inside a `preserveAspectRatio="none"`
-viewBox would scale into an ellipse) — squares for losses, circles for wins and
-undecided records, a ring on the picked node. A tap opens the day's dossier
-cards through the page's existing `openCalendarDayModal` wiring, so the Classic
-surface reaches the same trades with the same actions, in its own ink. Four
-surfaces, one model, one percent formatter.
+date over the stretched svg (a circle inside a `preserveAspectRatio="none"`
+viewBox would scale into an ellipse). Its daily marker reflects that day's net
+P&L, and a tap opens the date's dossier cards through the existing
+`openCalendarDayModal` wiring, in Classic ink. All four web/phone skin surfaces
+now share one daily model and one percent formatter.
 
-`tools/tests/check-native-analysis-equity.py` guards the port: the model fields,
-the ordering, the summary rows, the tap handler, the day-panel fields, the
+`tools/tests/check-native-analysis-equity.py` guards the port: the daily model
+and ordering, trade-based summary rows, tap handler, scrollable full-day list,
 dossier wiring, and that `BentoRealisedCurve` is no longer the hero. Its last
 section pins the Classic hero: `OverviewAnalysis` reuses `bentoEquityModel`,
-`ClassicEquityNodes` keeps the tap handler, the zero line, the square/circle
-marker language and the picked node's halo, `ClassicEquityDayPanel` keeps every
-day-panel field and opens the dossier through `detailTradeId`, no Bento theme
-token leaks into the Classic chart, and the bare
-`EquityCurve(stats.equity, inverted = true)` hero is gone.
+`ClassicEquityNodes` keeps the tap handler, zero line, daily square/circle marker
+language and picked-node halo, and `ClassicEquityDayPanel` shows every trade and
+opens the dossier through `detailTradeId`. No Bento theme token leaks into the
+Classic chart, and the bare `EquityCurve(stats.equity, inverted = true)` hero is
+gone.
 
 ## One tool kit, two palettes — and a drawing arms before it edits
 

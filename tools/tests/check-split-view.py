@@ -220,7 +220,10 @@ if markets:
         # A pane's box opens the same floating menu as pane 0, never a modal, and
         # a pane is fully drawable with its own sheet.
         "const paneChart = createChart(root, {",
-        "onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null)",
+        "onBoxAlert: (box, point) => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null, point)",
+        "onLevel: (level, point) => openObjectMenu(level ? { ...level, pane: index } : null, point)",
+        "paneGrid.append(drawingMenu)",
+        "paneGrid.append(objectMenu)",
         "persistDrawingsForPane(entry.snapshot, list)",
         # One sheet per instrument: a commit or a live drag on any pane repaints
         # every sibling of the same symbol, main chart included.
@@ -231,7 +234,10 @@ if markets:
         "onHover: (hover) => mirrorHover(entry.chart, entry.snapshot?.symbol, hover)",
         "onToolChange: selectDrawingTool",
         "const objectMenu = el('div', {",
-        "onLevel: (level) => openObjectMenu(level)",
+        "function placeMenuInPane(menu, root, point)",
+        "positionDrawingMenu(drawing, root, anchor)",
+        "onSelectionChange: (drawing, selection = [], reason = 'tap', anchor = null) =>",
+        "onLevel: (level, point) => openObjectMenu(level, point)",
         "function currentChartStyle()",
         "paneChart.setStyle(currentChartStyle())",
         "for (const target of [chart, ...[...paneCharts.values()].map((entry) => entry.chart)])",
@@ -255,6 +261,8 @@ if chart:
         "function drawMirroredCrosshair(width)",
         "setMirrorDrawings(next)",
         "setCrosshairMirror(point)",
+        "function notifySelection(reason = 'tap', anchor = null) { onSelectionChange?.(selectedDrawing(), selectedDrawings(), reason, anchor); }",
+        "onBoxAlert?.(boxOf(drawing), interaction)",
     ):
         need(chart, needle, "chart.js")
 

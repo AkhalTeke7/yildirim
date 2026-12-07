@@ -1,5 +1,7 @@
 # ⚡ رعد (Yildirim)
 
+<p align="center"><a href="./README.en.md">English</a> · فارسی</p>
+
 ### یک میزکار اندرویدی برای رصد بازار، تحلیل نمودار و ثبت منظم معاملات
 
 <p align="center">

@@ -228,7 +228,9 @@ for path, text in sources.items():
     for name, (canonical, pattern) in CALL_IMPORTS.items():
         if canonical in imports or name in simple or name in declared_here:
             continue
-        match = re.search(pattern, text)
+        match = next((candidate for candidate in re.finditer(pattern, text)
+                      if not re.search(r"\b(?:class|interface|object|typealias)\s+$",
+                                       text[max(0, candidate.start() - 48):candidate.start()])), None)
         if match:
             problems.append(
                 f"{rel(path)}:{line_of(text, match.start())}: {name} is used but never imported"

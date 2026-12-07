@@ -802,7 +802,7 @@ export function openKeyEditor(ctx, provider, key, onSaved, reload) {
     name: key?.name || '',
     apiKey: '',
     model: key?.model || provider.defaultModel || '',
-    baseUrl: key?.baseUrl || provider.baseUrl || '',
+    baseUrl: key?.baseUrl || provider.customBaseUrl || provider.baseUrl || '',
     makeActive: key ? Boolean(key.active) : !(provider.keys || []).length,
   };
   const fieldControl = (title, value, placeholder, onInput, type = 'text', mono = false) => {

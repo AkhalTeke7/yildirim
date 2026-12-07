@@ -58,11 +58,14 @@ for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'
 assert "undo: undoDrawings" in chart and "redo: redoDrawings" in chart and "clearDrawings()" in chart
 assert "onDrawingsChange" in chart and "persistDrawings" in markets
 assert "DRAWING_TOOLS" in markets and "chart-drawing-rail" in css
-assert "class: 'chart-tool-sidebar'" in markets and "class: 'chart-body' }, paneGrid" in markets
+assert "class: 'chart-tool-sidebar'" in markets
+assert "class: 'chart-body' }, drawingSidebar, paneGrid, replayOverlay" in markets
 assert "chart-tool-sidebar__scroll" in css
-# The toolbar sits in the top command row, not in a rail beside the candles.
-assert "chart-drawing-toolbar" in markets and "intervalRow, historyWrap, drawingToolbarSlot" in markets
-assert ".chart-body > .chart-grid { grid-column: 1;" in css
+# The complete drawing rail sits beside the chart, not in a command-row slot.
+assert ".chart-card .chart-body { grid-template-columns: 52px minmax(0, 1fr);" in css
+assert ".chart-card .chart-body > .chart-tool-sidebar { grid-column: 1;" in css
+assert ".chart-card .chart-body > .chart-grid { grid-column: 2;" in css
+assert "chart-drawing-toolbar" not in markets and "drawingToolbarSlot" not in markets
 assert ".chart-card--full .chart-body" in css
 # The floating palette is icon-only, left-glued and drags on the Y axis only.
 assert "function updatePinnedTools()" in markets and "toolIcon(entry.icon, 18)" in markets
@@ -82,7 +85,7 @@ assert "historyButton = button('Replay'" in markets
 assert "replayDialog(snapshot.symbol, replayHost)" in markets
 assert "const replayHost = {" in markets
 assert "ctx.chartUi?.replay || openHistoricalBacktest" in markets
-assert "chartRoot.append(replayOverlay)" in markets
+assert "const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid, replayOverlay);" in markets
 
 # 7. The chart keeps the room it was given.
 assert ".chart-topbar" in css

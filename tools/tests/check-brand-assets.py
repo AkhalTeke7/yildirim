@@ -14,7 +14,7 @@ background, density bitmaps and 12dp adaptive inset, and checks:
   * favicons and the PWA icon are the A mark at the right sizes (read from the
     PNG header, so the guard needs nothing installed);
   * the iOS touch icon is the opaque Night squircle (iOS masks its own corners);
-  * both HTML documents ask for the SVG favicon as well as the PNGs;
+  * Bento's HTML asks for the badge SVG/PNGs, while Classic keeps launcher artwork;
   * the Bento brand sites keep their badge and Classic uses launcher artwork.
 
 Usage: python3 tools/tests/check-brand-assets.py
@@ -121,13 +121,17 @@ logo_w, logo_h, logo_alpha = png_size(res / "drawable-nodpi/ic_app_logo.png")
 assert (logo_w, logo_h) == (1024, 1024), "the in-app logo is drawn at 1024"
 assert logo_alpha, "the in-app logo is the badge, so it has a transparent background"
 
-for doc in ("bento.html", "index.html"):
-    html = read(remote / doc)
-    assert 'type="image/svg+xml" href="/images/app-icon.svg"' in html, (
-        f"{doc} does not offer the vector favicon"
-    )
-    for asset in ("favicon-32.png", "favicon-192.png", "apple-touch-icon.png"):
-        assert f"/images/{asset}" in html, f"{doc} lost {asset}"
+bento_html = read(remote / "bento.html")
+assert 'type="image/svg+xml" href="/images/app-icon.svg"' in bento_html, (
+    "bento.html does not offer the Bento badge's vector favicon"
+)
+for asset in ("favicon-32.png", "favicon-192.png", "apple-touch-icon.png"):
+    assert f"/images/{asset}" in bento_html, f"bento.html lost its Bento badge {asset}"
+
+classic_html = read(remote / "index.html")
+for asset in ("launcher-favicon-32.png", "launcher-favicon-192.png", "launcher-touch-icon.png"):
+    assert f"/images/{asset}" in classic_html, f"index.html lost its original launcher {asset}"
+assert "/images/app-icon.svg" not in classic_html, "Classic must not use Bento's badge as its favicon"
 
 # ------------------------------------------------------- the original launcher
 # Unchanged on purpose: the home screen keeps the supplied bolt on white.

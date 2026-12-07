@@ -27,6 +27,7 @@ desktop_css = (remote / "styles/bento-desktop.css").read_text(encoding="utf-8")
 app_js = (remote / "js/bento/app.js").read_text(encoding="utf-8")
 kit_js = (remote / "js/bento/kit.js").read_text(encoding="utf-8")
 actions_js = (remote / "js/bento/actions.js").read_text(encoding="utf-8")
+prefetch_js = (remote / "js/prefetch.js").read_text(encoding="utf-8")
 design_kt = (
     root / "app/src/main/java/com/pricealert/dossier/ui/bento/BentoDesign.kt"
 ).read_text(encoding="utf-8")
@@ -58,8 +59,12 @@ assert "letterSpacing = 1.7.sp," in design_kt, "with the tracking eased as the s
 # answers are bounded by a timeout so a dead socket cannot hold the gate.
 assert "answer = await withTimeout(getStatus()" in app_js, "boot asks the phone for its status first"
 assert "if (answer.paired) payload = await withTimeout(getFeatures()" in app_js, "and for the features once paired"
-assert "function prefetchViews()" in app_js and "requestIdleCallback" in app_js, (
-    "every destination's module is warmed while the phone is idle"
+assert "import { prefetchModules } from '../prefetch.js';" in app_js
+assert "prefetchModules(VIEWS, { preferred: [currentRoute().id] });" in app_js, (
+    "the current destination is warmed first, then remaining route modules"
+)
+assert "export function prefetchModules(" in prefetch_js and "window.requestIdleCallback" in prefetch_js, (
+    "route modules are warmed in bounded idle-time batches"
 )
 assert "const MEMO_TTL = 8000;" in actions_js, "a repeat visit reuses the read it already made"
 assert "const forget = () => memo.clear();" in actions_js, (
@@ -89,9 +94,14 @@ assert ".b-boot-loading .b-tile" in css and "@keyframes b-skeleton" in css, (
 assert "role: 'status', 'aria-live': 'polite'" in kit_js, (
     "the loading state is announced, not only drawn"
 )
-reduced = css.split("@media (prefers-reduced-motion: reduce)")[-1]
-for rule in (".b-route-view", ".b-boot-loading .b-tile", ".b-route-progress.is-live", ".b-gate__loading i"):
+motion_anchor = css.index(".b-route-view { animation: b-view-in")
+reduced_start = css.index("@media (prefers-reduced-motion: reduce)", motion_anchor)
+reduced_end = css.index("\n}", reduced_start) + 2
+reduced = css[reduced_start:reduced_end]
+for rule in (".b-route-view, .b-route-view.is-swapping", ".b-boot-loading .b-tile",
+             ".b-route-progress.is-live", ".b-gate__loading i"):
     assert rule in reduced, f"{rule} must be switched off for reduced motion"
+assert ".b-route-view, .b-route-view.is-swapping { animation: none; }" in reduced
 assert ".b-gate__loading i { animation: none; }" in reduced, "the connection gate must not pulse under reduced motion"
 
 print("OK — one step up in type, an instant-feeling arrival, and motion that can be switched off")

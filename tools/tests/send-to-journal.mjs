@@ -12,6 +12,9 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 const BASE = 'http://127.0.0.1:8080';
+await fetch(`${BASE}/api/markets/panes/layout`, {
+  method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({layout: 'single'}),
+});
 const html = await (await fetch(`${BASE}/`)).text();
 const dom = new JSDOM(html, { url: BASE, pretendToBeVisual: true, runScripts: 'outside-only' });
 const { window } = dom;
@@ -180,3 +183,4 @@ console.log('  filed:', JSON.stringify({
 }));
 console.log('OK — Send to journal: action-bar button, canvas preview, note kept, session and clock filled in, levels + strategy filed');
 await cleanup?.();
+window.close();

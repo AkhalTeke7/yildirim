@@ -22,6 +22,7 @@ import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket, topicsForRoute } from './socket.js';
 import { prefetchModules } from './prefetch.js';
 import { createRouter, takePairingCode } from './router.js';
+import { layoutRect } from './viewport.js';
 import {
   adoptTitles, button, chip, el, field, icon, installTitleAdoption, installToasts, installTooltips, mono, pill, pulse, render,
   sectionLabel, state, table, toast,
@@ -366,7 +367,9 @@ function mountShell(status) {
   // measured height that decides where the panel starts — with the old 57px guess the
   // panel slid up over the very button that opens it, and there was no way back out.
   const syncTopbarHeight = () => {
-    const height = topbar.getBoundingClientRect().height;
+    // CSS variables that size fixed panels are in stylesheet px, not the visual
+    // px a zoomed modern browser reports from getBoundingClientRect().
+    const height = layoutRect(topbar).height;
     if (height) document.documentElement.style.setProperty('--topbar-h', `${Math.round(height)}px`);
   };
   syncTopbarHeight();

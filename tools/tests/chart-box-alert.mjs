@@ -21,8 +21,10 @@ function pointer(type,x,y){const e=new window.MouseEvent(type,{button:0,clientX:
 function clickBox(rect){const x=rect.x+rect.w/2,y=rect.y+rect.h/2;pointer('pointerdown',x,y);pointer('pointerup',x,y)}
 chart.update({symbol:'XAUUSD',interval:'1',candles:bars});chart.setDrawings([{id:'r',tool:'rect',t1:bars[70].t,t2:bars[80].t,p1:105,p2:95,fillColor:'#123456',fillOpacity:.2}]);await wait();
 
-// A plain tap on a drawn box publishes the box, the drawing id and its tool.
+// The first tap selects a new drawing; a second deliberate tap opens its menu.
 let rect=fills.findLast(f=>f.color==='#123456');assert(rect&&rect.w>0);clickBox(rect);
+assert.equal(boxes.length,0,'first tap selects the box without opening its menu');
+clickBox(rect);
 const drawn=boxes.pop();
 assert.deepEqual({top:drawn.top,bottom:drawn.bottom,source:drawn.source,id:drawn.id,tool:drawn.tool},
   {top:105,bottom:95,source:'drawing',id:'r',tool:'rect'});
@@ -41,18 +43,23 @@ pointer('pointerdown',10,10);pointer('pointerup',10,10);
 assert.equal(boxes.length,0,'empty space opens no box menu');
 assert.equal(levels.length,0,'empty space opens no level menu');
 
-// A horizontal level is a price alert; tapping it must not select it.
+// A horizontal level is a price alert. The first tap selects it; the second
+// deliberate tap opens its menu, matching the drawing-box interaction above.
 chart.setDrawings([{id:'h1',tool:'h',t1:bars[60].t,t2:bars[60].t,p1:104,p2:104}]);
 chart.setInsights(null);await wait();
 const hPoint=chart.drawingPoint('h1');assert(hPoint,'the level reports a screen position for its menu');
 pointer('pointerdown',hPoint.x,hPoint.y);pointer('pointerup',hPoint.x,hPoint.y);
-assert.deepEqual(levels.pop(),{kind:'horizontal',price:104,id:'h1',tool:'h',locked:false});
+assert.equal(levels.length,0,'the first tap selects the level without opening its menu');
 assert.equal(chart.findDrawing('h1').id,'h1');
+pointer('pointerdown',hPoint.x,hPoint.y);pointer('pointerup',hPoint.x,hPoint.y);
+assert.deepEqual(levels.pop(),{kind:'horizontal',price:104,id:'h1',tool:'h',locked:false});
 
 // A vertical level is a different kind: it carries the moment, not a price.
 chart.setDrawings([{id:'v1',tool:'v',t1:bars[70].t,t2:bars[70].t,p1:100,p2:100}]);
 await wait();
 const vPoint=chart.drawingPoint('v1');
+pointer('pointerdown',vPoint.x,vPoint.y);pointer('pointerup',vPoint.x,vPoint.y);
+assert.equal(levels.length,0,'the first tap selects a vertical level');
 pointer('pointerdown',vPoint.x,vPoint.y);pointer('pointerup',vPoint.x,vPoint.y);
 const vertical=levels.pop();
 assert.equal(vertical.kind,'vertical');

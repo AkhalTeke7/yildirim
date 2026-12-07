@@ -46,6 +46,7 @@ async function main() {
   await go();
   await page.evaluate(async () => (await import('/js/bento/theme.js')).setBentoTheme('day'));
   await page.getByText('No alerts armed', { exact: true }).waitFor();
+  assert.equal(await page.locator('.b-armed-alerts .b-empty .b-hint').count(), 0, 'empty alert state has no instructional copy');
   assert.equal(await page.locator('.b-region--channels, .b-region--engine').count(), 0);
   assert.equal(await editor.isVisible(), false);
   assert.equal(await page.locator('.b-alert-quick > button').count(), 2);

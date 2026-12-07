@@ -651,23 +651,19 @@ pair/outcome/search filters are the ones the journal already had.
 fields and their serialisation, the bucket gross legs, the session attribution,
 the feature registration, and that the stats route answers `?days=`.
 
-## Persian / RTL
+## English UI / Persian user text
 
 ```sh
 python3 tools/tests/check-persian-rtl.py
 node --experimental-default-type=module tools/tests/remote-language.mjs
 ```
 
-Settings → Appearance → Language offers English and فارسی. The choice is stored
-in the phone's `SettingsStore`, exposed through `GET/PUT /api/settings`, and pushed
-to browsers by `settings.changed`. Both surfaces read the same catalog at
-`assets/remote/i18n/fa.json`; unknown strings and user-authored notes are not
-machine-translated. Persian uses the bundled variable Vazirmatn (OFL), RTL layout,
-zero Latin letter-spacing and taller line boxes. URLs, symbols, prices, codes and
-charts remain LTR islands. The web drawer opens from the right in Persian; the
-native drawer mirrors its offset and drag direction. On a device, still check the
-language switch in both directions, long Persian labels at large font scale, and
-the AI composer with mixed Persian/English text.
+The UI is English-only and LTR; there is no language switch or runtime catalog.
+Persian and Arabic user-authored text remains supported with the bundled variable
+Vazirmatn font (OFL) and per-text RTL direction. URLs, symbols, prices, codes,
+charts, and the surrounding UI remain LTR. The guard checks that a translation
+catalog is not wired into the app, while the browser test checks the fixed
+English UI and technical LTR isolation.
 
 ## Remote Access local name
 
@@ -930,7 +926,7 @@ The HistData protocol/retry/refresh harnesses (`run-histdata-*.sh`, `histdata-sq
 
 ### Candle-close clock and compact mobile count
 
-`node --experimental-default-type=module tools/tests/candle-countdown.mjs` and `bash tools/tests/run-native-candle-countdown.sh` check the clock calculations, boundary, stale/future bars and every shared intraday interval. `node tools/tests/chart-countdown-parity.mjs` parses `ChartTimeframes.kt` and asserts that the web duration agrees with `ChartTimeframe.barMs` for all 17 chips, including `2M`, `10M`, `45M`, seconds and multi-hour bars. `node tools/tests/chart-countdown-browser.cjs` uses fixture candles in Chromium to check ticking for `1M` and `2M`, expiry, position on the price axis and the actual loaded Fraunces KPI font. `bash tools/tests/run-native-candle-render.sh` compiles the extracted price-chip rendering code against JVM stubs; `python3 tools/tests/check-chart-clock-ui.py` is a source guard for the compact count, all phone chart call sites and native clock wiring. They are not a Compose/Android device test. The countdown uses the device clock and the nominal intraday bar duration supplied by the phone (`intervalMs` / `barMs`), and it disappears when the newest bar expires or has a future timestamp. Daily bars and historical replay have no clock because exchange-session closes are not supplied, and gaps, interruptions and session boundaries can differ from nominal durations; `1D` is the only deliberate clock-free interval.
+`node --experimental-default-type=module tools/tests/candle-countdown.mjs` and `bash tools/tests/run-native-candle-countdown.sh` check the clock calculations, boundary, stale/future bars and every shared intraday interval. `node tools/tests/chart-countdown-parity.mjs` parses `ChartTimeframes.kt` and asserts that the web duration agrees with `ChartTimeframe.barMs` for all 17 chips, including `2M`, `10M`, `45M`, seconds and multi-hour bars. `node tools/tests/chart-countdown-browser.cjs` uses fixture candles in Chromium to check ticking for `1M`, `2M` and `5S`, a future-bar wake at its open, expiry, position on the price axis and the actual loaded Fraunces KPI font. `bash tools/tests/run-native-candle-render.sh` compiles the extracted price-chip rendering code against JVM stubs; `python3 tools/tests/check-chart-clock-ui.py` is a source guard for the compact count, all phone chart call sites and native clock wiring. They are not a Compose/Android device test. The countdown uses the device clock and the nominal intraday bar duration supplied by the phone (`intervalMs` / `barMs`). A future-dated latest bar stays clock-free until its start; the renderer schedules a wake-up at that boundary instead of waiting for another feed update. Expired bars remain clock-free. Daily bars and historical replay have no clock because exchange-session closes are not supplied, and gaps, interruptions and session boundaries can differ from nominal durations; `1D` is the only deliberate clock-free interval.
 
 
 ### Dashboard polish
@@ -1367,6 +1363,10 @@ drops it and still draws the tape — the session *is* the past, so a position
 from today's chart does not belong to it.
 The phone files the same with `JournalCaptureService` rendering each asked-for
 timeframe through `JournalChartRenderer` (all tool kinds, drawings included).
+The manual Capture views panel keeps separate phone and web treatments for
+Classic and Bento; its timeframe label/popup colors are explicit (not dependent
+on a theme hover), and leaving the panel is labeled **Cancel**. The
+`check-journal-view-picker.py` guard pins those style and contrast hooks.
 
 Each branch has its own test, all against the preview:
 

@@ -32,7 +32,14 @@ def read(relative: str) -> str:
     return (K / relative).read_text(encoding="utf-8")
 
 
+def function_source(source: str, name: str) -> str:
+    start = source.index(f"fun {name}(")
+    end = source.index("\n}\n", start) + 2
+    return source[start:end]
+
+
 trade = read("ui/bento/BentoTradeScreens.kt")
+journal = read("ui/bento/BentoJournalScreen.kt")
 tools = read("ui/bento/BentoToolScreens.kt")
 system = read("ui/bento/BentoSystemScreens.kt")
 workspaces = read("ui/bento/BentoWorkspaces.kt")
@@ -42,11 +49,17 @@ scaffold = read("ui/nav/BentoAppScaffold.kt")
 classic_shell = read("ui/nav/AppScaffold.kt")
 all_bento = "\n".join(path.read_text(encoding="utf-8") for path in sorted(BENTO.glob("*.kt")))
 all_bento += "\n" + scaffold
+alert_screen = function_source(trade, "BentoAlertsScreen")
+alert_details = function_source(workspaces, "BentoAlertDetailsSheet")
+chart_style_screen = function_source(tools, "BentoChartStyleScreen")
+news_screen = function_source(tools, "BentoNewsScreen")
+ai_screen = function_source(tools, "BentoAiScreen")
+ai_proposals = function_source(tools, "BentoAiProposalCard")
 
 ROUTE_FILES = {
     "markets": trade,
     "alerts": trade,
-    "journal": trade,
+    "journal": journal,
     "analysis": tools,
     "chart-style": tools,
     "indicators": tools,
@@ -102,6 +115,21 @@ for route, source in ROUTE_FILES.items():
     if route == "markets":
         # The requested picker is instrument-only; actions live on the actual chart.
         assert "BentoChartWorkspace(" in source
+    elif route in {"alerts", "chart-style", "news", "ai"}:
+        # These routes own complete native screens; requiring the generic bottom
+        # workspace for them would reject their deliberately self-contained UI.
+        screen = {
+            "alerts": "BentoAlertsScreen",
+            "chart-style": "BentoChartStyleScreen",
+            "news": "BentoNewsScreen",
+            "ai": "BentoAiScreen",
+        }[route]
+        assert f"fun {screen}(" in source, f"{route} lost its dedicated Bento screen"
+        assert f'BentoCapabilityWorkspace("{route}")' not in source
+        if route == "alerts":
+            # Its details sheet is reused directly, without mounting the old
+            # workspace (which would restore the deliberately removed trigger log).
+            assert "BentoAlertDetailsSheet(alert)" in source
     else:
         assert f'BentoCapabilityWorkspace("{route}")' in source, f"{route} lost its in-page workspace"
     assert f'"{route}" ->' in workspaces, f"{route} has no native capability mapping"
@@ -139,20 +167,23 @@ ACTIONS = {
         "vm.createChartAlert(", "setHiddenPairs(", "ChartCommand.OPEN_REPLAY",
         "ChartCommand.OPEN_FULLSCREEN", "ChartCommand.ARM_ALERT_LINE",
     ),
-    # Alerts: CRUD, edit, details, conditions, notification permission,
-    # enable / delete / check / test / message / triggered history.
+    # Alerts owns a self-contained Bento page: CRUD, edit/details, conditions,
+    # notification permission, enable / delete / check / test and message state.
+    # Trigger-event history was deliberately removed from the Bento document,
+    # so don't demand the old, now-unreachable ViewModel stream here.
     "alerts": (
-        "vm.startMonitoring()", "vm.checkNow()", "vm.testSound()",
-        "vm.clearMessage()", "vm.delete(", "vm::save", "vm.triggered",
-        "POST_NOTIFICATIONS", "StructureCodec.config(", "config.summary()",
-        "zoneRadius", "Manifest.permission",
+        "viewModel.startMonitoring()", "viewModel.checkNow()", "viewModel.testSound()",
+        "viewModel.clearMessage()", "viewModel.delete(", "viewModel.deleteAll()",
+        "viewModel.save(", "alertDao().setEnabled(", "POST_NOTIFICATIONS",
+        "Manifest.permission", "StructureCodec.config(", "AlertConditionPicker(",
+        "BentoAlertDetailsSheet(alert)", "config.summary()",
     ),
     # Journal: folders, strategies, filters, import/export, clear, share,
     # edit/duplicate/delete.
     "journal": (
         "vm.exportJson(", "vm.importJson(", "vm.createFolder(", "vm.deleteFolder(",
         "vm.addStrategy(", "vm.deleteStrategy(", "vm.clearAll()", "vm.requestEdit(",
-        "vm.duplicateTrade(", "vm.deleteTrade(", "vm.setFilters(",
+        "viewModel.duplicateTrade(", "vm.deleteTrade(", "vm.setFilters(",
         "ACTION_SEND", "CreateDocument(", "OpenDocument(",
     ),
     "analysis": (
@@ -160,8 +191,9 @@ ACTIONS = {
         "analysis/calendar", "analysis/breakdown", "analysis/patterns",
     ),
     "chart-style": (
-        "vm.setChartSkin(", "vm.setChartBackground(", "updateCandleAppearance",
-        "vm.togglePinnedTool(", "setHiddenPairs(", "showWick", "previousClose",
+        "viewModel.setChartSkin(", "viewModel.setChartBackground(",
+        "viewModel.updateCandleAppearance", "current.copy(showWick = value)",
+        "previousClose",
     ),
     "indicators": (
         "vm.attach(", "vm.attachCode(", "vm.detach(", "vm.setVisible(",
@@ -173,18 +205,20 @@ ACTIONS = {
     ),
     "sessions": ("MarketSessions.view(", "view.rows", "view.overlap", "view.note"),
     "news": (
-        "vm.goToWeek(", "vm.followCalendar()", "vm.refreshIfStale()", "vm.load()",
-        "vm.rangeLabel(", "vm.loading", "vm.error",
+        "viewModel.goToWeek(", "viewModel.followCalendar()", "viewModel.refreshIfStale()",
+        "viewModel.load()", "viewModel.rangeLabel(week)", "viewModel.loading",
+        "viewModel.error",
     ),
     "ai": (
-        "vm.selectSkill(", "vm.newChat()", "vm.createSkill(", "vm.send(",
-        "vm.saveProposal(", "vm.discardProposal(", "vm.stream", "vm.notice",
+        "viewModel.selectSkill(", "viewModel.newChat()", "viewModel.sendWith(",
+        "viewModel.saveProposal(", "viewModel.discardProposal(",
+        "viewModel.stream", "viewModel.notice",
     ),
     "settings": (
         "vm.setTheme(", "vm.saveProvider(", "vm.testProvider(",
         "vm.activateProvider(", "vm.removeProvider(", "vm.testBot(",
         "vm.testAlarm()", "setCustomTheme(", "setHiddenPairs(",
-        "PROVIDER_CATALOG",
+        "PROVIDER_CATALOG", "settingsViewModel.createSkill(",
     ),
     "inbox": (
         "InboxStore.load(", "InboxStore.markAllRead(", "InboxStore.markRead(",
@@ -199,9 +233,21 @@ ACTIONS = {
     "capabilities": ("RemoteFeatures.all()", "operation.method", "operation.path"),
 }
 for route, tokens in ACTIONS.items():
+    if route == "alerts":
+        route_sources = (alert_screen, alert_details)
+    elif route == "chart-style":
+        route_sources = (chart_style_screen,)
+    elif route == "news":
+        route_sources = (news_screen,)
+    elif route == "ai":
+        route_sources = (ai_screen, ai_proposals)
+    elif route == "journal":
+        route_sources = (journal, workspaces)
+    else:
+        route_sources = (workspaces, trade, tools, system)
     for token in tokens:
-        assert token in workspaces or token in trade or token in tools or token in system, \
-            f"{route}: Classic action {token!r} has no native Bento equivalent"
+        assert any(token in source for source in route_sources), \
+            f"{route}: Classic action {token!r} has no reachable native Bento equivalent"
 
 # ------------------------------------- shell parity: feature gates / badges
 assert 'Gated("markets")' in classic_shell
@@ -210,7 +256,7 @@ assert "fun bentoGateFor(route: String): String?" in design
 assert "gateAllows(it.id, gate)" in design
 assert "FeatureGate.state.collectAsState()" in design
 assert "InboxStore.items.collectAsState()" in design
-assert 'BENTO_ROUTES.filter { it.group == group && gateAllows(it.id, gate) }' in design
+assert 'BENTO_ROUTES.filter { it.group == group && it.menu && gateAllows(it.id, gate) }' in design
 assert "BENTO_TABS.filter { gateAllows(it.id, gate) }" in design
 assert 'BentoMono("$unread NEW"' in design
 assert "LocalBentoWorkspaceScope provides workspaceScope" in router
@@ -222,7 +268,7 @@ assert ".heightIn(max = 640.dp)" in design
 assert 'BentoGlyph("grid"' in workspaces
 
 # Bento-specific native controls that used to be Classic-only escapes.
-assert 'BentoCircleButton("search", { filterSheet = true }' in tools
+assert "BentoJournalFilterBar(" in tools
 assert "JournalFilters()" in tools
 assert "viewModel.setFilters(filters.copy(" in tools
 # The editor stages both lists locally and commits them together on Save.
@@ -235,12 +281,12 @@ assert "settingsViewModel.testProvider(" in system
 # Bento now uses the same complete trade form as Classic (including image
 # slots and validation) inside its own sheet, rather than a second partial
 # trade.copy editor that silently dropped capabilities.
-assert "BentoJournalTradeEditor(" in trade
-assert "onSave = { trade -> viewModel.saveTrade(trade); dismissEditor() }" in trade
+assert "BentoJournalTradeEditor(" in journal
+assert "onSave = { trade -> viewModel.saveTrade(trade); dismissEditor() }" in journal
 journal_editor = read("ui/journal/JournalScreen.kt")
 assert "internal fun BentoJournalTradeEditor(" in journal_editor
 assert "(initial ?: emptyTrade()).copy(" in journal_editor
-assert "viewModel.duplicateTrade(trade)" in trade
+assert "viewModel.duplicateTrade(trade)" in journal
 assert "BentoEndpointRegistry()" in workspaces
 
 print(

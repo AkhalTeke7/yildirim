@@ -80,7 +80,7 @@ assert pair.index('label = "Alert line"') < pair.index('"Backtest"'), (
     'Alert line sits to the left of Backtest, in the place of Live'
 )
 
-assert 'allTools = ChartDrawingTools' in card, 'the card rail lists every tool'
+assert 'if (toolsOpen) {' in card and 'ChartToolRail(' in card, 'the card rail is opened from the pencil control'
 assert 'onClose = { toolsOpen = false }' in card, 'and the card can put the rail away'
 assert 'onAlert = toggleAlertLine' in card, 'Alert line arms placement instead of opening the editor'
 assert 'alertLine = if (drawOpen) targetText.toDoubleOrNull() else null' in card
@@ -106,16 +106,18 @@ assert 'contentDescription = "Drawing tools"' in full
 assert 'contentDescription = "Close the drawing tools"' in full
 assert 'variant = ChartPill.Filled' in full, 'the floating pencil is the dark filled tile'
 
-# Mode 3: the rail floats over the plot's left edge and has the reference rows.
+# Mode 3: a scrollable family rail opens a side flyout; each tool stays one tap away.
 assert 'ChartToolRail(' in full
-rail = modes.split('internal fun ChartToolRail(', 1)[1].split('@Composable\nprivate fun ToolRow(', 1)[0]
-for row in ('"cursor"', '"trend"', '"rect"', '"arrowUpBar"', '"arrowDownBar"',
-            '"pencil"', '"bell"', '"undo"', '"redo"', '"trash"'):
-    assert row in rail, row
-assert 'allTools.filterNot { it.first.id in pinnedTools }' in rail
-assert 'onLongClick = { onTogglePin(kind) }' in rail, 'a long press stars a tool'
-assert 'pinned.forEach { (kind, icon) ->' in rail, 'starred tools rise to the head'
+rail = modes.split('internal fun ChartToolRail(', 1)[1].split('@Composable\nprivate fun RailToolButton(', 1)[0]
+for family in ('RailGroup("lines"', 'RailGroup("shapes"', 'RailGroup("position"', 'RailGroup("brush"'):
+    assert family in rail, family
+for tool in ('DrawingTool.TREND', 'DrawingTool.RAY', 'DrawingTool.LINE', 'DrawingTool.HLINE', 'DrawingTool.VLINE',
+             'DrawingTool.RECT', 'DrawingTool.ELLIPSE', 'DrawingTool.LONG', 'DrawingTool.SHORT',
+             'DrawingTool.FIB', 'DrawingTool.CHANNEL', 'DrawingTool.MEASURE', 'DrawingTool.ERASER'):
+    assert tool in rail, f'rail family is missing {tool}'
+assert 'openGroup = if (openGroup == g.id) null else g.id' in rail, 'family buttons open and close their flyout'
 assert 'onClose != null' in modes, 'the rail can put itself away when requested'
+assert 'ChartIconButton("undo"' in rail and 'ChartIconButton("redo"' in rail and 'ChartIconButton("trash"' in rail
 
 # ------------------------------------------------------- the shared icon vocabulary
 icons = (root / 'app/src/main/java/com/pricealert/dossier/ui/components/LineIcons.kt').read_text()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Static guards for the compact dashboard polish pass."""
 from pathlib import Path
+import re
 root = Path(__file__).resolve().parents[2]
 styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
 markets = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text()
@@ -19,18 +20,24 @@ heading = styles.split('.chart-settings .section-label__text {', 1)[1].split('}'
 assert 'font-weight: 700;' in heading
 assert 'color: var(--bone);' in heading
 
-# Released news: the badge matches the phone — soft red tint, full-round radius (app parity).
+# Released news: the badge matches the phone — soft positive tint, full-round radius (app parity).
 assert "pill('Released', 'pill--released')" in news
 released = styles.split('.news-event--released .pill--released {', 1)[1].split('}', 1)[0]
-assert 'color-mix(in srgb, var(--red) 14%, transparent)' in released
+assert 'color-mix(in srgb, var(--up) 14%, transparent)' in released
 assert 'border-radius: 999px' in released
-assert 'color: var(--red);' in released
+assert 'color: var(--up);' in released
 
 # AI console: the reference's light editorial sheet — vertical skill rail, serif hero, dock.
 # (viewport units are divided by the UI scale; see tools/zoom-aware-viewport-units.py)
-assert '.remote-ai { display: grid; grid-template-columns: clamp(232px, calc(23vw / var(--ui-zoom, 1)), 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(calc(100vh / var(--ui-zoom, 1)) - 62px);  height: calc(calc(100dvh / var(--ui-zoom, 1)) - 62px); min-height: 560px; overflow: hidden; }' in styles
+ai_grid = styles.split('.remote-ai { display: grid;', 1)[1].split('}', 1)[0]
+for token in ('grid-template-columns: clamp(232px, calc(23vw / var(--ui-zoom, 1)), 292px) minmax(0, 1fr)',
+              'grid-template-rows: auto minmax(0, 1fr)',
+              'height: calc(var(--ui-viewport-height, calc(100vh / var(--ui-zoom, 1))) - var(--topbar-h, 62px))',
+              'min-height: min(560px, calc(var(--ui-viewport-height, calc(100vh / var(--ui-zoom, 1))) - var(--topbar-h, 62px)))',
+              'overflow: hidden'):
+    assert token in ai_grid, token
 assert '.remote-ai .ai-sheet-head { grid-column: 1 / -1; }' in styles
-assert '.ai-dossier-chips .ai-cache-bar' in styles and '.ai-dossier-chips .ai-cache-btn' in styles
+assert '.ai-tools .ai-cache-btn' in styles and '.ai-tools__section' in styles
 rail = styles.split('.remote-ai .ai-rail { display: flex; flex-direction: column;', 1)[1].split('}', 1)[0]
 assert 'align-items: stretch' in rail
 assert '.remote-ai .ai-rail-head {' in styles and '.remote-ai .ai-rail-count' in styles
@@ -60,14 +67,16 @@ assert "JSON.stringify({ left: pinnedToolsContainer.style.left, top: pinnedTools
 head = styles.split('.chart-card--full > .chart-card__head {', 1)
 assert len(head) == 2 and 'display: none' in head[1].split('}', 1)[0], 'full screen hides the market picker row'
 
-print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console, icon-only Y-drag starred tools, floating Target/Stop zone color rows, a grid-laid AI console with the cache bar in the composer chips, and no double-click jump on the chart')
+print('OK — redundant panels removed, bold chart settings headings, phone-parity positive released badge, the light editorial AI console, icon-only Y-drag starred tools, floating Target/Stop zone color rows, a grid-laid AI console with the history controls in the AI tools sheet, and no double-click jump on the chart')
 
 # Position tools: the floating menu offers Target/Stop zone colors, mirroring the phone toolbar.
 chart = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
 assert "label: 'Target color'" in markets and "label: 'Stop color'" in markets
-assert "'aria-label': 'Target zone color'" in markets and "'aria-label': 'Stop zone color'" in markets
+assert "chartColorPicker('Target zone color'" in markets and "chartColorPicker('Stop zone color'" in markets
 assert 'zoneFillOf(' in chart
-assert "const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];" in chart
+style_keys = re.search(r"const keys = \[(.*?)\];", chart)
+assert style_keys and all(f"'{key}'" in style_keys.group(1) for key in (
+    'color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'))
 screen = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
 assert '"Target color"' in screen and '"Stop color"' in screen
 assert 'onTargetColor' in screen and 'onStopColor' in screen
@@ -81,7 +90,10 @@ assert 'drawing.targetColor' in paint and 'drawing.stopColor' in paint
 # The AI console: messages stay inside a real scrolling stage, and the
 # export/clear/wipe row lives in the composer chips with Daily Brief.
 ai = (root / 'app/src/main/assets/remote/js/views/ai.js').read_text()
-assert 'const cacheBar = el(' in ai
-assert "cacheBar," in ai.split("el('div', { class: 'ai-dossier-chips' }", 1)[1]
+assert "const exportButton = el('button'," in ai and "class: 'ai-cache-btn'" in ai
+assert "const wipeButton = el('button'," in ai and "class: 'ai-cache-btn ghost danger'" in ai
+tools_sheet = ai.split('function toolsSheet()', 1)[1].split('// Full-bleed light sheet', 1)[0]
+assert "sectionLabel(null, 'History')" in tools_sheet and 'exportButton, wipeButton' in tools_sheet
+assert "button('AI tools'" in ai
 assert "el('div', { class: 'ai-rail-foot' },\n          newChatButton))," in ai
 assert "addEventListener('dblclick'" not in chart

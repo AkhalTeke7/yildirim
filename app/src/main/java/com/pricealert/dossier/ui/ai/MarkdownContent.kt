@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.corner
 
 private data class MarkdownChartData(val type: String, val title: String, val labels: List<String>, val values: List<Double>)
 
@@ -72,7 +72,7 @@ private fun parseMarkdownChart(code: String): MarkdownChartData? {
 private fun MarkdownChart(chart: MarkdownChartData) {
     val ink = LocalMarkdownTone.current?.ink ?: Dossier.colors.bone
     val accent = Dossier.colors.accent
-    Column(Modifier.fillMaxWidth().border(1.dp, ink.copy(alpha = .35f), RoundedCornerShape(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().border(1.dp, ink.copy(alpha = .35f), Dossier.corner(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (chart.title.isNotBlank()) Text(chart.title, color = ink, fontWeight = FontWeight.Bold)
         Canvas(Modifier.fillMaxWidth().height(150.dp)) {
             val low = minOf(0.0, chart.values.minOrNull() ?: 0.0)

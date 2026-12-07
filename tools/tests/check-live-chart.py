@@ -92,19 +92,21 @@ assert 'chart-pinned-tool__remove' in web
 assert 'pinnedToolsContainer.remove();' in web
 assert "historyButton = button('Replay'" in web
 assert "replayDialog(snapshot.symbol, replayHost)" in web
-assert "chartRoot.append(replayOverlay)" in web
+assert "const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid, replayOverlay);" in web
 styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
 assert '.chart-card .chart { height: clamp(500px, calc(74vh / var(--ui-zoom, 1)), 980px); border-radius: 16px; }' in styles
 assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
 assert '.chart-pinned-tools {\n  position: absolute;\n  top: 10px;' in styles
 assert 'flex-direction: row;' in styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
-assert '.chart-body > .chart-grid { grid-column: 1;' in styles and '.chart-commandbar' in styles
-assert 'chart-tool-sidebar' in styles and 'Chart settings' in web
-# The live chart's drawing toolbar lives in the top row between the bars-count
-# select and the chart-settings icon, in both web skins (one shared view/CSS).
-assert '.chart-drawing-toolbar' in styles and 'drawingToolbarSlot' in web
-assert 'intervalRow, historyWrap, drawingToolbarSlot' in web
+assert '.chart-commandbar' in styles
+assert '.chart-card .chart-body { grid-template-columns: 52px minmax(0, 1fr);' in styles
+assert '.chart-card .chart-body > .chart-tool-sidebar { grid-column: 1;' in styles
+assert '.chart-card .chart-body > .chart-grid { grid-column: 2;' in styles
+assert 'chart-tool-sidebar' in web and 'Chart settings' in web
+# The complete drawing sidebar stays to the left of the chart grid in both skins.
+assert "class: 'chart-body' }, drawingSidebar, paneGrid, replayOverlay" in web
+assert '.chart-drawing-toolbar' not in styles and 'drawingToolbarSlot' not in web
 # The floating palette wears the same surface as the vertical-level object menu:
 # the shared panel/border tokens and an icon+label row, never a hard-coded dark strip.
 pinned_block = styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]

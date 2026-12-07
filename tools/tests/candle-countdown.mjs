@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { candleCountdown, candleIntervalMs, snapshotIntervalMs } from '../../app/src/main/assets/remote/js/candle-countdown.js';
+import { candleCountdown, candleCountdownDelay, candleIntervalMs, snapshotIntervalMs } from '../../app/src/main/assets/remote/js/candle-countdown.js';
 
 // Every intraday chip in ChartTimeframe.pairs, including the synthetic 2M,
 // 10M, 45M and multi-hour bars. 1D is the one deliberate exception.
@@ -14,8 +14,10 @@ for (const [tf, duration] of intervals) {
   assert.equal(candleIntervalMs(tf), duration, `${tf} interval duration`);
   assert.equal(snapshotIntervalMs({ interval: tf }), duration, `${tf} fallback duration`);
   assert.equal(snapshotIntervalMs({ interval: tf, intervalMs: duration }), duration, `${tf} wire duration`);
-  if (duration > 0) assert.notEqual(candleCountdown(1_000_000, duration, 1_000_000), null, `${tf} live clock`);
-  else assert.equal(candleCountdown(1_000_000, duration, 1_000_000), null, `${tf} no clock`);
+  if (duration > 0) {
+    assert.notEqual(candleCountdown(1_000_000, duration, 1_000_000), null, `${tf} live clock`);
+    assert.equal(candleCountdownDelay(1_000_000, duration, 999_999), 1, `${tf} future-start wake`);
+  } else assert.equal(candleCountdown(1_000_000, duration, 1_000_000), null, `${tf} no clock`);
 }
 assert.equal(candleIntervalMs('bogus'), 0);
 assert.equal(candleIntervalMs('1W'), 0);
@@ -27,6 +29,13 @@ assert.equal(candleCountdown(1_000_000, 60_000, 1_001_000), '00:59');
 assert.equal(candleCountdown(1_000_000, 60_000, 1_059_999), '00:01');
 assert.equal(candleCountdown(1_000_000, 60_000, 1_060_000), null);
 assert.equal(candleCountdown(1_000_000, 60_000, 999_999), null);
+assert.equal(candleCountdown(1_000_000, 1_000, 1_000_000), '00:01');
+assert.equal(candleCountdown(1_000_000, 1_000, 1_001_000), null);
+assert.equal(candleCountdownDelay(1_000_000, 5_000, 999_500), 500);
+assert.equal(candleCountdownDelay(1_000_000, 5_000, 1_000_000), 1_000);
+assert.equal(candleCountdownDelay(1_000_000, 5_000, 1_000_250), 750);
+assert.equal(candleCountdownDelay(1_000_000, 5_000, 1_005_000), null);
+assert.equal(candleCountdownDelay(NaN, 5_000, 1_000_000), null);
 assert.equal(candleCountdown(1_000_000, 120_000, 1_000_000), '02:00');
 assert.equal(candleCountdown(1_000_000, 2_700_000, 1_000_000), '45:00');
 assert.equal(candleCountdown(1_000_000, 3_600_000, 1_000_000), '1:00:00');

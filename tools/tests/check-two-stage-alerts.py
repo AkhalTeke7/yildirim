@@ -22,7 +22,27 @@ assert re.search(r'version = (\d+)', db), 'the database declares a version'
 assert 'MIGRATION_7_8' in db and 'MIGRATION_8_9' in db
 assert 'MIGRATION_9_10' in db
 version = int(re.search(r'version = (\d+)', db).group(1))
-assert f'MIGRATION_10_{version}' in db or version <= 10, 'the newest migration is registered'
+# Every declared migration must form an unbroken and registered path from the
+# first schema version this app supports to the database's current version.
+# This intentionally follows the schema rather than pinning one newest number.
+definitions = {
+    (int(start), int(end))
+    for start, end, from_version, to_version in re.findall(
+        r'private val MIGRATION_(\d+)_(\d+) = object : Migration\((\d+), (\d+)\)', db
+    )
+    if start == from_version and end == to_version
+}
+registered_block = db.split('.addMigrations(', 1)[1].split(')', 1)[0]
+registered = {
+    tuple(map(int, name.split('_')))
+    for name in re.findall(r'MIGRATION_(\d+_\d+)', registered_block)
+}
+first_version = min(start for start, _ in definitions)
+assert max(end for _, end in definitions) == version, 'a migration reaches the declared schema version'
+for source_version in range(first_version, version):
+    edge = (source_version, source_version + 1)
+    assert edge in definitions, f'migration chain has a gap at {source_version}'
+    assert edge in registered, f'{edge[0]}_{edge[1]} is not registered'
 part = db.split('private val MIGRATION_7_8', 1)[1].split('private val MIGRATION_8_9', 1)[0]
 sql = re.findall(r'db\.execSQL\("([^\"]+)"\)', part)
 assert len(sql) == 7

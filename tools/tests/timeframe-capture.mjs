@@ -129,15 +129,21 @@ all('button').find(b => b.getAttribute('aria-label') === 'Send to journal').clic
 const manual = docAll('.modal').at(-1);
 const button = text => [...manual.querySelectorAll('button')].find(b => b.textContent === text);
 button('Capture views').click();
+const picker = manual.querySelector('.journal-view-picker');
+assert(picker, 'the manual capture picker opens inside the journal sheet');
 let pixel = 'AA==';
 window.HTMLCanvasElement.prototype.toDataURL = () => `data:image/png;base64,${pixel}`;
 await until(() => !button('Add view').disabled, 'current view');
+assert(button('Add view').classList.contains('journal-view-picker__action--primary'), 'Add view uses the surface action style');
 button('Add view').click();
 const selector = manual.querySelector('[aria-label="View timeframe"]');
+assert(selector.classList.contains('journal-view-picker__timeframe'), 'the timeframe control has its explicit contrast style');
 selector.value = '30'; selector.dispatchEvent(new window.Event('change'));
 await until(() => !button('Add view').disabled, '30M preview');
 pixel = 'AQ=='; button('Add view').click();
-pixel = 'Ag=='; button('Done').click();
+pixel = 'Ag==';
+assert(button('Cancel').classList.contains('journal-view-picker__action--cancel'), 'Cancel has the secondary action style');
+button('Cancel').click();
 button('Pin to journal').click();
 await until(() => posted.length === 2, 'the frozen view collection');
 assert.deepEqual(posted[1].images.slice(1).map(({src,caption,slot})=>[src.split(',')[1],caption,slot]),

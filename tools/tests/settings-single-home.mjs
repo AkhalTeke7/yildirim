@@ -84,9 +84,11 @@ assert(!/Two colours drive the whole page/i.test(classicSource), 'the matching c
 assert(/\.custom-theme-row__picks > \.color-picker-trigger \{ width: 34px; height: 34px;/.test(classicCss),
   'Classic colour pickers stay compact inside their custom-theme row');
 assert(!/switchUi\(/.test(classicSource), 'the classic settings page repeats the UI switch');
-assert(!/Interface style/.test(classicSource), 'the classic settings page repeats Interface style');
-assert(/Settings → Appearance/.test(classicSource),
-  'the classic page should point at Appearance instead of silently dropping the switch');
+assert.equal((classicSource.match(/Interface style/g) || []).length, 1,
+  'the Classic switch appears once, only inside the Appearance renderer');
+const classicAppearance = classicSource.split('function renderTheme() {')[1]?.split('function renderWatchlist()')[0] || '';
+assert(classicAppearance.includes("sectionLabel('', 'Interface style')"),
+  'the surviving Classic switch stays in its Appearance renderer');
 
 // Desktop mode, phone and web, must not carry it either.
 const phoneServer = readFileSync(

@@ -13,11 +13,11 @@ so the constraint degrades to `minHeight` and `verticalScroll` throws.
 
 What this checks
 ----------------
-Full-size overlay scrims (the `fillMaxSize` + backdrop + scroll pattern) are
-only safe when they own their window, i.e. are built on `Dialog`. So every
-overlay that paints a scrim *and* scrolls must be a `Dialog` — that is exactly
-the fix applied to `AlertSheet`, and it is locally decidable, unlike tracing a
-whole call graph.
+Full-size overlay scrims (the `fillMaxSize` + backdrop + scroll pattern) need a
+finite window constraint: they may own a `Dialog` window, or be explicitly
+re-parented into a `fillMaxSize` Activity-root layer. The fullscreen chart uses
+the latter so it can draw edge-to-edge; its root host is checked below rather
+than inferred from a route's call site.
 
 This is a targeted regression guard, not a linter: it will not catch every
 possible unbounded-scroll bug, but it does stop this one from returning.
@@ -53,6 +53,26 @@ def function_spans(lines: list[str]) -> list[tuple[int, int, str]]:
     return spans
 
 
+def is_root_hosted_fullscreen_chart(path: Path, name: str, body: str) -> bool:
+    relative = path.relative_to(ROOT.parents[2]).as_posix()
+    if relative != "src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt" or name != "FullscreenChartDialog":
+        return False
+
+    activity = ROOT.parents[2] / "src/main/java/com/pricealert/dossier/MainActivity.kt"
+    host = ROOT.parents[2] / "src/main/java/com/pricealert/dossier/ui/markets/FullscreenChartHost.kt"
+    activity_source = activity.read_text(encoding="utf-8")
+    host_source = host.read_text(encoding="utf-8")
+    # This dialog's scroll is safe because its content is mounted as a sibling
+    # above AppScaffold in an Activity-root Box, not inside the screen's LazyColumn.
+    return (
+        "FullscreenChartLayer {" in body
+        and "FullscreenChartHost { AppScaffold(appViewModel) }" in activity_source
+        and "Box(Modifier.fillMaxSize())" in host_source
+        and "if (entry != null)" in host_source
+        and "Box(Modifier.fillMaxSize().pointerInput(Unit) { }) { entry.value.invoke() }" in host_source
+    )
+
+
 def scan(path: Path) -> list[str]:
     lines = path.read_text().split("\n")
     if not SCROLL.search("\n".join(lines)):
@@ -66,8 +86,9 @@ def scan(path: Path) -> list[str]:
         if not SCROLL.search(body) or not SCRIM.search(body):
             continue
         # A scrim that scrolls owns its own window, or it will be measured
-        # against whatever infinity its host passes down.
-        if DIALOG.search(body):
+        # against whatever infinity its host passes down. The fullscreen chart
+        # is the explicit root-layer exception verified by its Activity host.
+        if DIALOG.search(body) or is_root_hosted_fullscreen_chart(path, name, body):
             continue
         problems.append(
             f"{rel}:{start + 1}: `{name}` paints a full-size scrim and scrolls "
@@ -89,7 +110,7 @@ def main() -> int:
             print(f"  {item}")
         print(f"\n{len(found)} problem(s).")
         return 1
-    print("OK — every scrolling scrim overlay is a Dialog.")
+    print("OK — scrolling scrims own a Dialog or a verified finite Activity-root layer.")
     return 0
 
 

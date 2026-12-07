@@ -102,8 +102,6 @@ export default async function alertsView(ctx, container, feature) {
     if (!alerts.length) {
       render(listRoot, state({
         title: 'No alerts armed',
-        text: 'Create one: pick an instrument, a level and a delivery channel. The phone evaluates every '
-          + 'incoming tick and the REST fallback, so an alert does not depend on one socket.',
         action: button('New alert', { icon: 'plus', onClick: () => openEditor(null) }),
       }));
       return;

@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / 'app/src/main/assets/remote/js'
+SIMPLE_OPTIONAL = re.compile(r'(?<![\w$.\]])([A-Za-z_$][\w$]*)\?\.at\((-?\d+)\)')
 SIMPLE = re.compile(r'(?<![\w$.\]])([A-Za-z_$][\w$]*)\.at\((-?\d+)\)')
 MEMBER = re.compile(r'([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)\?\.at\((-?\d+)\)')
 MEMBER_PLAIN = re.compile(r'(?<![\w$.\]])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)\.at\((-?\d+)\)')
@@ -53,6 +54,12 @@ def index(base: str, raw: str) -> str:
 def rewrite(text: str) -> tuple[str, int]:
     count = 0
 
+    def simple_optional(match: re.Match) -> str:
+        nonlocal count
+        count += 1
+        base = match.group(1)
+        return f'{base}?.[{bracket(base, match.group(2))}]'
+
     def simple(match: re.Match) -> str:
         nonlocal count
         count += 1
@@ -62,7 +69,7 @@ def rewrite(text: str) -> tuple[str, int]:
         nonlocal count
         count += 1
         base = match.group(1)
-        return f'{base}?.{bracket(base, match.group(2))}'
+        return f'{base}?.[{bracket(base, match.group(2))}]'
 
     def member_plain(match: re.Match) -> str:
         nonlocal count
@@ -74,6 +81,7 @@ def rewrite(text: str) -> tuple[str, int]:
         if old in text:
             text = text.replace(old, new)
             count += 1
+    text = SIMPLE_OPTIONAL.sub(simple_optional, text)
     text = MEMBER.sub(member, text)
     text = MEMBER_PLAIN.sub(member_plain, text)
     text = SIMPLE.sub(simple, text)

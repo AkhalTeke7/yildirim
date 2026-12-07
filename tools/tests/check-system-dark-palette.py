@@ -24,13 +24,14 @@ import { applyBentoTheme } from './app/src/main/assets/remote/js/bento/theme.js'
 const { window } = new JSDOM();
 Object.assign(globalThis, {window, document: window.document, CustomEvent: window.CustomEvent});
 const root = document.documentElement;
+const canonicalScheme = (value) => value.trim().split(/\\s+/).sort().join(' ');
 for (const [bg, scheme] of [['#fafafa','only light'], ['#161616','only dark']]) {
     applyCustomTheme(bg, '#ef7525');
-    assert.equal(root.style.colorScheme, scheme);
+    assert.equal(canonicalScheme(root.style.colorScheme), canonicalScheme(scheme));
     clearCustomTheme();
     assert.equal(root.style.colorScheme, '');
     applyBentoTheme('custom', {background: bg, filled: '#ef7525'});
-    assert.equal(root.style.colorScheme, scheme);
+    assert.equal(canonicalScheme(root.style.colorScheme), canonicalScheme(scheme));
     applyBentoTheme('day');
     assert.equal(root.dataset.bentoTheme, 'day');
     assert.equal(root.style.colorScheme, '', 'preset CSS regains control after a custom theme');

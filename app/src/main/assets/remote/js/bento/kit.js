@@ -1408,7 +1408,7 @@ export function emptyState(opts = {}) {
       flower({ shape: opts.shape, color: 'var(--accent)', size: 40, class: 'b-empty__sat b-empty__sat--a' }),
       flower({ shape: opts.shape, color: 'var(--rose)', size: 26, class: 'b-empty__sat b-empty__sat--b' })),
     el('div', { class: 'b-empty__title', text: opts.title || 'Nothing here yet' }),
-    hint(opts.text || ''),
+    opts.text ? hint(opts.text) : null,
     opts.action || null);
 }
 

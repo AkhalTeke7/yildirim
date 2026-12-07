@@ -19,6 +19,7 @@ design = read(native / "BentoDesign.kt")
 system = read(native / "BentoSystemScreens.kt")
 workspaces = read(native / "BentoWorkspaces.kt")
 trade = read(native / "BentoTradeScreens.kt")
+journal = read(native / "BentoJournalScreen.kt")
 tools = read(native / "BentoToolScreens.kt")
 
 
@@ -53,9 +54,9 @@ assert 'placeholder = "yildirim", icon = "globe"' in workspaces
 assert 'BentoSettingsPane("remote", "Desktop mode", "Connection", BentoTone.INK, "desktop"' in system
 assert "leadingIconBare = true" in system and "decorated = !leadingIconBare" in design
 for label, icon in (("Pair", "markets"), ("Outcome", "tick"), ("Strategy", "tag")):
-    assert f'BentoFilterLabel("{label}", "{icon}")' in trade
+    assert f'BentoFilterLabel("{label}", "{icon}")' in journal
     assert f'BentoFilterLabel("{label}", "{icon}")' in tools
-assert 'BentoFilterLabel("Journal", "journal")' in trade
+assert 'BentoFilterLabel("Journal", "journal")' in journal
 news_filters = tools.split("// 17_P6 2 Filter Pills side-by-side", 1)[1].split("// 17_P6 Plum error card", 1)[0]
 assert 'BentoGlyph("bell", size = 14.dp)' in news_filters
 assert 'BentoGlyph("globe", size = 14.dp)' in news_filters

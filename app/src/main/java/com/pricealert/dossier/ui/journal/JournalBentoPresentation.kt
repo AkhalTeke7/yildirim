@@ -1283,6 +1283,7 @@ internal fun JournalBentoDossier(
     onViewImage: (String) -> Unit,
     onShare: () -> Unit,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val b = Dossier.bento
@@ -1595,6 +1596,18 @@ internal fun JournalBentoDossier(
                         modifier = Modifier.weight(1f),
                     )
                     JournalDossierAuxCard(
+                        text = "Duplicate",
+                        icon = Icons.Filled.ContentCopy,
+                        ground = Color(0xFFE6E0FF),
+                        ink = Color(0xFF2A2554),
+                        badgeBg = Color(0xFF2A2554),
+                        badgeInk = Color(0xFFE6E0FF),
+                        onClick = onDuplicate,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    JournalDossierAuxCard(
                         text = "Delete",
                         icon = Icons.Filled.Delete,
                         ground = Color(0xFFFFD6E2),
@@ -1602,7 +1615,7 @@ internal fun JournalBentoDossier(
                         badgeBg = Color(0xFF6E2749),
                         badgeInk = Color(0xFFFFD6E2),
                         onClick = onDelete,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Spacer(Modifier.height(18.dp))

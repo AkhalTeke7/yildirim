@@ -40,8 +40,20 @@ const server=http.createServer((req,res)=>{
   });
   await page.waitForFunction(()=>window.drawn.some(x=>x.text==='01:50'));
   assert((await page.evaluate(()=>window.drawn.find(x=>x.text==='01:50'))).x>830,'2M clock drawn on price axis');
+  // A provider timestamp just ahead of the device clock must not strand a
+  // seconds-chart countdown: keep it hidden until the bar opens, then wake it.
+  await page.evaluate(()=>{
+    window.futureStart=window.fakeNow+300;
+    window.futureBars=window.twoMinuteBars.map((bar,i)=>i===window.twoMinuteBars.length-1?{...bar,t:window.futureStart}:bar);
+    window.drawn=[];
+    window.chart.update({symbol:'XAUUSD',interval:'5S',intervalMs:5000,candles:window.futureBars,loading:false,failed:false,replay:false});
+  });
+  await page.waitForTimeout(30);
+  assert(!(await page.evaluate(()=>window.drawn.some(x=>x.text==='00:05'))),'future bar is hidden before its start');
+  await page.evaluate(()=>{window.fakeNow=window.futureStart});
+  await page.waitForFunction(()=>window.drawn.some(x=>x.text==='00:05'));
   await page.evaluate(()=>{window.drawn=[];window.fakeNow=window.start+10000;window.chart.update({symbol:'XAUUSD',interval:'1D',intervalMs:0,candles:window.bars,loading:false,failed:false,replay:false})});await page.waitForTimeout(100);
   assert(!(await page.evaluate(()=>window.drawn.some(x=>/^\d\d:\d\d$/.test(x.text)&&x.x>830))),'daily timer is not guessed');
   await page.evaluate(()=>window.chart.destroy());assert.deepEqual(errors,[]);
-  console.log('OK — Chromium live price-chip countdown for 1M/2M, expiry, daily exception and phone KPI font');
+  console.log('OK — Chromium live price-chip countdown for 1M/2M/5S, future-start wake, expiry, daily exception and phone KPI font');
 }finally{await browser.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exitCode=1});

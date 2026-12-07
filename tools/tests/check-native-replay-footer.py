@@ -26,7 +26,7 @@ for match in re.finditer(r'\bChartSnapshotCaptureArea\(', mask):
     end = end_of_block(start)
     captures.append((start, end))
     assert all(not start < call < end for call in calls), 'replay transport must be outside chart capture'
-assert len(captures) == 2
+assert len(captures) == 3, 'card, fullscreen, and per-pane charts each expose a capture surface'
 # Fullscreen chart consumes only remaining height after measuring the footer.
 chart = mask.index('Box(Modifier.fillMaxWidth().weight(1f)) {')
 chart_start = mask.index('{', chart)

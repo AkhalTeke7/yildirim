@@ -139,7 +139,6 @@ export default async function alertsView(ctx) {
               circleBtn('plus', { variant: 'accent', label: 'New alert', onClick: () => editor(null) }))),
           list.alerts.length ? el('div', { class: 'b-alert-list' }, ...list.alerts.map((alert, index) => alertTile(alert, index))) :
             emptyState({ title: 'No alerts armed', icon: 'alertBell', shape: 'flower', glyphColor: 'var(--accent)',
-              text: 'Pick an instrument, a level and a delivery channel. The phone checks every tick, with a REST fallback, so no alert hangs on one socket.',
               action: btn('+ New alert', { class: 'b-alert-empty__action', onClick: () => editor(null) }) })),
           list.alerts.length ? tile({ wide: true, tone: 'dashed', class: 'b-alert-add', click: () => editor(null), attrs: { 'aria-label': 'New alert' } }, icon('plus', 18), label('New alert')) : null));
   }

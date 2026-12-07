@@ -3,7 +3,7 @@
 .journal-date-trigger, .journal-calendar { color: var(--bone,var(--ink)); background: var(--panel,var(--surface)); border: 1px solid var(--line,var(--hairline)); border-radius: 9px; font: inherit; }
 .journal-date-trigger { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; text-align: start; cursor: pointer; }
 .journal-date-trigger small, .journal-calendar small { color: var(--muted,var(--ink-soft)); }
-.journal-calendar { box-sizing: border-box; margin: auto; width: min(340px,94vw); padding: 16px; max-height: 90dvh; overflow-y: auto; box-shadow: 0 16px 60px #0004; }
+.journal-calendar { box-sizing: border-box; margin: auto; width: min(340px,calc(94vw / var(--ui-zoom, 1))); padding: 16px; max-height: calc(90vh / var(--ui-zoom, 1));  max-height: calc(90dvh / var(--ui-zoom, 1)); overflow-y: auto; box-shadow: 0 16px 60px #0004; }
 .journal-calendar::backdrop { background: #10111675; }
 .journal-calendar__head, .journal-calendar footer { display: flex; gap: 5px; align-items: center; justify-content: space-between; margin-block: 9px; }
 .journal-calendar button, .journal-calendar select { background: var(--panel-2,var(--surface-2)); color: inherit; border: 0; border-radius: 7px; min-height: 36px; padding-inline: 6px; font: inherit; cursor: pointer; }

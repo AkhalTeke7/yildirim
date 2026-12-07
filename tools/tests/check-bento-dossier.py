@@ -14,6 +14,7 @@ dossier = (W / 'dossier.js').read_text()
 art = (W / 'dossier-art.js').read_text()
 native = (K / 'journal/JournalBentoPresentation.kt').read_text()
 trade = (K / 'bento/BentoTradeScreens.kt').read_text()
+journal_screen = (K / 'bento/BentoJournalScreen.kt').read_text()
 flows = (W / 'flows.js').read_text()
 journal = (W / 'views/journal.js').read_text()
 
@@ -26,8 +27,8 @@ for token in ('JournalBentoDossier(', 'JournalDetailTile(', 'EXIT · ACTUAL',
 for source in (dossier, native):
     assert 'sampleBentoCandles' not in source and 'sampleBars' not in source
 assert 'Dispatchers.IO' in native and 'loadCachedJournalImage' in native
-assert 'journalImageSlots(trade)' in native and 'ImageLightbox(' in trade
-assert 'pendingDeleteTrade = trade' in trade and 'DossierConfirmDialog(' in trade
+assert 'journalImageSlots(trade)' in native and 'ImageLightbox(' in journal_screen
+assert 'pendingDeleteTrade = trade' in journal_screen and 'DossierConfirmDialog(' in journal_screen
 
 # All ten different symbols are shared with the active native presentation.
 for glyph in ('Date', 'Time', 'Entry', 'Stop', 'Target', 'Risk', 'Strategy', 'Tag', 'Chart', 'Note'):

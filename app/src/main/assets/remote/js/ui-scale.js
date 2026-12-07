@@ -14,8 +14,10 @@
    window, and `position: fixed` sheets and scrims keep covering it. The
    stylesheets divide their viewport units (`vh`, `vw`, `dvh`) by the same
    `--ui-zoom` factor, so a full-height panel is still exactly one screen tall.
-   The chart (`chart.js`) multiplies its backing-store ratio by the same
-   factor, so lines stay crisp instead of being upscaled.
+   This script publishes the measured, unzoomed height as `--ui-viewport-height`
+   too; TV engines that misreport `vh` or predate `dvh` can use that directly.
+   The chart (`chart.js`) multiplies its backing-store ratio by the same factor,
+   so lines stay crisp instead of being upscaled.
 
    This is a classic (non-module) script on purpose: it has to run in <head>,
    before any stylesheet or module, and it is also the one piece of the
@@ -39,6 +41,18 @@
   var TV_UA = /(SmartTV|SMART-TV|Tizen|Web0S|NetCast|BRAVIA|HbbTV|CrKey|\bAFT[A-Z]{1,3}\b|FireTV|Fire TV|Android\s+TV|TV\s+Safari|AppleTV|Viera|NETTV|Philips|SHIELD|Sky\s?Glass|GoogleTV|Google\s+TV|Xiaomi\s*TV|MiTV)/i;
   var currentPercent = 100;
 
+  /* Viewport units are unreliable in some embedded TV browsers (and 100dvh is
+     newer than Chrome 83). Publish the measured, unzoomed viewport height so
+     full-screen workspaces can fill the visible page on old and new engines. */
+  function syncViewportHeight() {
+    var root = host.document.documentElement;
+    var height = host.innerHeight || (host.screen && host.screen.height) || 0;
+    var factor = currentPercent / 100;
+    if (root && root.style && height > 0 && factor > 0) {
+      root.style.setProperty('--ui-viewport-height', (height / factor).toFixed(2) + 'px');
+    }
+  }
+
   function read() {
     try { return String(host.localStorage.getItem(KEY) || 'auto'); } catch (e) { return 'auto'; }
   }
@@ -48,11 +62,14 @@
 
   function isTv() {
     if (TV_UA.test(String(navigator.userAgent || ''))) return true;
-    /* Android without a touchscreen at a living-room width: a TV box. */
+    /* Android/ARM without a touchscreen at a living-room width: a TV box.
+       Some TV browsers spoof a desktop user-agent but keep the Linux ARM
+       platform, so check that separately from `userAgent`. */
     var android = /Android/i.test(String(navigator.userAgent || ''));
+    var arm = /(?:arm|aarch64)/i.test(String(navigator.platform || ''));
     var touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in host;
     var width = host.innerWidth || (host.screen && host.screen.width) || 0;
-    return Boolean(android && !touch && width >= 1280);
+    return Boolean((android || arm) && !touch && width >= 1280);
   }
 
   /** The automatic step for a television: 175 % on a 1080p-class viewport,
@@ -88,6 +105,7 @@
        style, not an inline `zoom: 1` left on the root. */
     root.style.zoom = factor === 1 ? '' : String(factor);
     root.style.setProperty('--ui-zoom', String(factor));
+    syncViewportHeight();
     root.setAttribute('data-ui-scale', String(step));
     return step;
   }
@@ -121,5 +139,7 @@
     },
   };
   host.YildirimScale = api;
+  host.addEventListener('resize', syncViewportHeight);
+  host.addEventListener('orientationchange', syncViewportHeight);
   apply();
 })(typeof window !== 'undefined' ? window : null);

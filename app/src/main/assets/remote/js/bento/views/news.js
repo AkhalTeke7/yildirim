@@ -216,7 +216,7 @@ export default async function newsView(ctx) {
   function eventValue(raw) {
     const text = String(raw ?? '').trim();
     if (!text || text.toLowerCase() === 'null') return '—';
-    const number = Number(text.replaceAll(',', '').replace('−', '-'));
+    const number = Number(text.split(',').join('').replace('−', '-'));
     return Number.isFinite(number) ? number.toLocaleString('en-US', { maximumFractionDigits: 3 }) : text;
   }
   function impactBars(importanceValue) {

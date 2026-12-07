@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.corner
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -229,12 +230,13 @@ internal fun PriceChart(
     val barIntervalMsState by rememberUpdatedState(barIntervalMs)
 
     LaunchedEffect(intervalMs, candles.lastOrNull()?.time, loading) {
-        nowTick = System.currentTimeMillis()
         val start = candles.lastOrNull()?.time ?: return@LaunchedEffect
         if (loading) return@LaunchedEffect
-        while (candleCountdown(start, intervalMs, nowTick) != null) {
-            kotlinx.coroutines.delay(1_000L - nowTick % 1_000L)
-            nowTick = System.currentTimeMillis()
+        while (true) {
+            val now = System.currentTimeMillis()
+            nowTick = now
+            val delayMs = candleCountdownDelay(start, intervalMs, now) ?: return@LaunchedEffect
+            kotlinx.coroutines.delay(delayMs)
         }
     }
 
@@ -1694,7 +1696,7 @@ internal fun PriceChart(
         }
     }
     if (!suppressPositionPriceLabels && (visibility == CandleVisibility.OFF_TIME || visibility == CandleVisibility.OFF_PRICE)) {
-        val shape = RoundedCornerShape(if (bentoMode) 16.dp else 12.dp)
+        val shape = if (bentoMode) RoundedCornerShape(16.dp) else Dossier.corner(12.dp)
         val smallPane = with(density) { viewportSize.width.toDp() } < 140.dp
         val shortPane = with(density) { viewportSize.height.toDp() } < 100.dp
         IconButton(

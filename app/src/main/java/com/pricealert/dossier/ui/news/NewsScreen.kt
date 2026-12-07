@@ -768,36 +768,66 @@ private fun ImportanceSelector(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            ImpFilter.entries.forEach { option ->
-                val active = option == selected
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(if (active) palette.panel2 else Color.Transparent)
-                        .clickable {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ImpFilter.entries.forEach { option ->
+                    val active = option == selected
+                    NewsFilterOptionRow(
+                        label = option.label,
+                        selected = active,
+                        count = "${counts[option] ?: 0}",
+                        onClick = {
                             onSelect(option)
                             expanded = false
-                        }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        option.label,
-                        Modifier.weight(1f),
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 11.5.sp,
-                        color = if (active) palette.bone else palette.muted,
+                        },
                     )
-                    Text(
-                        "${counts[option] ?: 0}",
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 10.sp,
-                        color = palette.dim,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    if (active) BentoIcon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NewsFilterOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    count: String? = null,
+) {
+    val palette = Dossier.colors
+    val shape = Dossier.corner(12.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) palette.panel2 else Color.Transparent)
+            .border(1.dp, if (selected) palette.up.copy(alpha = 0.65f) else palette.line, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            if (selected) {
+                BentoIcon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
+            }
+        }
+        Text(
+            label,
+            Modifier.weight(1f),
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 11.5.sp,
+            color = if (selected) palette.bone else palette.muted,
+        )
+        if (count != null) {
+            Text(
+                count,
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.sp,
+                color = palette.dim,
+            )
         }
     }
 }
@@ -908,32 +938,18 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
                 ),
             )
             Spacer(Modifier.height(8.dp))
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(visible, key = { it }) { code ->
                     val label = if (code == "All") "All countries" else countryLabel(code)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(if (selected == code) palette.panel2 else Color.Transparent)
-                            .clickable {
-                                onSelect(code)
-                                search = ""
-                                expanded = false
-                            }
-                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            label,
-                            Modifier.weight(1f),
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 11.sp,
-                            color = if (selected == code) palette.bone else palette.muted,
-                        )
-                        if (selected == code) {
-                            BentoIcon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
-                        }
-                    }
+                    NewsFilterOptionRow(
+                        label = label,
+                        selected = selected == code,
+                        onClick = {
+                            onSelect(code)
+                            search = ""
+                            expanded = false
+                        },
+                    )
                 }
                 if (visible.isEmpty()) {
                     item(key = "none") {

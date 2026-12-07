@@ -25,6 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 VIEW = ROOT / "app/src/main/assets/remote/js/bento/views/news.js"
 STYLES = ROOT / "app/src/main/assets/remote/styles/bento.css"
+BENTO_NATIVE = ROOT / "app/src/main/java/com/pricealert/dossier/ui/bento/BentoToolScreens.kt"
+CLASSIC_NATIVE = ROOT / "app/src/main/java/com/pricealert/dossier/ui/news/NewsScreen.kt"
 FAILS: list[str] = []
 
 
@@ -35,6 +37,8 @@ def check(condition: bool, message: str) -> None:
 
 source = VIEW.read_text(encoding="utf-8")
 styles = STYLES.read_text(encoding="utf-8")
+bento_native = BENTO_NATIVE.read_text(encoding="utf-8")
+classic_native = CLASSIC_NATIVE.read_text(encoding="utf-8")
 
 # ------------------------------------------------------------------ the anatomy
 check("mono('01 // WEEK'" in source, "the week card must be numbered `01 // WEEK`, like the phone")
@@ -82,6 +86,28 @@ check(".b-news-event__values { display: grid; grid-template-columns: repeat(3, m
       "the value boxes sit three across")
 check(".b-news-day-head" in styles and ".b-news-today" in styles,
       "the day header and TODAY chip have their rules")
+check(".b-news-sheet .b-news-sheet-row" in styles,
+      "country and importance rows share one Bento option style, including nested country options")
+check(".b-news-sheet-row__check.is-empty" in styles and "b-news-sheet-row__check${active" in source,
+      "every filter option reserves a leading checkmark slot")
+check(".b-news-sheet .b-news-sheet-row.is-active" in styles,
+      "both filter sheets highlight the same selected-row state")
+check("b-news-sheet__options" in source and "b-news-sheet__options { gap: 8px;" in styles,
+      "country choices use the same compact row spacing as importance choices")
+
+# --------------------------------------------------------- native sheet parity
+bento_option = bento_native.split("private fun BentoNewsFilterOption(", 1)[-1].split("/* -----", 1)[0]
+bento_check_slot = bento_option.find("Box(Modifier.size(36.dp)")
+bento_label = bento_option.find("Text(")
+check(bento_native.count("BentoNewsFilterOption(") >= 3 and
+      bento_check_slot >= 0 and bento_label >= 0 and bento_check_slot < bento_label,
+      "both native Bento filters use one option row with its check slot before the label")
+classic_option = classic_native.split("private fun NewsFilterOptionRow(", 1)[-1].split("@Composable\nprivate fun ReloadChip", 1)[0]
+classic_check_slot = classic_option.find("Box(Modifier.size(18.dp)")
+classic_label = classic_option.find("Text(")
+check(classic_native.count("NewsFilterOptionRow(") >= 3 and
+      classic_check_slot >= 0 and classic_label >= 0 and classic_check_slot < classic_label,
+      "both native News dialogs share the same leading-check option row")
 
 # ------------------------------------------------------------------- the execution
 node = shutil.which("node")

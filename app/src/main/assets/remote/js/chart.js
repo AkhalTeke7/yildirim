@@ -186,7 +186,9 @@ function dashOf(value, fallback = []) {
 
 /** Equilibrium-line dash preset for the rectangle tool (`midLine`). */
 function midLineDash(value) {
-  return value === 'dot' ? [2, 3] : value === 'dash' ? [6, 4] : [];
+  // A short, round-capped dash reads as a dot at every canvas pixel ratio. The
+  // old 2:3 square pattern merged into a continuous hairline in compact panes.
+  return value === 'dot' ? [1, 4] : value === 'dash' ? [8, 6] : [];
 }
 
 /** Only the three supported values survive a round trip; anything else is "off". */
@@ -2449,6 +2451,7 @@ function buildDrawing(kind, a, b) {
             const midY = (y1 + y2) / 2;
             ctx.save();
             ctx.globalAlpha = 0.85;
+            ctx.lineCap = d.midLine === 'dot' ? 'round' : 'butt';
             ctx.setLineDash(midLineDash(d.midLine));
             ctx.beginPath();
             ctx.moveTo(left, midY);
@@ -2521,9 +2524,11 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id);
-          ctx.globalAlpha = active ? 0.14 : 0.10; ctx.fillStyle = '#676a6e';
+          const zoneAlpha = active ? 0.14 : 0.10;
+          ctx.globalAlpha = zoneAlpha;
+          ctx.fillStyle = zoneFillOf(d.targetColor, '#22a86d');
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = '#676a6e';
+          ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const traceStart = snapshot.replay ? Math.min(d.t1, d.t2) : d.t1;
           const traceEnd = snapshot.replay ? undefined : d.t2;
@@ -2574,13 +2579,11 @@ function buildDrawing(kind, a, b) {
                   : 'OPEN';
             const rText = Number.isFinite(trace.rMultiple)
               ? ` · ${trace.rMultiple >= 0 ? '+' : ''}${trace.rMultiple.toFixed(2)}R` : '';
-            const tone = zoneFillOf(
-              trace.outcome === 'stop' ? d.stopColor
-                : trace.outcome === 'target' ? d.targetColor : null,
-              trace.outcome === 'stop' ? '#e34f57'
-                : trace.outcome === 'target' ? '#22a86d'
-                  : trace.outcome === 'expired' ? '#20242a' : (d.color || style.accent),
-            );
+            // Custom zone colors belong to the reward/risk fills, not the
+            // outcome labels; keep the badge on its fixed semantic tone.
+            const tone = trace.outcome === 'stop' ? '#e34f57'
+              : trace.outcome === 'target' ? '#22a86d'
+                : trace.outcome === 'expired' ? '#20242a' : (d.color || style.accent);
             const text = `${verdict}${rText}`;
             ctx.save();
             ctx.font = '10px "JetBrains Mono", monospace';

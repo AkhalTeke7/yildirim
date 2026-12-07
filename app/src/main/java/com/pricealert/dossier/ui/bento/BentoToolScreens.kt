@@ -1073,10 +1073,11 @@ fun BentoNewsScreen(
     if (impSheet) {
         BentoSheet("Impact filter", "Weekly events", { impSheet = false }) {
             listOf("all" to "All events", "medium" to "Medium+", "high" to "High impact only").forEach { (id, label) ->
-                BentoListRow(onClick = { importance = id; impSheet = false }) {
-                    Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
-                    if (importance == id) BentoTickMark(size = 36.dp)
-                }
+                BentoNewsFilterOption(
+                    label = label,
+                    selected = importance == id,
+                    onClick = { importance = id; impSheet = false },
+                )
             }
         }
     }
@@ -1086,10 +1087,11 @@ fun BentoNewsScreen(
         BentoSheet("Country filter", "Weekly events", { countrySheet = false }) {
             BentoInput(countrySearch, { countrySearch = it }, "Search countries", compact = true)
             (listOf("all" to "All countries") + (com.pricealert.dossier.data.local.CalendarCountries.codes + events.map { it.country }).distinct().sorted().map { code -> code to if (code == "ERL") "Euro Area (EU)" else "${java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH)} ($code)" }).filter { (code, label) -> code.contains(countrySearch, true) || label.contains(countrySearch, true) }.forEach { (code, label) ->
-                BentoListRow(onClick = { country = code; countrySheet = false }) {
-                    Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
-                    if (country == code) BentoTickMark(size = 36.dp)
-                }
+                BentoNewsFilterOption(
+                    label = label,
+                    selected = country == code,
+                    onClick = { country = code; countrySheet = false },
+                )
             }
         }
     }
@@ -1103,6 +1105,41 @@ fun BentoNewsScreen(
                 cell { BentoTileCard(tone = BentoTone.NAVY, pad = BentoPad.SMALL) { BentoLabel("Previous"); BentoValue(event.previous.ifBlank { "—" }, fontSize = 20.sp) } }
             }
         }
+    }
+}
+
+@Composable
+private fun BentoNewsFilterOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val b = Dossier.bento
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) b.accent.copy(alpha = 0.12f) else b.surface)
+            .border(1.dp, if (selected) b.accent.copy(alpha = 0.55f) else b.hairline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            if (selected) BentoTickMark(size = 36.dp)
+        }
+        Text(
+            label,
+            Modifier.weight(1f),
+            fontFamily = Dossier.fonts.spaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = b.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

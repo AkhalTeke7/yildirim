@@ -10,13 +10,22 @@ window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
 window.cancelAnimationFrame = window.clearTimeout;
 const strokes = [];
 let path = [];
+const lineState = [];
 const drawing = {
+  lineDash: [], lineCap: 'butt',
   measureText: () => ({ width: 40 }),
   getImageData: () => ({ data: [0, 0, 0, 255] }),
   beginPath: () => { path = []; },
   moveTo: (x, y) => path.push(['move', x, y]),
   lineTo: (x, y) => path.push(['line', x, y]),
-  stroke: () => strokes.push({ style: drawing.strokeStyle, path: path.slice() }),
+  strokeRect: (...rect) => strokes.push({ style: drawing.strokeStyle, rect, dash: [...drawing.lineDash], cap: drawing.lineCap }),
+  setLineDash: (dash) => { drawing.lineDash = [...dash]; },
+  save: () => lineState.push({ dash: [...drawing.lineDash], cap: drawing.lineCap }),
+  restore: () => {
+    const saved = lineState.pop();
+    if (saved) { drawing.lineDash = saved.dash; drawing.lineCap = saved.cap; }
+  },
+  stroke: () => strokes.push({ style: drawing.strokeStyle, path: path.slice(), dash: [...drawing.lineDash], cap: drawing.lineCap }),
 };
 const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
 dom.window.HTMLCanvasElement.prototype.getContext = () => context;
@@ -199,5 +208,24 @@ strokes.length = 0; chart.redraw(); await wait();
 assert(strokes.some((stroke) => stroke.style === '#abcdef'), 'existing drawing remains');
 const normalMenu = new window.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
 cv.dispatchEvent(normalMenu); assert(!normalMenu.defaultPrevented, 'normal context menu remains available when no tool is selected');
+chart.setDrawings([{ id: 'midline-dotted', tool: 'rect', color: '#abcdef', dash: [2, 2], midLine: 'dot',
+  t1: candles[180].t, p1: 118, t2: candles[220].t, p2: 106 }]);
+strokes.length = 0; chart.redraw(); await wait();
+const midline = strokes.find((stroke) => stroke.style === '#abcdef' && stroke.path?.length === 2 &&
+  stroke.path[0][0] === 'move' && stroke.path[1][0] === 'line' && stroke.path[0][2] === stroke.path[1][2]);
+assert(midline, 'the rectangle equilibrium line is painted');
+assert.deepEqual(midline.dash, [1, 4], 'dot midline uses a short, clearly separated dash pattern');
+assert.equal(midline.cap, 'round', 'dot midline renders as round dots instead of a solid hairline');
+chart.setDrawings([{ id: 'midline-dashed', tool: 'rect', color: '#abcdef', dash: [5, 3], midLine: 'dash',
+  t1: candles[180].t, p1: 118, t2: candles[220].t, p2: 106 }]);
+strokes.length = 0; chart.redraw(); await wait();
+const dashedOutline = strokes.find((stroke) => stroke.style === '#abcdef' && stroke.rect);
+assert(dashedOutline, 'the rectangle outline is painted');
+assert.deepEqual(dashedOutline.dash, [5, 3], 'the rectangle keeps its own dashed outline style');
+const dashedMidline = strokes.find((stroke) => stroke.style === '#abcdef' && stroke.path?.length === 2 &&
+  stroke.path[0][0] === 'move' && stroke.path[1][0] === 'line' && stroke.path[0][2] === stroke.path[1][2]);
+assert(dashedMidline, 'the rectangle midline is painted');
+assert.deepEqual(dashedMidline.dash, [8, 6], 'dash midline has a clear on/off gap');
+assert.equal(dashedMidline.cap, 'butt', 'dash midline stays square-ended, distinct from dot mode');
 chart.destroy();
-console.log('OK — regional wheel controls, free crosshair, clean plot, vertical level placement and cancellation');
+console.log('OK — wheel controls, crosshair, level placement/cancellation, and rectangle dot/dash rendering');

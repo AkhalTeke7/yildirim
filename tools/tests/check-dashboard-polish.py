@@ -74,6 +74,9 @@ chart = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
 assert "label: 'Target color'" in markets and "label: 'Stop color'" in markets
 assert "chartColorPicker('Target zone color'" in markets and "chartColorPicker('Stop zone color'" in markets
 assert 'zoneFillOf(' in chart
+assert "ctx.fillStyle = zoneFillOf(d.targetColor, '#22a86d')" in chart
+assert "ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57')" in chart
+assert "trace.outcome === 'stop' ? '#e34f57'" in chart and "trace.outcome === 'target' ? '#22a86d'" in chart
 style_keys = re.search(r"const keys = \[(.*?)\];", chart)
 assert style_keys and all(f"'{key}'" in style_keys.group(1) for key in (
     'color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'))
@@ -87,6 +90,9 @@ routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.
 assert 'targetColor' in routes and 'stopColor' in routes
 paint = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
 assert 'drawing.targetColor' in paint and 'drawing.stopColor' in paint
+assert 'drawRect(targetZoneColor.copy(alpha = zoneAlpha)' in paint
+assert 'drawRect(stopZoneColor.copy(alpha = zoneAlpha)' in paint
+assert 'PositionOutcome.STOP -> riskDefault' in paint and 'PositionOutcome.TARGET -> rewardDefault' in paint
 # The AI console: messages stay inside a real scrolling stage, and the
 # export/clear/wipe row lives in the composer chips with Daily Brief.
 ai = (root / 'app/src/main/assets/remote/js/views/ai.js').read_text()

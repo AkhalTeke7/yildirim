@@ -164,8 +164,16 @@ const impactRows = all(document.body, '.b-news-sheet-row');
 assert.deepEqual(impactRows.map((row) => text(row.querySelector('.b-news-sheet-row__label'))),
   ['All events', 'Medium+', 'High impact only'], 'the impact sheet uses the phone\'s three buckets');
 assert(impactRows[1].classList.contains('is-active'), 'the live bucket is ticked');
-assert.equal(impactRows[0].querySelector('.b-news-sheet-row__check'), null, 'unselected rows have no tick');
-assert.equal(impactRows[2].querySelector('.b-news-sheet-row__check'), null, 'unselected rows have no tick');
+assert.equal(impactRows[1].getAttribute('aria-pressed'), 'true', 'the selected option exposes pressed state');
+assert.equal(impactRows[1].children[0].classList.contains('b-news-sheet-row__check'), true,
+  'the selection mark is the leading option element');
+assert.equal(impactRows[1].children[1].classList.contains('b-news-sheet-row__label'), true,
+  'the option label follows the leading selection mark');
+for (const row of [impactRows[0], impactRows[2]]) {
+  assert.equal(row.getAttribute('aria-pressed'), 'false', 'unselected options expose pressed state');
+  assert(row.querySelector('.b-news-sheet-row__check.is-empty'), 'unselected options reserve the leading mark slot');
+  assert.equal(row.querySelector('.b-news-sheet-row__check svg'), null, 'unselected rows have no visible tick');
+}
 const impactTick = impactRows[1].querySelector('.b-news-sheet-row__check svg');
 assert(impactTick, 'the tick is a real check glyph');
 assert.equal(impactTick.getAttribute('width'), '36', 'impact filter tick is 36px wide');
@@ -182,12 +190,17 @@ assert(all(page, '.b-news-event')[0].classList.contains('b-tile--plum'),
 assert(text(all(page, '.b-news-pill')[0]).includes('HIGH'), 'the pill reads back the chosen bucket');
 
 all(page, '.b-news-pill')[1].click();
-const countryRows = all(document.body, '.b-news-sheet-row').map((row) => text(row.querySelector('.b-news-sheet-row__label')));
+const countryOptionRows = all(document.body, '.b-news-sheet-row');
+const countryRows = countryOptionRows.map((row) => text(row.querySelector('.b-news-sheet-row__label')));
 assert.equal(countryRows[0], 'All countries', 'the country sheet starts with all countries');
 assert(countryRows.includes('Japan (JP)'), 'and spells the code out the way the phone does');
 assert(countryRows.includes('United States (US)'), 'for every code `/api/news/countries` returned');
-countryRows.length = 0;
-const us = all(document.body, '.b-news-sheet-row')
+assert.equal(countryOptionRows[0].children[0].classList.contains('b-news-sheet-row__check'), true,
+  'the country selection mark leads its option');
+assert.equal(countryOptionRows[0].children[1].classList.contains('b-news-sheet-row__label'), true,
+  'the country label follows the leading selection mark');
+assert.equal(countryOptionRows[0].getAttribute('aria-pressed'), 'true', 'All countries is initially selected');
+const us = countryOptionRows
   .find((row) => text(row).includes('(US)'));
 us.click();
 assert.equal(all(page, '.b-news-event').length, 0, 'a country with no event empties the day');

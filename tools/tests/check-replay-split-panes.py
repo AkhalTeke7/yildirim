@@ -62,12 +62,19 @@ def block(text: str, start: str, end: str) -> str:
 
 
 WEB = "app/src/main/assets/remote/js/views/markets.js"
+BENTO_WEB = "app/src/main/assets/remote/js/bento/views/markets.js"
 SCREEN = "app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt"
 STATE = "app/src/main/java/com/pricealert/dossier/ui/markets/ChartReplay.kt"
 
 web = read(WEB)
+bento_web = read(BENTO_WEB)
 screen = read(SCREEN)
 state = read(STATE)
+check("import classicMarketsView from '../../views/markets.js';" in bento_web
+      and "return classicMarketsView(" in bento_web,
+      "Bento web must exercise the same replay/timeframe pane controls as Classic")
+check(screen.count("replay = replayState,") == 2,
+      "both native Classic and Bento workspaces must host the same replay-aware chart card")
 
 # ------------------------------------------------------------------- the web
 paint = block(web, "async function paintReplayPanes()", "// Per-pane drawing persistence")
@@ -96,9 +103,15 @@ check("delete entry.replaySnapshot" in host_exit, "exit must drop the revealed s
 panes_update = block(web, "bus.on('panes.update'", "bus.on('chart.update'")
 check("if (replaying && paneFollowsReplay(" in panes_update,
       "a live pane update during a replay must not repaint the feed")
-check("delete data.candles" in panes_update,
+check("delete liveMetadata.candles" in panes_update,
       "the feed's candles must be dropped for a pane that follows the replay")
+check("entry.replayIntervalOverride" in panes_update and "entry.snapshot.interval = entry.replayIntervalOverride" in panes_update,
+      "a delayed old-feed update must not undo a pane timeframe chosen during replay")
 check("paintReplayPanes();" in panes_update, "the following pane must be re-aggregated")
+check("api.post('/api/markets/panes/open'" in block(web, "async function openChart(row, interval)", "async function toggleHidden"),
+      "the selected replay pane interval must be stored on its feed, not only on a transient canvas")
+check("delete entry.replayIntervalOverride" in block(web, "exit: () => {", "activeReplayHost = replayHost"),
+      "exit must clear the replay-only interval override before restoring feed snapshots")
 check("if (replaying) paintReplayPanes();" in block(web, "function applyPanes(", "/** One cell per pane"),
       "a layout opened during a replay must show the replay's moment")
 
@@ -116,6 +129,20 @@ check("replayLabel = if (replaying) timeframeLabel else null" in split_call,
       "the grid must receive the REPLAY label")
 check("symbol = \"DUKASCOPY:" not in split_call,
       "pane 0 must keep its symbol: drawings are keyed symbol|interval")
+
+rail = block(screen, "val replayInterval = if (replaying", "val replayCandles =")
+check("val railInterval = if (replaying && replay != null && focusedPane == 0) replayInterval else interval" in rail,
+      "the shared rail must show the focused extra pane's interval, not force pane 0's replay interval")
+on_timeframe = block(screen, "val onTimeframe: (String) -> Unit = { chosen ->", "val drawingKey =")
+check("if (replaying && replay != null && focusedPane == 0)" in on_timeframe
+      and "replay.setTimeframeFromInterval(replayScope, chosen)" in on_timeframe
+      and "else onInterval(chosen)" in on_timeframe,
+      "only focused pane 0 changes the replay clock; extra panes route to their own feed")
+check("primary = if (replaying) chart.copy(" in split_call and "interval = replayInterval" in split_call,
+      "pane 0 keeps the replay's interval even while the shared rail targets another pane")
+fullscreen = block(screen, "chart = if (replaying && replay != null) chart.copy(", "precision = if (replaying)")
+check("interval = replayInterval" in fullscreen,
+      "fullscreen pane 0 keeps the replay interval while the timeframe rail targets another pane")
 
 feed = block(screen, "private fun RowScope.FeedPane(", "private fun RowScope.PaneChart(")
 helper = block(screen, "private fun rememberReplaySnapshot(", "/** One pane backed by an extra chart feed")
@@ -177,5 +204,5 @@ if FAILS:
         print(f"  {problem}")
     sys.exit(1)
 
-print("OK — a replay in split view reveals one moment on every pane: "
-      "each cell aggregated to its own timeframe, labelled REPLAY, drawings intact")
+print("OK — split replay panes keep the revealed moment at each selected interval, "
+      "including after delayed live updates, with drawings intact")

@@ -11,9 +11,11 @@
  *      same `host.candlesAt(minutes)` the journal's timeframe capture uses;
  *   2. a live `panes.update` that arrives mid-replay does not drag a following
  *      pane back to today (the cell keeps the revealed tape, marked REPLAY);
- *   3. a pane on a different instrument keeps its own live feed;
- *   4. `host.exit()` gives the panes back to the feed, with the live candles and
- *      without the REPLAY marker.
+ *   3. changing a focused extra pane to 15M requests that feed interval and a
+ *      delayed update from its old 5M feed cannot revert the selection;
+ *   4. a pane on a different instrument keeps its own live feed;
+ *   5. `host.exit()` gives the panes back to the feed at the selected interval,
+ *      with live candles and without the REPLAY marker.
  *
  * Run with
  *   node --experimental-default-type=module tools/tests/replay-split-web.mjs
@@ -73,16 +75,24 @@ api.get = async (path) => {
   if (path === '/api/markets/panes') return { layout: 'split-h', label: 'Two rows', count: 3, rows: 2, columns: 2, panes };
   if (path.startsWith('/api/indicators/chart')) return { attached: [{ id: 'study', title: 'Test study', visible: true }] };
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold', symbol: 'XAUUSD' }] };
-  if (path.endsWith('/chart')) return { ...panes[0], status: 'Live', intervals: [{ value: '1', label: '1M' }, { value: '5', label: '5M' }] };
+  if (path.endsWith('/chart')) return { ...panes[0], status: 'Live', intervals: [{ value: '1', label: '1M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }] };
   if (path.endsWith('/skins')) return { skins: [] };
   if (path.endsWith('/alerts')) return { alerts: [] };
   return { themes: [] };
 };
 api.put = async () => ({});
-const runs = [], scopes = [];
+const runs = [], scopes = [], paneOpenCalls = [];
 const originalGet = api.get;
 api.get = async path => { if(path.startsWith('/api/indicators/chart')) scopes.push(path); return originalGet(path); };
-api.post = async (path, body) => { if (path === '/api/indicators/run') { runs.push(body); return { result: { overlay: true, labels: [] } }; } return {}; };
+api.post = async (path, body) => {
+  if (path === '/api/indicators/run') { runs.push(body); return { result: { overlay: true, labels: [] } }; }
+  if (path === '/api/markets/panes/open') {
+    paneOpenCalls.push({ ...body });
+    panes[body.index] = { ...panes[body.index], symbol: body.symbol, interval: body.interval, candles: livePane };
+    return { chart: panes[body.index] };
+  }
+  return {};
+};
 
 const root = document.createElement('main');
 document.body.append(root);
@@ -138,21 +148,44 @@ assert(runs.some(b => b.paneIndex === 2 && !b.replay && !b.candles), 'different-
 assert(!scopes.some(path => decodeURIComponent(path).includes('DUKASCOPY:')), 'attachment storage remains on the original chart scope');
 assert.equal(showsReplay(2), false, 'a pane on another instrument stays live');
 
-/* --------------------------------- 2. a live tick must not undo the replay pane */
+/* ---------------- 2. changing an extra pane's interval survives a stale tick */
+root.querySelector('[data-pane="1"]').dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '1', 'the extra pane receives focus');
+drawn.length = 0;
+root.querySelector('.chart-interval-select').click();
+const fifteenMinuteItem = [...document.querySelectorAll('.chart-interval-item')]
+  .find((item) => item.dataset.interval === '15');
+assert(fifteenMinuteItem, 'the timeframe menu offers 15M');
+fifteenMinuteItem.querySelector('.chart-interval-item__pick').click();
+await new Promise((r) => setTimeout(r, 100));
+assert(paneOpenCalls.some((request) => request.index === 1 && request.interval === '15'),
+  'a replay timeframe change also opens the pane feed at the selected interval');
+assert(askedMinutes.includes(15), 'the extra pane asks the replay for its selected interval');
+assert.equal(root.querySelector('.chart-interval-select__label').textContent, '15M', 'the rail reflects the focused pane');
+assert.equal(showsReplay(1), true, 'the pane still shows replay candles at its selected interval');
+assert.equal(showsLive(1), false, 'the new live feed candles are not painted over replay');
+
+// A delayed update from the old 5M socket used to overwrite the local 15M
+// snapshot here, which is why the selection appeared to stick for about a second.
+await new Promise((r) => setTimeout(r, 1100));
 drawn.length = 0;
 handlers.get('panes.update')({ index: 1, symbol: 'OANDA:XAUUSD', interval: '5', candles: live(103) });
 await new Promise((r) => setTimeout(r, 60));
-assert.equal(showsReplay(1), true, 'a live pane update does not pull the cell back to today');
-assert.equal(showsLive(1), false, 'and its live candles are not painted over the replay');
+assert.equal(root.querySelector('.chart-interval-select__label').textContent, '15M',
+  'a stale live update cannot revert the focused timeframe');
+assert.equal(askedMinutes.at(-1), 15, 'the delayed update re-aggregates replay candles at the chosen interval');
+assert.equal(showsReplay(1), true, 'a delayed live pane update keeps painting the revealed tape');
+assert.equal(showsLive(1), false, 'the delayed live candles are not painted over replay');
 
 /* --------------------------------------------- 3. exit gives the panes back */
 capturedHost.exit();
 await new Promise((r) => setTimeout(r, 120));
 drawn.length = 0;
-handlers.get('panes.update')({ index: 1, symbol: 'OANDA:XAUUSD', interval: '5', candles: live(104) });
+handlers.get('panes.update')({ index: 1, symbol: 'OANDA:XAUUSD', interval: '15', candles: live(104) });
 await new Promise((r) => setTimeout(r, 60));
 assert.equal(showsReplay(1), false, 'after the replay the pane is live again');
 assert.equal(showsLive(1), true, 'and it paints the feed it belongs to');
+assert.equal(root.querySelector('.chart-interval-select__label').textContent, '15M', 'the selected live pane interval survives replay exit');
 assert.doesNotMatch(paneLabel(1), /REPLAY/, 'the marker is gone with the replay');
 
 dispose();

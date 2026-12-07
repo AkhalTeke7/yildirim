@@ -471,14 +471,16 @@ internal object JournalChartRenderer {
                         paint.strokeWidth = drawing.width ?: 2f
                         paint.color = withAlpha(toolColor(drawing), 0.85f)
                         paint.pathEffect = when (style) {
-                            "dot" -> DashPathEffect(floatArrayOf(2f, 3.4f), 0f)
-                            "dash" -> DashPathEffect(floatArrayOf(7f, 5f), 0f)
+                            "dot" -> DashPathEffect(floatArrayOf(1f, 4f), 0f)
+                            "dash" -> DashPathEffect(floatArrayOf(8f, 6f), 0f)
                             else -> null
                         }
+                        paint.strokeCap = if (style == "dot") Paint.Cap.ROUND else Paint.Cap.BUTT
                         val midY = (y1 + y2) / 2f
                         canvas.drawLine(x1, midY, x2, midY, paint)
                     }
                     paint.pathEffect = null
+                    paint.strokeCap = Paint.Cap.BUTT
                 }
                 else -> Unit
             }

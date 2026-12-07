@@ -1044,8 +1044,11 @@ private fun MarketCard(
                 } else android.widget.Toast.makeText(context, "Wait for all chart feeds", android.widget.Toast.LENGTH_SHORT).show()
             }) { Text("Save") } })
     }
-    // The card's own timeframe rail is also the replay selector: no second row.
-    val railInterval = if (replaying && replay != null) replay.intervalValue else interval
+    // Pane 0's rail is the replay selector. When an extra pane is focused, the
+    // same rail must instead reflect that pane's own feed interval; otherwise a
+    // successful interval switch looks like it reverted when Compose recomposes.
+    val replayInterval = if (replaying && replay != null) replay.intervalValue else interval
+    val railInterval = if (replaying && replay != null && focusedPane == 0) replayInterval else interval
     val replayCandles = replay?.chartCandles.orEmpty()
     val onTimeframe: (String) -> Unit = { chosen ->
         // While a replay owns the card, pane 0's rail drives the REPLAY's own
@@ -1513,7 +1516,7 @@ private fun MarketCard(
                     // keyed `symbol|interval`, so relabelling the cell DUKASCOPY
                     // would hide every drawing the trader made on that chart.
                     primary = if (replaying) chart.copy(
-                        interval = railInterval,
+                        interval = replayInterval,
                         candles = replayCandles,
                         status = "Replay",
                         loading = false,
@@ -1758,7 +1761,7 @@ private fun MarketCard(
             barReveal = replaying,
             chart = if (replaying && replay != null) chart.copy(
                 symbol = "DUKASCOPY:" + replay.symbol,
-                interval = railInterval,
+                interval = replayInterval,
                 candles = replayCandles,
                 status = "Replay",
                 loading = false,

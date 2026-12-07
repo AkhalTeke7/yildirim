@@ -1746,11 +1746,9 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-confirm__title { display: block; font: 700 20px/1.25 'Space Grotesk', sans-serif; letter-spacing: -.03em; }
 .b-confirm__card .b-hint { margin-top: 6px; }
 .b-alert-row-actions { display: grid; justify-items: center; gap: 14px; margin-inline-start: auto; }
-.b-alert-document .b-alert-add { display: flex; gap: 12px; justify-content: center; align-items: center; padding: 22px; background: transparent; border: 2px dashed var(--hairline-strong); }
 .b-alert-document .b-empty { max-width: none; margin: auto; padding: 34px 16px; }
 .b-alert-document .b-empty__title { font-size: 22px; line-height: 1.04; letter-spacing: -.06em; }
 .b-alert-document .b-empty .b-hint { max-width: 580px; font-size: 14px; line-height: 21px; }
-.b-alert-empty__action { min-height: 52px; padding: 15px 22px; }
 .b-alert-form .b-alert-instrument { display: flex; align-items: center; gap: 12px; }
 .b-alert-instrument > .b-flower { flex: 0 0 42px; width: 42px; height: 42px; }
 .b-alert-form .b-field__badge { width: 42px; height: 42px; }
@@ -3438,11 +3436,22 @@ body { font-size: 16px; }
 .b-news-detail__value-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 700 18px/1.1 'JetBrains Mono', monospace; }
 
-.b-news-sheet > .b-news-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  width: 100%; padding: 14px 2px; border: 0; border-bottom: 1px solid var(--hairline);
-  background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
-.b-news-sheet-row__label { font: 700 15px 'Space Grotesk', sans-serif; letter-spacing: -.02em; }
-.b-news-sheet-row__check { display: grid; place-items: center; flex: none; margin-left: auto; color: var(--accent); }
+.b-news-sheet { gap: 10px; }
+.b-news-sheet__options { gap: 8px; min-width: 0; }
+.b-news-sheet .b-news-sheet-row { display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 58px; padding: 10px 12px; border: 1px solid var(--hairline);
+  border-radius: 18px; background: var(--surface); color: var(--ink); cursor: pointer;
+  text-align: left; -webkit-tap-highlight-color: transparent;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease; }
+.b-news-sheet .b-news-sheet-row:hover { border-color: var(--hairline-strong);
+  background: color-mix(in srgb, var(--surface) 88%, var(--accent)); }
+.b-news-sheet .b-news-sheet-row:active { transform: scale(.99); }
+.b-news-sheet .b-news-sheet-row.is-active { border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.b-news-sheet-row__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font: 700 15px 'Space Grotesk', sans-serif; letter-spacing: -.02em; }
+.b-news-sheet-row__check { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--accent); }
+.b-news-sheet-row__check.is-empty { visibility: hidden; }
 .b-news-sheet-row__check > svg { display: block; width: 36px; height: 36px; }
 
 /* A compact, touch-friendly HSV picker used instead of the browser's native popup. */

@@ -425,9 +425,7 @@ fun BentoAlertsScreen(
                 BentoCircleButton("plus", { openEditor(null) }, size = 40.dp, variant = BentoCircleVariant.ACCENT)
             }
             if (alerts.isEmpty()) {
-                BentoEmptyState("No alerts armed", null) {
-                    BentoPillButton("+ New alert", { openEditor(null) })
-                }
+                BentoEmptyState("No alerts armed", null)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Armed alerts are colourful tiles: each seat in the list is

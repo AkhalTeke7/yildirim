@@ -3428,6 +3428,7 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
     val bentoMode = Dossier.bentoMode
     val bento = Dossier.bento
     val shape = if (bentoMode) RoundedCornerShape(999.dp) else Dossier.corner(10.dp)
+    val iconShape = if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp)
     Row(
         Modifier
             .fillMaxWidth()
@@ -3442,9 +3443,9 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
         Box(
             Modifier
                 .size(30.dp)
-                .clip(if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp))
+                .clip(iconShape)
                 .background(if (bentoMode) bento.surface2 else palette.bg)
-                .border(1.dp, if (bentoMode) bento.hairline else palette.line, if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp)),
+                .border(1.dp, if (bentoMode) bento.hairline else palette.line, iconShape),
             contentAlignment = Alignment.Center,
         ) {
             if (bentoMode) {

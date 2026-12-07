@@ -8,5 +8,5 @@ assert 'val listKey = "pane_$index"' in part
 assert 'listPreferences.getBoolean(listKey, false)' in part
 assert 'listPreferences.edit().putBoolean(listKey, expanded).apply()' in part
 assert part.count('remember(listPreferences, index)') == 1
-assert 'rememberPaneIndicators(index, snapshot)' in screen
+assert 'rememberPaneIndicators(index, rememberReplaySnapshot(snapshot, replayState, primary = index == 0))' in screen
 print('OK — native indicator list uses a persisted per-pane preference')

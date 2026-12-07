@@ -40,8 +40,13 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const openNew = () => { clickText(root, 'Add trade'); return document.querySelector('.modal'); };
 let editor = openNew();
 assert.equal(field(editor, 'Pair').value, 'Gold / USD');
-assert.equal(editor.querySelector('button[aria-pressed="true"]').textContent, 'Long');
-assert([...editor.querySelectorAll('button[aria-pressed="true"]')].some((b) => b.textContent === 'WIN'));
+const directionHeading = [...editor.querySelectorAll('.section-label')]
+  .find((node) => node.querySelector('.section-label__text')?.textContent === 'Direction');
+assert(directionHeading, 'the editor has a Direction section');
+assert.equal(directionHeading.nextElementSibling.querySelector('button[aria-pressed="true"]')?.textContent.trim(), 'Long',
+  'a new trade defaults to Long independently of the selected journal folder');
+assert([...editor.querySelectorAll('button[aria-pressed="true"]')].some((b) => b.textContent.trim() === 'OPEN'),
+  'a new trade stays undecided instead of being filed as a win');
 assert([...editor.querySelectorAll('button[aria-pressed="true"]')].some((b) => b.textContent === 'Breakout'));
 assert.equal(editor.querySelectorAll('.journal-editor__image').length, 3);
 assert.deepEqual([...editor.querySelectorAll('.journal-editor__image .section-label__text')].map((n) => n.textContent),
@@ -67,6 +72,7 @@ type(field(editor, 'Date'), '2026-02-30'); clickText(editor, 'Save dossier');
 assert(editor.textContent.includes('Enter a valid date'));
 assert.equal(requests.length, 1);
 type(field(editor, 'Date'), '2026-10-31');
+clickText(editor, 'WIN'); // an outcome is decided only after the user chooses one
 const cards = editor.querySelectorAll('.journal-editor__image');
 type(field(cards[2], 'Or paste image link'), 'https://example.test/1h.png');
 type(field(cards[2], 'Caption · 0/120'), 'a'.repeat(130));

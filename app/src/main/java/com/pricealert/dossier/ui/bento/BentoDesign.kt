@@ -3250,7 +3250,7 @@ fun BentoUiStyleCard(
 /* ------------------------------------------------------------ empty state */
 
 @Composable
-fun BentoEmptyState(title: String, text: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+fun BentoEmptyState(title: String, text: String?, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
     val b = Dossier.bento
     Column(
         modifier.fillMaxWidth().padding(vertical = 34.dp),
@@ -3274,7 +3274,7 @@ fun BentoEmptyState(title: String, text: String, modifier: Modifier = Modifier, 
             )
         }
         BentoTitle(title, fontSize = 22.sp)
-        BentoHint(text)
+        if (!text.isNullOrBlank()) BentoHint(text)
         action()
     }
 }

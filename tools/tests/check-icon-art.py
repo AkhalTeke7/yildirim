@@ -276,8 +276,10 @@ check("const sendBadge = (glyph) => icon(glyph, 34, { tone: 'quiet' });" in flow
       "the send sheet's cards wear the handset's badge, at the phone's own size")
 check("shape: 'flower'" not in flows,
       "the silhouette belongs to the drawing; forcing one shape would be a different set")
-check(flows.count("sendBadge(glyph)") == 2,
-      "both card builders (capture and manual trade) must use it")
+check(flows.count("sendBadge(glyph)") == 1,
+      "the capture card builder uses its local badge helper")
+check(flows.count("icon(glyph, 34, { tone: 'quiet' })") == 2,
+      "capture and manual-trade card builders render the same flower badge")
 check("icon(glyph, 22, { bare: true })" not in flows,
       "the bare glyph on a rounded square is the drawing this replaced")
 css = read(BENTO_CSS)

@@ -45,10 +45,11 @@ assert drawer.count("draggable(") == 1, "the panel itself is the grip; the page 
 assert "velocity > 700f" in drawer and "velocity < -700f" in drawer and "widthPx / 2f" in drawer, (
     "a release past the middle — or a flick — decides, not a tiny movement"
 )
-assert "settle(false)" in drawer.split("destinations.forEach", 1)[1], (
-    "choosing a page closes the drawer, so the page is what you see next"
+menu_rows = drawer.split("destinations.filter", 1)[1]
+assert "settle(false)" in menu_rows, (
+    "choosing a visible page closes the drawer, so the page is what you see next"
 )
-assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row per destination"
+assert "DrawerItem(" in drawer and "destinations.filter" in drawer and ".forEach { d ->" in drawer, "one row per visible destination"
 # Two things the compiler caught that these checks could not, so they are checked now:
 # `draggable`'s release is a suspended scope receiver, and `align` only exists inside a
 # Box — the drawer's children need one of their own.
@@ -165,7 +166,7 @@ assert "if (menuOpen) setMenu(false)" in app_js, (
 )
 assert "menu: ['M4 7h16', 'M4 12h16', 'M4 17h16']" in ui_js, "the menu icon exists in the web set"
 
-# Eight rows in a 268dp panel: the list has to scroll rather than clip the last one.
+# Ten possible rows in a 268dp panel: the list has to scroll rather than clip the last one.
 assert "verticalScroll(rememberScrollState())" in drawer, (
     "the drawer's list scrolls, so the eighth destination is reachable"
 )
@@ -192,19 +193,23 @@ def kotlin_icons(source: str) -> dict[str, list[str]]:
 web = js_icons(ui_js)
 native = kotlin_icons(icons)
 assert len(web) >= 25 and len(native) >= 12, (len(web), len(native))
-missing_in_web = sorted(set(native) - set(web))
-assert not missing_in_web, f"the phone draws icons the browser does not have: {missing_in_web}"
-for name, paths in native.items():
-    assert paths == web[name], f"{name} is a different drawing on the phone: {paths} vs {web[name]}"
+# Landscape rotation is a phone-only chart action; all icons shared by the
+# surfaces must have identical paths, while that one Android affordance need
+# not be duplicated in the browser's set.
+native_only = sorted(set(native) - set(web))
+assert native_only == ["landscape"], f"unexpected phone-only icons: {native_only}"
+shared_icons = set(native) & set(web)
+for name in shared_icons:
+    assert native[name] == web[name], f"{name} is a different drawing on the phone: {native[name]} vs {web[name]}"
 assert "PathParser()" in icons and "StrokeCap.Round" in icons, (
     "the paths are stroked, not filled: that is what makes them the browser's icons"
 )
 assert "1.6f" in icons, "and with the browser's stroke weight"
 
-# The six destinations name the browser's own icons, so the two navigations match.
+# The destinations name the browser's own icons, so the two navigations match.
 routes = re.findall(r'Dest\("([\w/]+)", "([^"]+)", "(\w+)"\)', shell)
 assert [route[0] for route in routes] == [
-    "markets", "alerts", "journal", "news", "sessions", "checklist", "ai", "settings"
+    "markets", "alerts", "journal", "news", "sessions", "checklist", "ai", "inbox", "feedback", "settings"
 ], routes
 # ...in the order the website's sidebar lists them, so the two menus read alike.
 assert [(route[0], route[2]) for route in routes] == [
@@ -215,6 +220,8 @@ assert [(route[0], route[2]) for route in routes] == [
     ("sessions", "clock"),
     ("checklist", "checklist"),
     ("ai", "image"),
+    ("inbox", "inbox"),
+    ("feedback", "send"),
     ("settings", "sliders"),
 ], "each destination carries its own drawing, and the same one the browser uses"
 web_nav = dict(re.findall(r"^\s+(\w+): '(\w+)',$", ui_js.split("};", 1)[0], re.M))
@@ -224,11 +231,14 @@ assert "material.icons" not in shell, "the bar no longer borrows Material's fill
 assert "LineIcon(" in shell and "LineIcon(" in icons
 
 # ------------------------------------------------------- every tab builds itself, once
-for route in ("markets", "alerts", "news", "sessions", "checklist", "ai", "settings"):
-    assert f'composable("{route}") {{ TabReveal {{' in shell or (
-        f'composable("{route}") {{\n                        TabReveal {{' in shell
-    ), f"{route} is not wrapped in a reveal scope"
-assert shell.count("TabReveal {") == 9, shell.count("TabReveal {")
+screen_routes = ("markets", "alerts", "journal", "journal/analyze", "inbox", "feedback",
+                 "news", "sessions", "checklist", "ai", "settings")
+for route in screen_routes:
+    start = shell.index(f'composable("{route}")')
+    end = shell.find('\n                    composable(', start + 1)
+    block = shell[start:end if end >= 0 else None]
+    assert "TabReveal {" in block, f"{route} is not wrapped in a reveal scope"
+assert shell.count("TabReveal {") == len(screen_routes), shell.count("TabReveal {")
 assert "fun TabReveal(" in kit, "the reveal scope lives in the component kit"
 assert "RevealCursor" in kit, "each screen hands out its own indices, so a visit starts at zero"
 assert "REVEAL_STEP_MS" in kit and "REVEAL_DURATION_MS" in kit, "the stagger is bounded"
@@ -250,5 +260,5 @@ assert "fillMaxSize" in tab and "graphicsLayer" in tab, (
 assert "420" in tab, "the page entrance is quick enough to feel like a build, not a wait"
 
 print(f"OK — one hidden drawer for {len(routes)} destinations with no scroller, "
-      f"{len(native)} line icons byte-identical to the browser's, and every tab built "
-      f"from the top down")
+      f"{len(shared_icons)} shared line icons byte-identical to the browser's "
+      f"({native_only[0]} is phone-only), and every tab built from the top down")

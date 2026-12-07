@@ -14,7 +14,7 @@ web = (ROOT / 'app/src/main/assets/remote/js/bento/views/alerts.js').read_text()
 
 assert 'BentoLabel("Channels")' not in alerts, 'Standalone channel status strip was explicitly removed'
 assert 'var direction' not in alerts and 'BentoSegmentItem("above"' not in alerts, 'Direction must not be a form option'
-assert 'val state = if (livePrice == null || livePrice < target) "up" else "down"' in factory
+assert 'null, "", "target" -> if (livePrice == null || livePrice < target) "up" else "down"' in factory
 assert 'TRACKED_PAIRS.indexOf(pair) + 1' not in alerts, 'Tapping the picker must never cycle the instrument'
 for token in ('DropdownMenu(', 'expanded = pairPickerOpen', 'DropdownMenuItem(', 'TRACKED_PAIRS.forEach { option ->',
               'pair = option', 'pairPickerOpen = false', 'if (alert.note.isNotBlank())', 'alert.note,',

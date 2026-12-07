@@ -29,7 +29,7 @@ assert(bodies.length >= 4, 'zoomed candles have visible filled bodies');
 const bodyWidth = bodies[0][2], centres = bodies.map(a => a[0] + a[2]/2).sort((a,b) => a-b);
 const slot = centres[1] - centres[0];
 assert(bodyWidth > 18, `zoomed bodies scale beyond old 18px cap: ${bodyWidth}`);
-assert(bodyWidth / slot > 0.7 && bodyWidth / slot < 0.8, `body occupies roughly 74% of slot: ${bodyWidth}/${slot}`);
+assert(bodyWidth / slot > 0.82 && bodyWidth / slot < 0.9, `body occupies roughly 86% of slot: ${bodyWidth}/${slot}`);
 for (const body of bodies) for (const value of body) assert(Math.abs(value - Math.round(value)) < 1e-7, 'body edges use backing-pixel precision');
 chart.destroy();
 console.log('OK — display-pixel alignment and proportional zoomed candle bodies');

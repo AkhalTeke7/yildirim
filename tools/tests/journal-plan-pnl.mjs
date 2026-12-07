@@ -42,12 +42,12 @@ const capture = read('app/src/main/assets/remote/js/views/send-to-journal.js');
 
 ok(!/pnl:\s*ratio\s*\?/.test(capture),
   'the web capture does not write the plan R:R into pnl');
-ok(/pnl:\s*''/.test(capture),
-  'the web capture files an empty pnl — only the trader reports a result');
+ok(/pnl:\s*decided\s*&&\s*Number\.isFinite\(verdict\.rMultiple\)[\s\S]*?:\s*''/.test(capture),
+  'the web capture leaves pnl blank for an open plan and records only a decided result');
 ok(!/exit:\s*target\s*!==?\s*null/.test(capture),
   'the web capture does not write the plan target into exit');
-ok(/exit:\s*''/.test(capture),
-  'the web capture leaves exit blank: the trade has not closed');
+ok(/exit:\s*decided\s*&&\s*Number\.isFinite\(verdict\.price\)[\s\S]*?:\s*''/.test(capture),
+  'the web capture leaves exit blank until the chart decides a real fill');
 
 // The plan's target still has to land somewhere, or the dossier loses its plan.
 ok(/target:\s*target\s*!=\s*null\s*\?\s*number\(target\)/.test(capture),
@@ -56,15 +56,18 @@ ok(/risk:\s*ratio\s*\?/.test(capture),
   'the R:R is still recorded in the risk field, where it belongs');
 
 // A plan is still an entry in progress, never a breakeven close.
-ok(/result:\s*hasPlan\s*\?\s*'OPEN'\s*:\s*'ANALYSIS'/.test(capture),
+ok(/result:\s*decided\s*\?\s*decidedResult\s*:\s*hasPlan\s*\?\s*'OPEN'\s*:\s*'ANALYSIS'/.test(capture),
   'a plan is filed OPEN and a level-less snapshot ANALYSIS');
 
 /* ----------------------------------------- the phone already does all this */
 
 const phone = read('app/src/main/java/com/pricealert/dossier/journal/JournalCaptureService.kt');
-ok(/exit = ""/.test(phone), 'the phone capture leaves exit blank');
+ok(/exit = verdict\?\.takeIf \{ it\.closed && it\.price\.isFinite\(\) \}\?\.let \{ format\(it\.price, precision\) \} \?: ""/.test(phone),
+  'the phone capture leaves exit blank until the chart decides a real fill');
 ok(/pnl = capture\.pnl\.trim\(\)/.test(phone),
-  'the phone capture files only the typed pnl');
+  'the phone capture preserves only a pnl the trader typed');
+ok(/verdict\?\.takeIf \{ it\.closed \}\?\.rMultiple/.test(phone),
+  'the phone derives P&L from a chart verdict only after it closes');
 ok(/target = position\?\.target/.test(phone),
   'the phone capture files the plan target in the target field');
 

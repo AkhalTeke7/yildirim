@@ -1,7 +1,7 @@
 /**
  * End-to-end check of the *real* dashboard page against the preview server:
  * the indicator list starts collapsed, and a replay runs on the main chart with
- * a floating panel over it whose Play button visibly advances the candles.
+ * shared controls in the chart body's footer, advancing the revealed candles.
  *
  * Needs the preview server running (see tools/preview-dashboard.mjs):
  *   PORT=8080 node tools/preview-dashboard.mjs &
@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 const BASE = 'http://127.0.0.1:8080';
+await fetch(`${BASE}/api/markets/panes/layout`, {
+  method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({layout: 'single'}),
+});
 const html = await (await fetch(`${BASE}/`)).text();
 const dom = new JSDOM(html, { url: BASE, pretendToBeVisual: true, runScripts: 'outside-only' });
 const { window } = dom;
@@ -72,7 +75,8 @@ async function until(check, label, timeout = 8000) {
   }
   throw new Error(`timed out waiting for ${label}`);
 }
-await until(() => root.querySelector('.chart-active-indicators__toggle'), 'the indicator toggle');
+await until(() => root.querySelector('.chart-active-indicators__toggle[aria-expanded="false"]'),
+  'the attached indicator list to finish loading in its collapsed state');
 
 // The chart lives in the view's container; dialogs and their panels are mounted
 // on the document body, so the two must be queried separately.
@@ -98,7 +102,7 @@ assert(all('.chart-active-indicators__row').length > 0, 'opening it draws the st
 $('.chart-active-indicators__toggle').click(); await wait(120);
 assert($('.chart-active-indicators').classList.contains('is-collapsed'), 'and collapse it again');
 
-// 2) A replay runs on the main chart with a floating panel over it.
+// 2) A replay runs on the main chart with controls in the shared chart-body footer.
 const replayButton = byText('button', 'Replay') || all('button').find((b) => b.getAttribute('aria-label') === 'Replay backtest');
 assert(replayButton, 'the Replay button exists');
 const liveSymbol = $('#chartLegend')?.textContent || $('.chart-legend')?.textContent || '';
@@ -114,26 +118,33 @@ assert(dialog.textContent.includes('Dukascopy bid M1'), 'the prompt names the re
 assert(dialog.querySelector('input[type="time"]'), 'a start time can be chosen');
 
 assert(inDialog('Start replay'), 'the prompt has a start button');
-// A date near the end of the fixture keeps the progress denominator short
-// enough for one Play tick to move a whole percent on screen.
-window.document.querySelector('.modal--history input[type="date"]').value = '2024-01-02';
-window.document.querySelector('.modal--history input[type="time"]').value = '09:30';
+await until(() => {
+  const date = window.document.querySelector('.modal--history input[type="date"]');
+  const start = inDialog('Start replay');
+  return Boolean(date?.min && start && !start.disabled);
+}, 'history availability to enable replay');
+// The last fixture day is reserved; choose the preceding day, close enough that
+// one Play tick moves a whole percent on screen but still has replayable bars.
+window.document.querySelector('.modal--history input[type="date"]').value = '2024-01-01';
+window.document.querySelector('.modal--history input[type="time"]').value = '23:50';
+window.document.querySelectorAll('.modal--history input[type="date"]')[1].value = '2024-01-01';
 inDialog('Start replay').click();
-await wait(400);
+await until(() => Boolean(doc('.chart-replay:not([hidden])')), 'the replay panel to mount');
 assert.equal(doc('.modal--history'), null, 'the prompt closes once the replay starts');
 const panel = $('.chart-replay');
-assert(panel, 'a floating panel is mounted over the chart');
+assert(panel, 'the replay panel is mounted in the chart-body footer');
 assert.equal(panel.hidden, false, 'the panel is visible');
-assert(panel.parentElement.classList.contains('chart-replay-host'), 'the panel is anchored inside the chart');
-const chartBox = $('.chart');
-assert(chartBox.contains(panel), 'the panel floats over the chart root, not beside it');
+assert(panel.parentElement.classList.contains('chart-replay-host'), 'the panel is mounted in the replay host');
+const chartBody = $('.chart-body');
+assert(chartBody.contains(panel), 'the replay host is in the chart-body footer');
+assert.equal(panel.closest('.chart'), null, 'the replay panel is outside the chart canvas/capture root');
 const pct = () => Number($('.chart-replay__percent').textContent.replace('%', ''));
 const first = pct();
 assert(Number.isFinite(first), 'progress is shown');
 
 // Play must visibly advance the chart.
 byText('button', 'Play')?.click();
-await wait(700);
+await until(() => pct() > first, 'a visible replay tick');
 byText('button', 'Pause')?.click();
 await wait(120);
 const afterPlay = pct();
@@ -153,4 +164,6 @@ await wait(300);
 assert.equal(root.querySelector('.chart-replay'), null, 'the panel is removed');
 assert.equal($('.chart-replay-host').children.length, 0, 'the host is empty');
 
-console.log('OK — real dashboard: indicators collapsed by default, replay runs on the main chart with a floating panel that advances');
+console.log('OK — real dashboard: indicators collapsed by default, replay runs on the main chart in the shared chart-body footer and advances');
+cleanup?.();
+window.close();

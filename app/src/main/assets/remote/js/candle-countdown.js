@@ -37,3 +37,16 @@ export function candleCountdown(start, intervalMs, now) {
   const pad = n => String(n).padStart(2, '0');
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
+
+/**
+ * Schedule a redraw when a future-dated bar becomes current, then tick the
+ * countdown each second. Future bars remain clock-free until their open time;
+ * expired bars need no further work.
+ */
+export function candleCountdownDelay(start, intervalMs, now) {
+  if (![start, intervalMs, now].every(Number.isFinite) || intervalMs <= 0) return null;
+  if (now < start) return Math.max(1, start - now);
+  const elapsed = now - start;
+  if (elapsed >= intervalMs) return null;
+  return 1000 - (now % 1000);
+}

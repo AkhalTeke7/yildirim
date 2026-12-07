@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.corner
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -29,7 +30,7 @@ internal fun JournalDateRange(filters: JournalFilters, onChange: (JournalFilters
     val palette = Dossier.colors
     val ink = b?.ink ?: palette.bone
     val surface = b?.surface2 ?: palette.panel2
-    val shape = RoundedCornerShape(if (b != null) 16.dp else 8.dp)
+    val shape = if (b != null) RoundedCornerShape(16.dp) else Dossier.corner(8.dp)
     var editing by remember { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("From" to filters.fromDate, "To" to filters.toDate).forEach { (label, day) ->

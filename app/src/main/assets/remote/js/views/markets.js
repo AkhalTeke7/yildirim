@@ -627,7 +627,7 @@ export default async function marketsView(ctx, container, feature) {
       onSendToJournal: (simulation) => requestJournal(simulation),
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
-        if (!snapshot.replay || (payload.candles?.at(-1)?.t || 0) < (snapshot.candles?.at(-1)?.t || 0)) {
+        if (!snapshot.replay || (payload.candles?.[payload.candles.length - 1]?.t || 0) < (snapshot.candles?.[snapshot.candles.length - 1]?.t || 0)) {
           insightGeneration += 1;
           primaryIndicatorResults = [];
           chart.setInsights(null);
@@ -636,7 +636,7 @@ export default async function marketsView(ctx, container, feature) {
         replaying = true;
         replayCode = bareCode(payload?.symbol) || replayCode;
         snapshot = { ...snapshot, ...payload, liveSymbol };
-        chart.update(snapshot);
+        chart.update(chartSnapshotForPane(snapshot));
         scheduleInsights(100);
         // Every other cell follows the same moment, at its own timeframe.
         paintReplayPanes();
@@ -656,7 +656,7 @@ export default async function marketsView(ctx, container, feature) {
         replayPanePaint += 1;
         historyDialog = null;
         replayOverlay.replaceChildren();
-        chart.update(snapshot);
+        chart.update(chartSnapshotForPane(snapshot));
         // A pane that was showing revealed history still holds those candles;
         // drop them so the next live update repaints from the feed it belongs to.
         for (const [index, entry] of paneCharts.entries()) {
@@ -1279,19 +1279,34 @@ export default async function marketsView(ctx, container, feature) {
     }
     appearanceDialog?.close();
   }
+  function canonicalDrawingSymbol(symbol) {
+    const code = bareCode(symbol);
+    if (!code) return String(symbol || '');
+    return pairs.find(pair => bareCode(pair.symbol) === code)?.symbol
+      || (bareCode(snapshot.symbol) === code ? snapshot.symbol : code);
+  }
   function drawingStorageKey() {
-    return `yildirim.webDrawings.${snapshot.symbol || ''}|*`;
+    const symbol = canonicalDrawingSymbol(snapshot.symbol || snapshot.liveSymbol);
+    return `yildirim.webDrawings.${symbol}|*`;
   }
   function readLocalDrawings() {
     try {
       const key = drawingStorageKey();
+      const storageSymbol = canonicalDrawingSymbol(snapshot.liveSymbol || snapshot.symbol);
       let raw = localStorage.getItem(key);
-      if (raw === null && snapshot.symbol) {
-        // Migrate every old interval sheet once. Keep the originals as a backup;
-        // the canonical key (even when empty) prevents deleted drawings returning.
-        const prefix = `yildirim.webDrawings.${snapshot.symbol}|`;
+      if (raw === null && storageSymbol) {
+        // Migrate every old interval/provider sheet once. Keep the originals as
+        // backups; the canonical key (even when empty) prevents deleted drawings
+        // from returning when a pane switches provider or resolution.
+        const code = bareCode(storageSymbol);
+        const prefix = 'yildirim.webDrawings.';
         const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
-          .filter(k => k?.startsWith(prefix) && k !== key && !k.endsWith('.synced') && !k.endsWith('.pending')).sort();
+          .filter(k => {
+            if (!k?.startsWith(prefix) || k === key || k.endsWith('.synced') || k.endsWith('.pending') || k.endsWith('.migrationDeleted')) return false;
+            const stored = k.slice(prefix.length);
+            const separator = stored.lastIndexOf('|');
+            return separator >= 0 && bareCode(stored.slice(0, separator)) === code;
+          }).sort();
         const merged = [], known = new Set(), synced = new Set(), deleted = new Set();
         let pending = false;
         keys.forEach((oldKey, keyIndex) => {
@@ -1357,7 +1372,8 @@ export default async function marketsView(ctx, container, feature) {
   let drawingFetchVersion = 0;
   let drawingRefreshTimer = 0;
   function persistDrawings(list) {
-    const { symbol, interval } = snapshot;
+    const symbol = canonicalDrawingSymbol(snapshot.liveSymbol || snapshot.symbol);
+    const interval = snapshot.interval;
     const key = drawingStorageKey();
     pendingDrawings.set(key, list);
     try {
@@ -2012,6 +2028,22 @@ export default async function marketsView(ctx, container, feature) {
     return 'Minutes';
   };
   const INTERVAL_FAMILY_ORDER = ['Seconds', 'Minutes', 'Hours', 'Days'];
+  function sortIntervalItems(container) {
+    if (!container) return;
+    const rows = [...container.querySelectorAll('.chart-interval-item')];
+    rows.sort((a, b) => Number(starredIntervals.has(b.dataset.interval)) - Number(starredIntervals.has(a.dataset.interval))
+      || Number(a.dataset.order) - Number(b.dataset.order));
+    rows.forEach((row) => container.appendChild(row));
+  }
+  function sortIntervalFamilies(container) {
+    if (!container) return;
+    const sections = [...container.children].filter((child) => child.classList.contains('chart-interval-family'));
+    const hasStarred = (section) => [...section.querySelectorAll('.chart-interval-item')]
+      .some((item) => starredIntervals.has(item.dataset.interval));
+    sections.sort((a, b) => Number(hasStarred(b)) - Number(hasStarred(a))
+      || Number(a.dataset.order) - Number(b.dataset.order));
+    sections.forEach((section) => container.appendChild(section));
+  }
 
   /** The star, as a real glyph so the fill can animate. */
   const starGlyph = (starred) => {
@@ -2039,14 +2071,22 @@ export default async function marketsView(ctx, container, feature) {
     const current = focusedSnapshot();
     if (intervalDropdown) return;
     const families = new Map();
-    intervals.forEach((entry) => {
+    // Keep the seconds/minutes/hours/days groups, but raise groups with a saved
+    // favorite and put that favorite first within its family.
+    const orderedIntervals = intervals.slice().sort((a, b) =>
+      Number(starredIntervals.has(b.value)) - Number(starredIntervals.has(a.value)));
+    orderedIntervals.forEach((entry) => {
       const family = intervalFamily(entry);
       if (!families.has(family)) families.set(family, []);
       families.get(family).push(entry);
     });
-    const sections = INTERVAL_FAMILY_ORDER
+    const familyOrder = INTERVAL_FAMILY_ORDER
       .filter((family) => families.has(family))
-      .map((family) => el('section', { class: 'chart-interval-family' },
+      .sort((a, b) => Number(families.get(b).some((entry) => starredIntervals.has(entry.value)))
+        - Number(families.get(a).some((entry) => starredIntervals.has(entry.value)))
+        || INTERVAL_FAMILY_ORDER.indexOf(a) - INTERVAL_FAMILY_ORDER.indexOf(b));
+    const sections = familyOrder
+      .map((family) => el('section', { class: 'chart-interval-family', dataset: { order: String(INTERVAL_FAMILY_ORDER.indexOf(family)) } },
         el('div', { class: 'chart-interval-family__label' }, themedIcon('clock', 15),
           el('span', { text: family.toUpperCase() })),
         el('div', { class: 'chart-interval-family__items' },
@@ -2076,11 +2116,14 @@ export default async function marketsView(ctx, container, feature) {
                 star.setAttribute('aria-label', `${next ? 'Remove' : 'Add'} ${entry.label} ${next ? 'from' : 'to'} favourites`);
                 star.title = next ? 'Unstar timeframe' : 'Star timeframe';
                 star.classList.toggle('is-on', next);
+                sortIntervalItems(star.closest('.chart-interval-family__items'));
+                sortIntervalFamilies(star.closest('.chart-interval-list'));
                 renderIntervals();
               },
             }, starGlyph(starred));
             return el('div', {
               class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
+              dataset: { interval: String(entry.value), order: String(intervals.indexOf(entry)) },
               role: 'presentation',
             },
             el('button', {
@@ -2180,7 +2223,8 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   async function refreshDrawings() {
-    const { symbol, interval } = snapshot;
+    const symbol = canonicalDrawingSymbol(snapshot.liveSymbol || snapshot.symbol);
+    const interval = snapshot.interval;
     const key = drawingStorageKey();
     const version = ++drawingFetchVersion;
     if (!symbol || !interval || pendingDrawings.has(key)) return;
@@ -2544,6 +2588,13 @@ export default async function marketsView(ctx, container, feature) {
     return pane?.symbol ? `${bareCode(pane.symbol)} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
+  // Keep the provider-qualified symbol for API/drawing identity while painting
+  // only its bare code in the canvas legend. Apply this to the shared chart too;
+  // a provider-qualified feed symbol is not useful as visible chart chrome.
+  function chartSnapshotForPane(pane) {
+    return pane ? { ...pane, displaySymbol: pane.symbol ? bareCode(pane.symbol) : '' } : pane;
+  }
+
   /** The bare code of a symbol (`OANDA:XAUUSD` -> `XAUUSD`). */
   const bareCode = (symbol) => String(symbol || '').split(':').pop().replace(/^(?:HISTDATA|DUKASCOPY):/i, '').toUpperCase();
 
@@ -2627,7 +2678,7 @@ export default async function marketsView(ctx, container, feature) {
           status: 'Replay',
           timeframeLabel: `${labelForMinutes(minutes)} REPLAY`,
         };
-        entry.chart.update(entry.replaySnapshot);
+        entry.chart.update(chartSnapshotForPane(entry.replaySnapshot));
         entry.label.textContent = `${paneLabelText(entry.replaySnapshot, index)} · REPLAY`;
         entry.root.dataset.source = entry.replaySnapshot.symbol;
         entry.root.dataset.replay = 'true';
@@ -2644,18 +2695,23 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   // Per-pane drawing persistence so extra panes can be drawn on, not just pane 0.
-  function paneDrawingKey(pane) { return `yildirim.webDrawings.${pane?.symbol || ''}|*`; }
+  function paneDrawingKey(pane) {
+    const symbol = canonicalDrawingSymbol(pane?.liveSymbol || pane?.symbol);
+    return `yildirim.webDrawings.${symbol}|*`;
+  }
   function persistDrawingsForPane(pane, list) {
     const key = paneDrawingKey(pane);
+    const symbol = canonicalDrawingSymbol(pane?.liveSymbol || pane?.symbol);
+    const interval = pane?.interval;
     pendingDrawings.set(key, list);
     try { localStorage.setItem(key, JSON.stringify(list)); localStorage.setItem(`${key}.pending`, '1'); } catch {}
     window.clearTimeout(drawingSyncTimers.get(key));
     drawingSyncTimers.set(key, window.setTimeout(async () => {
       drawingSyncTimers.delete(key);
-      if (!pane?.symbol || !pane?.interval) return;
+      if (!symbol || !interval) return;
       const supported = list.filter((d) => chart.supportedSyncTools.has(d.tool));
       const previous = drawingSyncInFlight.get(key) || Promise.resolve();
-      const write = previous.catch(() => {}).then(() => api.put('/api/markets/drawings', { symbol: pane.symbol, interval: pane.interval, drawings: supported }));
+      const write = previous.catch(() => {}).then(() => api.put('/api/markets/drawings', { symbol, interval, drawings: supported }));
       drawingSyncInFlight.set(key, write);
       try {
         await write;
@@ -2671,12 +2727,13 @@ export default async function marketsView(ctx, container, feature) {
   }
   async function refreshDrawingsForPane(pane) {
     const key = paneDrawingKey(pane);
+    const symbol = canonicalDrawingSymbol(pane?.liveSymbol || pane?.symbol);
     const version = ++drawingFetchVersion;
-    if (!pane?.symbol || !pane?.interval || pendingDrawings.has(key)) return;
+    if (!symbol || !pane?.interval || pendingDrawings.has(key)) return;
     try {
-      const result = await api.get(`/api/markets/drawings${query({ symbol: pane.symbol, interval: pane.interval })}`);
+      const result = await api.get(`/api/markets/drawings${query({ symbol, interval: pane.interval })}`);
       if (!disposed && version === drawingFetchVersion && paneDrawingKey(pane) === key && !pendingDrawings.has(key) && Array.isArray(result.drawings)) {
-        const entry = [...paneCharts.values()].find(e => e.snapshot?.symbol === pane.symbol && e.snapshot?.interval === pane.interval);
+        const entry = [...paneCharts.values()].find(e => paneDrawingKey(e.snapshot) === key && e.snapshot?.interval === pane.interval);
         const local = (() => { try { const raw = localStorage.getItem(key); const arr = raw ? JSON.parse(raw) : []; return Array.isArray(arr) ? arr : []; } catch { return []; } })();
         const merged = (() => { const known = syncedIds(key); const byId = new Map(); (result.drawings || []).forEach((d) => { const cached = local.find(item => item.id === d.id); byId.set(d.id, { ...cached, ...d }); }); local.forEach((d) => { if (!byId.has(d.id) && (paneLayout.count > 1 || !chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d); }); return [...byId.values()]; })();
         // One sheet per instrument: in split view every pane of that symbol —
@@ -2696,9 +2753,14 @@ export default async function marketsView(ctx, container, feature) {
    */
   function applySymbolDrawings(symbol, list) {
     if (!symbol || !Array.isArray(list)) return;
-    if (snapshot.symbol === symbol) chart.setDrawings(list);
+    // The same instrument can enter through different providers (for example,
+    // the live OANDA feed and a DUKASCOPY replay). Hydration must use the same
+    // instrument identity as live mirroring, not the provider-qualified ticker.
+    const code = bareCode(symbol);
+    if (!code) return;
+    if (bareCode(snapshot.symbol) === code) chart.setDrawings(list);
     for (const entry of paneCharts.values()) {
-      if (entry.snapshot?.symbol === symbol) entry.chart.setDrawings(list);
+      if (bareCode(entry.snapshot?.symbol) === code) entry.chart.setDrawings(list);
     }
   }
   /** Replay one chart's sheet onto its siblings; the owner keeps its own copy. */
@@ -2893,7 +2955,7 @@ export default async function marketsView(ctx, container, feature) {
       const entry = ensurePane(index);
       const pane = payload.panes.find((item) => item.index === index);
       entry.label.textContent = paneLabelText(pane, index);
-      if (pane) { entry.snapshot = pane; entry.chart.update(pane); hydratePaneHidden(index, pane); refreshDrawingsForPane(pane); }
+      if (pane) { entry.snapshot = pane; entry.chart.update(chartSnapshotForPane(pane)); hydratePaneHidden(index, pane); refreshDrawingsForPane(pane); }
     }
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);
@@ -3092,7 +3154,7 @@ export default async function marketsView(ctx, container, feature) {
           entry.indicatorResults = [];
           entry.chart.setInsights(null);
           entry.snapshot = result.chart;
-          entry.chart.update(result.chart);
+          entry.chart.update(chartSnapshotForPane(result.chart));
           hydratePaneHidden(paneIndex, result.chart);
           scheduleInsights(150);
         }
@@ -3260,7 +3322,7 @@ export default async function marketsView(ctx, container, feature) {
     snapshot = { ...snapshot, ...payload, replay: Boolean(payload.replay), liveSymbol: payload.replay ? snapshot.liveSymbol : (payload.symbol || snapshot.liveSymbol) };
     if (focusedPane === 0 && payload.requestedBars) historySelect.value = String(payload.requestedBars);
     paintAlerts();
-    chart.update(snapshot);
+    chart.update(chartSnapshotForPane(snapshot));
     if (Array.isArray(payload.drawings)) renderDrawings(payload.drawings);
     else if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
     renderIntervals();
@@ -3297,7 +3359,7 @@ export default async function marketsView(ctx, container, feature) {
       insightGeneration += 1; entry.indicatorResults = []; entry.chart.setInsights(null);
     }
     entry.snapshot = { ...entry.snapshot, ...data };
-    entry.chart.update(entry.snapshot);
+    entry.chart.update(chartSnapshotForPane(entry.snapshot));
     entry.label.textContent = paneLabelText(entry.snapshot, data.index);
     if (focusedPane === data.index) {
       if (entry.snapshot.requestedBars) historySelect.value = String(entry.snapshot.requestedBars);
@@ -3326,7 +3388,7 @@ export default async function marketsView(ctx, container, feature) {
     }
     snapshot = { ...snapshot, ...data };
     if (focusedPane === 0 && data.requestedBars) historySelect.value = String(data.requestedBars);
-    chart.update(snapshot);
+    chart.update(chartSnapshotForPane(snapshot));
     if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
     paintAlerts();
     renderIntervals();
@@ -3427,6 +3489,6 @@ export default async function marketsView(ctx, container, feature) {
   if (ctx.params?.symbol) await openChart({ symbol: ctx.params.symbol }, ctx.params.interval);
   if (disposed) return dispose;
   await loadAlerts();
-  if (!disposed && snapshot.symbol) chart.update(snapshot);
+  if (!disposed && snapshot.symbol) chart.update(chartSnapshotForPane(snapshot));
   return dispose;
 }

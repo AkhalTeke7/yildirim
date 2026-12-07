@@ -178,7 +178,7 @@ const wait = () => new Promise((r) => setTimeout(r, 35));
   const source = await import('node:fs').then((fs) => fs.readFileSync(
     new URL('../../app/src/main/assets/remote/js/views/historical-backtest.js', import.meta.url), 'utf8'));
   assert.match(source, /const REPLAY_SEED_BARS = \d+;/, 'the seed window is a named constant');
-  assert.match(source, /bars = seed\.slice\(0, Math\.min\(seed\.length, REPLAY_SEED_BARS\)\);/,
+  assert.match(source, /bars = seed\.slice\(0, REPLAY_SEED_BARS\);/,
     'opening a replay keeps only the leading bars, so it starts at the chosen date');
 
   const {REPLAY_SEED_BARS} = await import('../../app/src/main/assets/remote/js/views/historical-backtest.js');
@@ -221,8 +221,8 @@ const wait = () => new Promise((r) => setTimeout(r, 35));
   const fs = await import('node:fs');
   const styles = fs.readFileSync(new URL('../../app/src/main/assets/remote/styles/dossier.css', import.meta.url), 'utf8');
   const block = styles.split('.chart-pinned-tools {')[1].split('}')[0];
-  assert.match(block, /background: var\(--panel\);/, 'the palette sits on the menu surface');
-  assert.match(block, /border: 1px solid var\(--line-strong\);/, 'with the menu border');
+  assert.match(block, /background: var\(--toolbar-bg\);/, 'the palette uses the shared toolbar surface token');
+  assert.match(block, /border: 1px solid var\(--toolbar-border\);/, 'with the shared toolbar border token');
   assert.doesNotMatch(block, /rgba\(12, 13, 16/, 'and is no longer a hard-coded dark strip');
   assert.doesNotMatch(styles, /\.chart-pinned-tool__label/, 'the floating chips are icon-only');
   assert.match(styles, /\.chart-pinned-tool__action \{[^}]*width: 32px; height: 32px;/s,
@@ -230,9 +230,14 @@ const wait = () => new Promise((r) => setTimeout(r, 35));
 
   const markets = fs.readFileSync(new URL('../../app/src/main/assets/remote/js/views/markets.js', import.meta.url), 'utf8');
   assert.doesNotMatch(markets, /chart-pinned-tool__label/, 'the chip markup renders no tool name');
-  assert.match(markets, /const PINNED_LEFT_PX = 10;/, 'the palette stays glued to the left');
-  assert.match(markets, /pinnedDrag = \{ id: event\.pointerId, y: event\.clientY, top: box\.top \};/,
-    'and the drag only tracks the Y axis');
+  assert.match(markets, /const PINNED_POS_KEY = 'yildirim.chart.pinnedToolsPosition';/,
+    'the palette position is persisted');
+  assert.match(markets, /JSON\.stringify\(\{ left: pinnedToolsContainer\.style\.left, top: pinnedToolsContainer\.style\.top \}\)/,
+    'both axes are saved');
+  assert.match(markets, /left: box\.left - root\.left,[\s\S]*top: box\.top - root\.top,/,
+    'a drag starts from the palette position relative to the chart');
+  assert.match(markets, /const maxX = Math\.max\(0, chartRoot\.clientWidth - pinnedToolsContainer\.offsetWidth\);[\s\S]*const maxY = Math\.max\(0, chartRoot\.clientHeight - pinnedToolsContainer\.offsetHeight\);/,
+    'both axes are clamped to the plot');
 }
 
 console.log('OK — menu clicks survive, time alert path intact, replay starts at its date, line styles stay canvas-safe, a bad frame cannot leak the plot clip, the style control keeps its width, palette wears the menu surface');

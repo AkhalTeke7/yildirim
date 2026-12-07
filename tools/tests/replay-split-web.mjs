@@ -128,7 +128,9 @@ await new Promise((r) => setTimeout(r, 60));
 assert(askedMinutes.includes(5), 'the pane asked the replay for its own interval');
 assert.equal(showsReplay(1), true, 'the extra pane shows the replay’s moment, not today');
 assert.match(paneLabel(1), /DUKASCOPY:XAUUSD.*REPLAY/, 'the pane names the actual source, without a duplicate label');
-assert(textsOn(1).includes('DUKASCOPY:XAUUSD'), 'canvas names the replay provider');
+assert(textsOn(1).includes('XAUUSD'), 'the canvas legend shows the bare instrument code');
+assert(!textsOn(1).some((text) => text.includes('DUKASCOPY:')),
+  'the provider-qualified replay symbol stays an identity, not visible legend text');
 await new Promise(r => setTimeout(r, 1200));
 assert(runs.some(b => b.replay && b.symbol === 'DUKASCOPY:XAUUSD' && b.interval === '1' && b.candles.every(c => c.c > 4000)), 'primary study uses revealed history');
 assert(runs.some(b => b.replay && b.paneIndex === 1 && b.interval === '5' && b.candles.every(c => c.c > 4000)), 'extra study uses its own aggregated revealed tape');
@@ -155,3 +157,4 @@ assert.doesNotMatch(paneLabel(1), /REPLAY/, 'the marker is gone with the replay'
 
 dispose();
 console.log('OK — a replay in split view reveals the same moment on every pane, at each pane’s own timeframe');
+dom.window.close();

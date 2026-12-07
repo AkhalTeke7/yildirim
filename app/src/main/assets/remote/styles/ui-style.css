@@ -98,12 +98,61 @@
 .send-journal__capture-head svg { box-sizing:content-box; padding:7px; border-radius:40%; background:#141806; color:#cdff57; }
 .send-journal__capture-head span { font-size:11px; opacity:.5; }
 .send-journal__capture-card :is(.field__label,.send-journal__hint) { color:inherit; opacity:.75; }
-.send-journal__capture-card .chip,.b-send-card--lime .journal-view-picker button { border-radius:999px; border:1px solid rgba(0,0,0,.24); color:inherit; background:rgba(0,0,0,.08); }
+.send-journal__capture-card .chip { border-radius:999px; border:1px solid rgba(0,0,0,.24); color:inherit; background:rgba(0,0,0,.08); }
 .send-journal__capture-card .chip--active { background:#141806; color:#deff62; }
 .journal-view-picker { display:grid; justify-items:start; gap:8px; min-width:0; margin-top:10px; }
 .journal-view-picker__controls { display:flex; flex-wrap:wrap; gap:6px; }
 .journal-view-picker__controls:empty,.journal-view-picker small:empty,.journal-view-picker [hidden] { display:none !important; }
-.journal-view-picker button,.journal-view-picker select { color:inherit; background:transparent; border:1px solid currentColor; border-radius:999px; font:inherit; padding:7px 12px; cursor:pointer; }
-.journal-view-picker__chart { width:100%; height:clamp(160px,32vh,300px); min-height:0; overflow:hidden; position:relative; border-radius:12px; }
+.journal-view-picker__action,
+.journal-view-picker__timeframe,
+.journal-view-picker__remove {
+  box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;
+  min-height:44px; min-width:0; margin:0; padding:9px 14px;
+  font:inherit; line-height:1.2; cursor:pointer; transition:background-color .16s, border-color .16s, transform .16s;
+}
+.journal-view-picker__timeframe { border-style:solid; }
+.journal-view-picker__action:disabled,.journal-view-picker__remove:disabled { cursor:not-allowed; opacity:.55; }
+.journal-view-picker :is(.journal-view-picker__action,.journal-view-picker__timeframe,.journal-view-picker__remove):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
+/* Classic web: crisp, squared controls in the mono instrument typeface. */
+.send-journal__capture-card .journal-view-picker__action,
+.send-journal__capture-card .journal-view-picker__timeframe,
+.send-journal__capture-card .journal-view-picker__remove {
+  border:1px solid rgba(20,24,6,.3); border-radius:7px; background:rgba(20,24,6,.07); color:#141806;
+  font:600 10px/1.2 'JetBrains Mono',monospace; letter-spacing:.07em; text-transform:uppercase;
+}
+.send-journal__capture-card .journal-view-picker__action--primary { border-color:#141806; background:#141806; color:#deff62; }
+.send-journal__capture-card .journal-view-picker__action--cancel { background:transparent; color:#141806; }
+.send-journal__capture-card .journal-view-picker__timeframe { color:#141806; background-color:#efffae; color-scheme:light; }
+.send-journal__capture-card .journal-view-picker__timeframe option { background:#141806; color:#deff62; }
+.send-journal__capture-card .journal-view-picker__remove { border-style:dashed; }
+.send-journal__capture-card .journal-view-picker__action:not(:disabled):hover,
+.send-journal__capture-card .journal-view-picker__remove:not(:disabled):hover { border-color:#141806; background-color:rgba(20,24,6,.14); }
+.send-journal__capture-card .journal-view-picker__action--primary:not(:disabled):hover { background:#252c0b; color:#deff62; }
+
+/* Bento web: softer pill actions, still locked to the lime card's dark ink. */
+.b-send-card--lime .journal-view-picker__action,
+.b-send-card--lime .journal-view-picker__timeframe,
+.b-send-card--lime .journal-view-picker__remove {
+  border:1px solid rgba(20,24,6,.28); border-radius:999px; background:rgba(20,24,6,.08); color:#141806;
+  font:700 12px/1.2 'Space Grotesk',Inter,sans-serif;
+}
+.b-send-card--lime .journal-view-picker__action--primary { border-color:#141806; background:#141806; color:#deff62; }
+.b-send-card--lime .journal-view-picker__action--cancel { background:rgba(20,24,6,.035); color:#141806; }
+.b-send-card--lime .journal-view-picker__timeframe { color:#141806; background-color:#f3ffc4; color-scheme:light; }
+.b-send-card--lime .journal-view-picker__timeframe option { background:#141806; color:#deff62; }
+.b-send-card--lime .journal-view-picker__remove { border-style:dashed; }
+.b-send-card--lime .journal-view-picker__action:not(:disabled):hover,
+.b-send-card--lime .journal-view-picker__remove:not(:disabled):hover { border-color:#141806; background-color:rgba(20,24,6,.16); }
+.b-send-card--lime .journal-view-picker__action--primary:not(:disabled):hover { background:#252c0b; color:#deff62; }
+@media (max-width:480px) {
+  .journal-view-picker { width:100%; }
+  .journal-view-picker__controls { width:100%; }
+  .journal-view-picker__controls--actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .journal-view-picker__controls--actions .journal-view-picker__timeframe { grid-column:1/-1; width:100%; }
+  .journal-view-picker__controls--actions .journal-view-picker__action { width:100%; }
+  .journal-view-picker__controls--views .journal-view-picker__remove { flex:1 1 auto; }
+}
+.journal-view-picker__chart { width:100%; height:clamp(160px,calc(32vh / var(--ui-zoom, 1)),300px); min-height:0; overflow:hidden; position:relative; border-radius:12px; }
 .journal-view-picker__chart canvas { inset:0; }
 .journal-view-picker__chart button { display:none; }

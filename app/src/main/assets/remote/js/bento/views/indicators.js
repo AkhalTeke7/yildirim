@@ -336,9 +336,9 @@ export default async function indicatorsView(ctx) {
               onInput: (value) => { draftSettings[spec.id] = value; } })));
         }
         const help = indicatorInputHelp(spec);
-        if (help) controls.at(-1).append(el('button', { type: 'button', class: 'b-indicator-help',
+        if (help) controls[controls.length - 1].append(el('button', { type: 'button', class: 'b-indicator-help',
           title: help, 'data-tip': help, 'aria-label': `About ${title}` }, '?'));
-        controls.at(-1).dataset.settingsGroup = spec.group || 'Inputs';
+        controls[controls.length - 1].dataset.settingsGroup = spec.group || 'Inputs';
       }
       // Preserve values for declarations this interpreter cannot yet describe.
       for (const [key, value] of Object.entries(draftSettings)) {

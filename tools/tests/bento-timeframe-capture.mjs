@@ -150,9 +150,11 @@ const captureCard = second.panel.querySelector('.b-send-card--lime');
 const viewAction = (name) => [...captureCard.querySelectorAll('button')].find(b => b.textContent === name);
 viewAction('Capture views').click();
 await wait(100);
+assert(captureCard.querySelector('.journal-view-picker__timeframe'), 'Bento timeframe selector has the explicit contrast style');
 window.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,AQ==';
 viewAction('Add view').click();
-viewAction('Done').click();
+assert(viewAction('Cancel').classList.contains('journal-view-picker__action--cancel'), 'Bento picker exits through its secondary Cancel action');
+viewAction('Cancel').click();
 const secondChip = [...second.panel.querySelectorAll('.b-chip, button')]
   .find((n) => n.textContent.trim() === '30M');
 assert(secondChip, 'the 30M chip renders in the second sheet');

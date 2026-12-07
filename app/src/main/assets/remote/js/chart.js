@@ -11,7 +11,7 @@ import { DrawingHistory, sameDrawings } from './drawing/history.js';
 import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
 import { positionTrace } from './drawing/position-trace.js';
 import { tableLayout } from './pine-table-layout.js';
-import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
+import { candleCountdown, candleCountdownDelay, snapshotIntervalMs } from './candle-countdown.js';
 import { REPLAY_STEP_MS, replayFrame } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
@@ -992,6 +992,20 @@ function buildDrawing(kind, a, b) {
     return best;
   }
 
+  // A time-space rectangle may occupy less than one screen pixel after it is
+  // mirrored onto a coarser timeframe. Keep a small on-screen footprint so the
+  // shared drawing remains visible and its outline does not collapse to a dot.
+  const MIN_VISIBLE_RECT_WIDTH = 4;
+  function rectXBounds(d) {
+    const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
+    let left = Math.min(x1, x2), right = Math.max(x1, x2);
+    if (!Number.isFinite(left) || !Number.isFinite(right) || right - left >= MIN_VISIBLE_RECT_WIDTH) return { left, right };
+    const center = (left + right) / 2;
+    left = center - MIN_VISIBLE_RECT_WIDTH / 2;
+    right = center + MIN_VISIBLE_RECT_WIDTH / 2;
+    return { left, right };
+  }
+
   /**
    * The whole top/bottom/left/right edge of a rectangle under the pointer — the
    * same finger-sized drag target the position bands get, in any state and not
@@ -1004,8 +1018,7 @@ function buildDrawing(kind, a, b) {
     let bestDistance = tolerance;
     for (const d of drawings.slice().reverse()) {
       if (!selectedIds.has(d.id) || d.locked || d.tool !== 'rect') continue;
-      const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
-      const left = Math.min(x1, x2), right = Math.max(x1, x2);
+      const { left, right } = rectXBounds(d);
       const y1 = geometry.yAt(d.p1), y2 = geometry.yAt(d.p2);
       const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
       // Which edges are within reach on each axis. A point near a corner is
@@ -1199,7 +1212,9 @@ function buildDrawing(kind, a, b) {
     const contains = (left, right, top, bottom) =>
       x >= Math.min(left, right) && x <= Math.max(left, right) && y >= Math.min(top, bottom) && y <= Math.max(top, bottom);
     for (const d of [...drawings].reverse()) {
-      if (d.tool === 'rect' && contains(xOfTime(d.t1), xOfTime(d.t2), yAt(d.p1), yAt(d.p2))) return boxOf(d);
+      if (d.tool !== 'rect') continue;
+      const { left, right } = rectXBounds(d);
+      if (contains(left, right, yAt(d.p1), yAt(d.p2))) return boxOf(d);
     }
     for (const box of [...(insights.boxes || [])].reverse()) {
       const right = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8 ? plot.right : xOfTime(box.rightTime);
@@ -1404,6 +1419,18 @@ function buildDrawing(kind, a, b) {
         };
         canvas.focus({ preventScroll: true });
         canvas.style.cursor = editable ? 'move' : 'grab';
+        schedule();
+        return;
+      }
+      // Indicator boxes are not drawings, so they have no selection pass. Keep
+      // their own hit target actionable: a deliberate tap opens the same object
+      // menu as a drawn box, while pointermove still turns a drag into a pan.
+      const box = boxAtPoint(p.x, p.y);
+      const level = levelAtPoint(p.x, p.y);
+      if (box || level) {
+        const target = box || level;
+        gesture = { mode: 'pick', x: p.x, y: p.y, locked: !!target.locked, pressed: target.id, box, level };
+        canvas.style.cursor = 'grab';
         schedule();
         return;
       }
@@ -1804,7 +1831,7 @@ function buildDrawing(kind, a, b) {
         distance = Math.min(distanceToSegment(x, y, x1, y1, x2, y2),
           distanceToSegment(x, y, x1, y1 + offset, x2, y2 + offset));
       } else if (d.tool === 'rect') {
-        const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+        const { left, right } = rectXBounds(d);
         const top = Math.min(y1, y2); const bottom = Math.max(y1, y2);
         distance = x >= left && x <= right && y >= top && y <= bottom ? 0 : Math.min(
           distanceToSegment(x, y, left, top, right, top),
@@ -1911,13 +1938,14 @@ function buildDrawing(kind, a, b) {
     if (countdownTimer != null) window.clearTimeout(countdownTimer);
     countdownTimer = null;
     const last = snapshot.candles?.[snapshot.candles.length - 1];
-    if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay ||
-        !candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now())) return;
+    if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay) return;
+    const delay = candleCountdownDelay(last?.t, snapshotIntervalMs(snapshot), Date.now());
+    if (delay == null) return;
     countdownTimer = window.setTimeout(() => {
       countdownTimer = null;
       schedule();
       refreshCountdownTimer();
-    }, 1000 - Date.now() % 1000);
+    }, delay);
   }
   const onVisibilityChange = () => { refreshCountdownTimer(); schedule(); };
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -2086,6 +2114,10 @@ function buildDrawing(kind, a, b) {
       noteMarker.hidden = true;
       geometry = null;
       watermark(width, height, snapshot.status || 'Waiting for candles…');
+      // Keep the requested instrument and interval visible while an empty pane
+      // is loading; otherwise a newly opened split pane is indistinguishable
+      // from an unconfigured cell until its first candle arrives.
+      drawLegend(width);
       return;
     }
     clampOffset();
@@ -2112,7 +2144,7 @@ function buildDrawing(kind, a, b) {
     ctx.save();
     try {
       drawInsightBackgrounds();
-      const last = snapshot.candles.at(-1);
+      const last = snapshot.candles[snapshot.candles.length - 1];
       const forming = last && revealRunning() ? replayFrame(last, (window.performance.now() - revealStarted) / revealDuration) : last;
       if (snapshot.replay && end === total() && forming) candles[candles.length - 1] = forming;
       const liveClose = snapshot.replay ? forming?.c : liveTransition.value(window.performance.now());
@@ -2400,14 +2432,16 @@ function buildDrawing(kind, a, b) {
           ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
-        case 'rect':
+        case 'rect': {
+          const { left, right } = rectXBounds(d);
+          const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
           ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.16;
           ctx.fillStyle = d.fillColor || d.color || style.accent;
-          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          ctx.fillRect(left, top, right - left, bottom - top);
           ctx.fillStyle = d.color || style.accent;
           ctx.globalAlpha = 0.95;
           ctx.setLineDash(dashOf(d.dash));
-          ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          ctx.strokeRect(left, top, right - left, bottom - top);
           ctx.setLineDash([]);
           // Optional equilibrium line through the middle of the box, in three
           // dash styles — the bit an FVG or a range actually wants marked.
@@ -2417,12 +2451,13 @@ function buildDrawing(kind, a, b) {
             ctx.globalAlpha = 0.85;
             ctx.setLineDash(midLineDash(d.midLine));
             ctx.beginPath();
-            ctx.moveTo(Math.min(x1, x2), midY);
-            ctx.lineTo(Math.max(x1, x2), midY);
+            ctx.moveTo(left, midY);
+            ctx.lineTo(right, midY);
             ctx.stroke();
             ctx.restore();
           }
           break;
+        }
         case 'ellipse':
           ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(1, Math.abs(x2 - x1) / 2), Math.max(1, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
           if (d.fillOpacity > 0) {
@@ -2783,7 +2818,7 @@ function buildDrawing(kind, a, b) {
     ctx.textBaseline = 'top';
     ctx.fillStyle = style.legendTitle;
     ctx.font = font(13, 700);
-    const title = snapshot.symbol || '\u2014';
+    const title = snapshot.displaySymbol || snapshot.symbol || '\u2014';
     ctx.fillText(title, 14, 11);
     const titleWidth = ctx.measureText(title).width;
     ctx.fillStyle = style.legendLabel;
@@ -2939,7 +2974,7 @@ function buildDrawing(kind, a, b) {
   schedule();
   return {
     update(next) {
-      const previousTail = snapshot.replay ? snapshot.candles?.at(-1)?.t : null;
+      const previousTail = snapshot.replay ? snapshot.candles?.[snapshot.candles.length - 1]?.t : null;
       const symbolChanged = next && next.symbol !== snapshot.symbol;
       const changed = next && (symbolChanged || next.interval !== snapshot.interval);
       if (changed) {
@@ -2956,7 +2991,7 @@ function buildDrawing(kind, a, b) {
         onHover?.(null);
       }
       snapshot = next || snapshot;
-      const tailTime = snapshot.candles?.at(-1)?.t;
+      const tailTime = snapshot.candles?.[snapshot.candles.length - 1]?.t;
       if (!snapshot.replay || changed || previousTail == null || tailTime < previousTail) revealStarted = -Infinity;
       else if (tailTime > previousTail) {
         revealStarted = window.performance.now();

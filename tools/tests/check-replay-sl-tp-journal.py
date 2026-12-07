@@ -50,7 +50,11 @@ assert "val legendBar = (if (replaying) replayCandles else chart.candles).lastOr
 
 # 2. Phone JournalCaptureService & SendToJournalSheet: FX precision, replay trace, signed EXPIRED.
 assert "capture.symbol.substringAfter(':')" in capture_service
-assert "if (isReplayCapture) renderReplayOrFallback()" in capture_service
+assert 'val isReplayCapture = capture.journal.equals("backtest", ignoreCase = true) ||' in capture_service
+assert 'capture.timeframeLabel.contains("REPLAY", ignoreCase = true)' in capture_service
+assert 'val sourceCandles = journalPane?.snapshot?.candles ?: if (replaying) replayCandles else chart.candles' in markets_screen
+assert 'chartSnapshot = journalChartSnapshot' in markets_screen
+assert 'candles = capture.candles' in capture_service
 assert "(verdict.rMultiple ?: 0.0) < 0.0 -> \"LOSS\"" in capture_service
 assert "val isReplay = journalSel.equals(\"backtest\", ignoreCase = true)" in send_sheet
 
@@ -65,7 +69,7 @@ assert routes.count("JournalResolver.settleBacktestBars(") >= 2, "Server history
 # 4. Web chart, Markets replay wiring, Send-to-Journal precision & Journal +/- PnL.
 assert r"interval.match(/^(\d+)M?$/)" in web_chart, "Web chart must parse 45M as minutes, not NaN"
 assert "const traceEnd = snapshot.replay ? undefined : d.t2;" in web_chart
-assert "function snapshotForJournal(replayFlag)" in web_markets
+assert "function snapshotForJournal(source)" in web_markets
 assert "formatJournalPrice(value, snapshot?.precision)" in web_send
 assert "Number(verdict.rMultiple) < 0 ? 'LOSS'" in web_send
 assert "num > 0 ? `+${text}`" in web_journal

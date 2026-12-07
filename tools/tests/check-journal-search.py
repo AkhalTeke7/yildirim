@@ -49,8 +49,10 @@ for label in ["'Pair'", "'Outcome'", "'Direction'", "'Strategy'", "'From'", "'To
 assert "'best'" in web and "'worst'" in web and "'oldest'" in web, (
     "the list can be read by result as well as by date"
 )
-assert "countLabel.textContent" in web and "of ${trades.length}" in web, (
-    "the reader is told how many dossiers the filters left"
+assert "function scopedTrades()" in web, "the journal scope is counted separately from all trades"
+assert "const scopedTotal = scopedTrades().length;" in web
+assert "countLabel.textContent = t(scopedTotal ? `${rows.length} of ${scopedTotal}` : '')" in web, (
+    "the reader is told how many dossiers remain in the selected journal after filters"
 )
 assert ".journal-filters__grid {" in styles and ".journal-filters__foot {" in styles, (
     "the bar is styled, and wraps rather than squeezing seven controls onto one line"

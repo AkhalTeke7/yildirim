@@ -33,8 +33,12 @@ export function createColorPicker({ value, label, variant = 'classic', onChange,
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = `color-picker-trigger color-picker-trigger--${variant}`;
-  trigger.setAttribute('aria-label', `Choose ${label.toLowerCase()} colour`);
-  trigger.title = `Choose ${label.toLowerCase()} colour`;
+  const labelText = String(label || '').trim().toLowerCase();
+  const triggerLabel = /\bcolou?r\b/.test(labelText)
+    ? `Choose ${labelText}`
+    : `Choose ${labelText} colour`;
+  trigger.setAttribute('aria-label', triggerLabel);
+  trigger.title = triggerLabel;
   const paintTrigger = (hex) => {
     trigger.style.setProperty('--picker-swatch', validHex(hex) ? hex : '#000000');
     trigger.innerHTML = '<span aria-hidden="true"></span>';

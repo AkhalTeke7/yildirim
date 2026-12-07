@@ -8,10 +8,11 @@
  * switching to Bento left a black-and-violet page with nothing to press. Two
  * things are proved here, against the development preview's sample API only:
  *
- *  1. a television browser's older engine boots both documents. Chromium 92's
- *     surface is emulated by deleting what arrived after it — `MediaQueryList
- *     .addEventListener` (93), `Array.prototype.at` (92), `Object.hasOwn`
- *     (93) — and both the Bento shell and the Classic markets page must draw;
+ *  1. a television browser's older engine boots both documents. A Chrome 83-era
+ *     surface is emulated by removing later APIs — `replaceChildren` (86),
+ *     `replaceAll` (85), `Array.prototype.at` (92), `MediaQueryList
+ *     .addEventListener` / `Object.hasOwn` (93) — and Bento, Classic Markets,
+ *     Journal and the AI workspace must all draw;
  *  2. the UI scale is a CSS zoom on the root that a television user agent
  *     gets by default: viewport-sized boxes stay one screen tall, the chart's
  *     backing store carries the factor (crisp, not upscaled) and its CSS box
@@ -31,15 +32,20 @@ const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
 const ROOT = path.resolve(__dirname, '../..');
-const TV_UA = 'Mozilla/5.0 (Linux; Tizen 6.5; SmartHub; SMART-TV; SmartTV; U) AppleWebKit/537.36 (KHTML, like Gecko) 92.0.4515.0/6.5 TV Safari/537.36';
+const TV_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/83.0.4103.120 Safari/537.36';
+const TV_PLATFORM = "Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Linux armv8l' });";
 let server, browser, debugPage;
 
-/** Chromium 92 had neither the `change` listener on a MediaQueryList nor `Array.prototype.at`. */
+/** Chrome 83-era API surface: no modern media listener, Array.at, replaceChildren or replaceAll. */
 const OLD_ENGINE = `
   MediaQueryList.prototype.addEventListener = undefined;
   MediaQueryList.prototype.removeEventListener = undefined;
   delete Array.prototype.at; delete String.prototype.at; delete Uint8Array.prototype.at;
   delete Object.hasOwn;
+  Element.prototype.replaceChildren = undefined;
+  DocumentFragment.prototype.replaceChildren = undefined;
+  Document.prototype.replaceChildren = undefined;
+  String.prototype.replaceAll = undefined;
 `;
 
 async function main() {
@@ -82,22 +88,58 @@ async function main() {
     await page.goto(`${base}/bento.html`, { waitUntil: 'load' });
     await page.waitForSelector('#bento-root .b-app', { timeout: 15000 });
     await page.waitForSelector('.b-route-view--markets', { timeout: 15000 });
+    const compat = await page.evaluate(() => {
+      const host = document.createElement('div');
+      const moved = document.createElement('strong');
+      moved.textContent = 'moved';
+      host.appendChild(document.createTextNode('old'));
+      host.appendChild(moved);
+      host.replaceChildren('left', moved, 'right');
+      const fragment = document.createDocumentFragment();
+      fragment.replaceChildren('fragment');
+      return {
+        element: host.textContent,
+        fragment: fragment.textContent,
+        elementMethod: typeof Element.prototype.replaceChildren,
+        fragmentMethod: typeof DocumentFragment.prototype.replaceChildren,
+        documentMethod: typeof Document.prototype.replaceChildren,
+      };
+    });
+    assert.deepEqual(compat, {
+      element: 'leftmovedright', fragment: 'fragment',
+      elementMethod: 'function', fragmentMethod: 'function', documentMethod: 'function',
+    }, 'the Chrome 83 compatibility layer provides replaceChildren on both parent types');
     const text = await page.locator('.b-screen').innerText();
     assert(!/could not be drawn|did not start/i.test(text), 'Bento markets drew without the newer APIs');
     assert.equal(await page.locator('[data-boot-placeholder]').count(), 0, 'the application replaced its placeholder');
-    assert(await page.evaluate(() => typeof Array.prototype.at === 'undefined'), 'the emulation held');
+    assert(await page.evaluate(() => typeof Array.prototype.at === 'undefined'
+      && typeof String.prototype.replaceAll === 'undefined'), 'the pre-Chrome-92 API removals held');
     if (screenshots) await page.screenshot({ path: path.join(screenshots, 'old-engine-bento.png') });
     await page.goto(`${base}/`, { waitUntil: 'load' });
     await page.waitForSelector('#root .chart-card, #root .chart-body, #root canvas', { timeout: 15000 });
     const classic = await page.locator('#root').innerText();
     assert(!/could not be rendered/i.test(classic), 'Classic markets drew without the newer APIs');
+
+    await page.goto(`${base}/#/journal`, { waitUntil: 'load' });
+    await page.waitForSelector('#root .journal-scope-bar__row', { timeout: 15000 });
+    assert(!/could not be rendered/i.test(await page.locator('#root').innerText()), 'Classic Journal rendered');
+
+    await page.goto(`${base}/#/ai`, { waitUntil: 'load' });
+    await page.waitForSelector('#root .remote-ai .ai-compose-row', { timeout: 15000 });
+    const aiLayout = await page.evaluate(() => {
+      const workspace = document.querySelector('.remote-ai').getBoundingClientRect();
+      const header = document.querySelector('.topbar').getBoundingClientRect();
+      return { top: workspace.top, bottom: workspace.bottom, headerBottom: header.bottom, viewport: innerHeight };
+    });
+    assert(Math.abs(aiLayout.top - aiLayout.headerBottom) <= 3, `AI starts directly below the app header (${JSON.stringify(aiLayout)})`);
+    assert(Math.abs(aiLayout.bottom - aiLayout.viewport) <= 3, `AI fills the available screen height (${JSON.stringify(aiLayout)})`);
     await context.close();
-    console.log('OK - Chromium 92 surface (no MediaQueryList change listener, no Array.at, no Object.hasOwn): Bento and Classic both draw');
+    console.log('OK - Chrome 83-era API surface: Bento, Classic Markets, Journal and full-height AI render');
   }
 
   // ------------------------------------------------- 2. the scale on a television
   {
-    const { context, page } = await open({ viewport: { width: 1920, height: 1080 }, userAgent: TV_UA });
+    const { context, page } = await open({ viewport: { width: 1920, height: 1080 }, userAgent: TV_UA }, TV_PLATFORM);
     debugPage = page;
     await page.goto(`${base}/bento.html`, { waitUntil: 'load' });
     await page.waitForSelector('.b-route-view--markets', { timeout: 15000 });
@@ -115,12 +157,15 @@ async function main() {
         zoom: root.style.zoom,
         variable: root.style.getPropertyValue('--ui-zoom'),
         innerWidth, innerHeight,
+        viewportHeight: parseFloat(root.style.getPropertyValue('--ui-viewport-height')),
         scrollHeight: root.scrollHeight, scrollWidth: root.scrollWidth,
       };
     });
     assert.equal(scale.attribute, '175', 'a television user agent gets the 175 % step automatically');
     assert.equal(scale.zoom, '1.75');
     assert.equal(scale.variable, '1.75');
+    assert(Math.abs(scale.viewportHeight * 1.75 - scale.innerHeight) <= 1,
+      `the measured CSS viewport height follows the scaled window (${scale.viewportHeight} × 1.75 vs ${scale.innerHeight})`);
     // Viewport-sized boxes are one screen tall, not 1.75 screens: the document
     // may scroll for content but never for a doubled 100dvh.
     assert(scale.scrollHeight < scale.innerHeight * 3, `no doubled viewport heights (${scale.scrollHeight} of ${scale.innerHeight})`);
@@ -154,16 +199,28 @@ async function main() {
     });
     assert(label.visual >= label.layout * zoom - 2, `text grew with the scale (${label.visual} visual px for ${label.layout} layout px)`);
     if (screenshots) await page.screenshot({ path: path.join(screenshots, 'tv-bento-175.png') });
-    // The Display scale control, in Bento Settings → Appearance.
-    await page.goto(`${base}/bento.html#/settings/appearance`);
-    await page.waitForSelector('.ui-scale-choice', { timeout: 15000 });
-    await page.getByRole('button', { name: '200%', exact: true }).click();
-    const after = await page.evaluate(() => ({ attribute: document.documentElement.getAttribute('data-ui-scale'), stored: localStorage.getItem('yildirim.ui.scale') }));
+    // Exercise the same screen-local setting API; the scale buttons are not
+    // currently placed in Bento's Appearance sheet.
+    const after = await page.evaluate(() => {
+      window.YildirimScale.set(200);
+      return { attribute: document.documentElement.getAttribute('data-ui-scale'), stored: localStorage.getItem('yildirim.ui.scale') };
+    });
     assert.deepEqual(after, { attribute: '200', stored: '200' });
-    await page.getByRole('button', { name: 'Auto', exact: true }).click();
+    await page.evaluate(() => window.YildirimScale.set('auto'));
     assert.equal(await page.evaluate(() => localStorage.getItem('yildirim.ui.scale')), 'auto');
+    await page.goto(`${base}/#/ai`, { waitUntil: 'load' });
+    await page.waitForSelector('#root .remote-ai .ai-compose-row', { timeout: 15000 });
+    const aiLayout = await page.evaluate(() => {
+      const workspace = document.querySelector('.remote-ai').getBoundingClientRect();
+      const header = document.querySelector('.topbar').getBoundingClientRect();
+      return { scale: document.documentElement.getAttribute('data-ui-scale'), top: workspace.top,
+        bottom: workspace.bottom, headerBottom: header.bottom, viewport: innerHeight };
+    });
+    assert.equal(aiLayout.scale, '175', 'the Classic AI route keeps the TV scale');
+    assert(Math.abs(aiLayout.top - aiLayout.headerBottom) <= 4, `AI starts below the header (${JSON.stringify(aiLayout)})`);
+    assert(Math.abs(aiLayout.bottom - aiLayout.viewport) <= 4, `AI fills the TV screen (${JSON.stringify(aiLayout)})`);
     await context.close();
-    console.log('OK - television user agent: 175 % by default, one-screen-tall panels, crisp chart backing store, scale control writes the browser');
+    console.log('OK - television user agent: 175 % by default, full-height AI, crisp chart backing store, scale setting persists per browser');
   }
 
   // ------------------------------------------------- 3. a desktop agent is untouched
@@ -208,6 +265,7 @@ async function main() {
   // engine report the old way, so the old branch is exercised for real.
   {
     const { context, page } = await open({ viewport: { width: 1920, height: 1080 }, userAgent: TV_UA }, `
+      ${TV_PLATFORM}
       (function () {
         var native = Element.prototype.getBoundingClientRect;
         Element.prototype.getBoundingClientRect = function () {

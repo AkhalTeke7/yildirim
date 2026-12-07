@@ -96,14 +96,15 @@ assert "Box(Modifier.weight(1f)) { columnScope.content() }" in native_design
 assert "fun BentoChartWorkspace(" in classic_chart
 assert "MarketCard(" in classic_chart and "actions = viewModel.chartActions" in classic_chart
 assert "enum class ChartCommand" in classic_chart
-assert "LaunchedEffect(actions)" in classic_chart
+assert "LaunchedEffect(actions, market.symbol)" in classic_chart
+assert "actions.collect { action ->" in classic_chart
 assert "BentoChartWorkspace(" in native_trade
 assert "ChartCommand.ARM_ALERT_LINE" in native_trade
 assert "onClick = { setFullscreen(true) }" in classic_chart
 assert "onClick = { openJournalSheet() }" in classic_chart
 assert "BentoCandleChart(" not in native_trade
 assert "Day range" not in native_trade and "Advanced chart tools" not in native_trade
-assert "val trades = remember(allTrades, scope, filters)" in native_tools
+assert "val trades = remember(allTrades, scope, filters, rangeDays)" in native_tools
 assert "trade.journal.equals(\"live\", ignoreCase = true)" in native_tools
 assert "trade.journal.equals(\"backtest\", ignoreCase = true)" in native_tools
 assert "FeedbackRelay.encodeFeedbackImage(context, it)" in native_system

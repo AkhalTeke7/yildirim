@@ -14,6 +14,9 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 const BASE = 'http://127.0.0.1:8080';
+await fetch(`${BASE}/api/markets/panes/layout`, {
+  method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({layout: 'single'}),
+});
 const html = await (await fetch(`${BASE}/`)).text();
 const dom = new JSDOM(html, { url: BASE, pretendToBeVisual: true, runScripts: 'outside-only' });
 const { window } = dom;
@@ -68,7 +71,7 @@ const { default: marketsView } = await import('../../app/src/main/assets/remote/
 const bus = await import('../../app/src/main/assets/remote/js/bus.js');
 const root = window.document.createElement('div');
 window.document.body.append(root);
-await marketsView({ bus, session: {}, socket: {}, features: [], status: null }, root, {});
+const cleanup = await marketsView({ bus, session: {}, socket: {}, features: [], status: null }, root, {});
 await wait(1500);
 const canvasEl = root.querySelector('.chart canvas');
 // console.log('canvas present:', !!canvasEl, '| head text:', JSON.stringify(root.querySelector('.chart-card__head')?.textContent?.slice(0,80) || ''));
@@ -78,18 +81,17 @@ const drawingMenu = chartRoot.querySelector('.chart-dmenu');
 const menu = chartRoot.querySelector('.chart-object-menu');
 const canvas = chartRoot.querySelector('canvas');
 
-// Place a vertical level the way a tap does, which opens its menu.
+// Place a vertical level, select it, then deliberately tap again to open its menu.
+// Drawing a line returns to cursor mode; its first tap selects, the next opens.
 const vTool = [...root.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Vertical level');
 vTool.click();
 await wait(60);
 const fire = (type, x, y) => canvas.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
-fire('pointerdown', 420, 240);
-fire('pointerup', 420, 240);
-await wait(250);
-// The drawing was placed; tap the level itself to open its menu.
-fire('pointerdown', 420, 240);
-fire('pointerup', 420, 240);
-await wait(250);
+for (let tap = 0; tap < 3; tap += 1) {
+  fire('pointerdown', 420, 240);
+  fire('pointerup', 420, 240);
+  await wait(80);
+}
 
 // One menu, not two: the tap that placed (or taps) a vertical level opens the
 // phone-style drawing menu; the small object menu stays closed for drawings.
@@ -100,8 +102,6 @@ assert(items.some((t) => t.includes('New time alert')), 'a vertical level offers
 assert(items.some((t) => t.includes('Edit note')), 'alongside the drawing actions');
 assert(items.some((t) => t.includes('Delete')), 'alongside the drawing actions');
 assert(!items.some((t) => t.includes('New price alert')), 'never a price alert for a moment');
-if (drawingMenu.style.display !== 'flex') { console.log('RESULT: could not reach the menu in jsdom'); process.exit(0); }
-
 // THE BUG: a press on the item must not empty the menu.
 const timeItem = [...drawingMenu.querySelectorAll('.chart-dmenu__item')].find((b) => b.textContent.includes('New time alert'));
 timeItem.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 430, clientY: 250, button: 0 }));
@@ -136,3 +136,5 @@ assert.equal(body.kind, 'time', 'as a time alert, not a price alert');
 assert(Number.isFinite(body.triggerTime), 'with the moment it should ring');
 assert(body.pair, 'and the instrument the menu was talking about');
 console.log('OK — the tap opens the single drawing menu, "New time alert" reaches its dialog and arms it');
+cleanup?.();
+window.close();

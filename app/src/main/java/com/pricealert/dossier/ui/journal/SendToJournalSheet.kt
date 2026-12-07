@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -1433,9 +1434,15 @@ internal fun BentoSendToJournalSheet(
 
 /** A chip on the lime card: dark ink in both states, the way the design prints it. */
 @Composable
-internal fun LimeChip(text: String, active: Boolean, onClick: () -> Unit) {
+internal fun LimeChip(
+    text: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
+        modifier
             .clip(Dossier.corner(999.dp))
             .background(if (active) Color(0xFF141806) else Color.Black.copy(alpha = 0.08f))
             .border(
@@ -1443,7 +1450,8 @@ internal fun LimeChip(text: String, active: Boolean, onClick: () -> Unit) {
                 if (active) Color.Transparent else Color(0xFF141806).copy(alpha = 0.24f),
                 Dossier.corner(999.dp),
             )
-            .clickable(onClick = onClick)
+            .alpha(if (enabled) 1f else 0.48f)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 8.dp),
     ) {
         Text(

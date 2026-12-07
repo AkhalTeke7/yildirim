@@ -1,5 +1,11 @@
 package com.pricealert.dossier.ui.bento
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -257,8 +263,20 @@ fun BentoAlertsScreen(
     val quotes by app.tradingViewFeed.quotes.collectAsState()
     val scope = rememberCoroutineScope()
     val b = Dossier.bento
+    var hasNotificationPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> hasNotificationPermission = granted }
     var newSheet by remember { mutableStateOf(bentoRouteParts(route).contains("new")) }
     var editingAlert by remember { mutableStateOf<AlertEntity?>(null) }
+    var detailsAlert by remember { mutableStateOf<AlertEntity?>(null) }
     // Deletion always asks first: one pending row, or the whole list. The
     // "Alert history & tools" sheet is gone — the Bento document no longer
     // offers the triggered list on either surface.
@@ -330,6 +348,19 @@ fun BentoAlertsScreen(
                 }
             }
         }
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission) {
+            BentoTileCard(wide = true, tone = BentoTone.ROSE, pad = BentoPad.SMALL) {
+                BentoLabel("Notifications are off")
+                BentoHint("Allow notifications so crossed targets can ring the full-screen alarm.")
+                BentoPillButton(
+                    "Enable notifications",
+                    { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    Modifier.fillMaxWidth(),
+                    BentoButtonVariant.ACTION,
+                    "bell",
+                )
+            }
+        }
         BentoGrid {
             cell {
                 BentoTileCard(Modifier.fillMaxWidth().height(220.dp), tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE, onClick = { viewModel.checkNow() }) {
@@ -342,7 +373,17 @@ fun BentoAlertsScreen(
                 }
             }
             cell {
-                BentoTileCard(Modifier.fillMaxWidth().height(220.dp), tone = BentoTone.PLUM, art = "ab", pad = BentoPad.LARGE, onClick = { viewModel.testSound() }) {
+                BentoTileCard(
+                    Modifier.fillMaxWidth().height(220.dp),
+                    tone = BentoTone.PLUM,
+                    art = "ab",
+                    pad = BentoPad.LARGE,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else viewModel.testSound()
+                    },
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         BentoGlyph("ring", size = 36.dp, tint = b.onPlum, decorated = false)
                         BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onPlum.copy(alpha = 0.72f), decorated = false)
@@ -384,10 +425,9 @@ fun BentoAlertsScreen(
                 BentoCircleButton("plus", { openEditor(null) }, size = 40.dp, variant = BentoCircleVariant.ACCENT)
             }
             if (alerts.isEmpty()) {
-                BentoEmptyState(
-                    "No alerts armed",
-                    "Pick an instrument, a level and a delivery channel. The phone checks every tick, with a REST fallback, so no alert hangs on one socket.",
-                ) { BentoPillButton("+ New alert", { openEditor(null) }) }
+                BentoEmptyState("No alerts armed", null) {
+                    BentoPillButton("+ New alert", { openEditor(null) })
+                }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Armed alerts are colourful tiles: each seat in the list is
@@ -467,6 +507,7 @@ fun BentoAlertsScreen(
                                     )
                                 }
                             }
+                            BentoChip("Details", sm = true, onClick = { detailsAlert = alert })
                             BentoToggle(enabled, { toggle(alert, it) })
                             // Deletion asks first: the trash circle only parks
                             // the row in `pendingDeleteAlert`; the shared
@@ -691,5 +732,8 @@ fun BentoAlertsScreen(
             },
             onDismiss = { pendingDeleteAll = false },
         )
+    }
+    detailsAlert?.let { alert ->
+        BentoAlertDetailsSheet(alert) { detailsAlert = null }
     }
 }

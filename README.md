@@ -497,16 +497,15 @@ worth showing.
   That URL is the quickest way to tell "the server is not serving" from "that
   address is not reachable from here".
 
-### Language and RTL
+### English UI and Persian user text
 
-**Settings → Appearance → Language** offers **English** and **فارسی** in both the
-phone app and the browser dashboard. The choice is persisted on the phone and
-shared through the settings API/WebSocket, so changing it on either surface
-updates the other. Persian uses the bundled variable **Vazirmatn** font (SIL OFL),
-right-to-left layout, mirrored drawers and logical spacing. Market symbols,
-prices, URLs, pairing codes and chart coordinates remain left-to-right technical
-islands. The shared catalog is `app/src/main/assets/remote/i18n/fa.json`; user
-notes and unknown strings are never sent to a translation service.
+The app and browser dashboard have an English-only interface; there is no UI
+language switch or translation catalog. Persian and Arabic remain supported in
+user-authored text: the bundled variable **Vazirmatn** font (SIL OFL) is used for
+those text runs and their direction follows the script. Market symbols, prices,
+URLs, pairing codes, chart coordinates, and the surrounding interface remain
+left-to-right. User text is rendered locally and is never sent to a translation
+service.
 
 ### A local name instead of an IP
 

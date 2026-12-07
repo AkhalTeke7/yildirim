@@ -248,7 +248,13 @@ assert(!root.textContent.includes('Loading the calendar'));
 dispose();
 api.get = async (path) => {
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold / USD', symbol: 'XAUUSD' }, { pair: 'EUR / USD', symbol: 'EURUSD' }] };
-  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], drawings: MARKET_DRAWINGS, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [
+    { value: '1S', label: '1S' }, { value: '5S', label: '5S' }, { value: '10S', label: '10S' },
+    { value: '1', label: '1M' }, { value: '2', label: '2M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' },
+    { value: '10M', label: '10M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '45M', label: '45M' },
+    { value: '1H', label: '1H' }, { value: '2H', label: '2H' }, { value: '3H', label: '3H' }, { value: '4H', label: '4H' }, { value: '5H', label: '5H' },
+    { value: '1D', label: '1D' },
+  ], drawings: MARKET_DRAWINGS, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }], background: 'default', style: { background: '#dce1e6ff' }, backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }] };
   return { themes: [] };
 };
@@ -351,7 +357,7 @@ assert.equal(drawingRail.getAttribute('aria-orientation'), 'vertical');
 assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
 assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
 assert(!root.querySelector('[title="Select multiple"]'), 'Select multiple button is removed from web');
-assert(root.querySelector('.chart-tool-sidebar [aria-label="Drawing colour"]'));
+assert(root.querySelector('.chart-tool-sidebar [aria-label="Choose drawing colour"]'));
 // Box alerts moved onto the drawings themselves: no toolbar mode, no top-of-chart button.
 assert(!root.querySelector('[title="Create box alert"]'), 'the box-alert toolbar button is gone');
 assert(root.querySelector('.chart-object-menu'), 'the floating object menu is mounted inside the chart');
@@ -370,10 +376,15 @@ const tap = (x, y) => {
 // point is the only honest place to tap.
 const boxFill = rects.findLast((entry) => entry.canvas === marketCanvas && entry.fill === '#f0b90b' && entry.args[2] > 0);
 assert(boxFill, 'the fixture box is painted');
-tap(boxFill.args[0] + boxFill.args[2] / 2, boxFill.args[1] + boxFill.args[3] / 2);
+const tapX = boxFill.args[0] + boxFill.args[2] / 2;
+const tapY = boxFill.args[1] + boxFill.args[3] / 2;
+tap(tapX, tapY);
 const objectMenu = root.querySelector('.chart-object-menu');
 assert(objectMenu.hidden, 'a tap on a drawing does not open the small object menu');
-assert.equal(drawingMenu.style.display, 'flex', 'the phone-style drawing menu opens instead');
+assert.equal(drawingMenu.style.display, 'none', 'the first tap selects without covering the plot');
+tap(tapX, tapY);
+assert(objectMenu.hidden, 'the selected drawing uses the phone-style menu, not the small object menu');
+assert.equal(drawingMenu.style.display, 'flex', 'a second deliberate tap opens the phone-style drawing menu');
 assert(drawingMenu.textContent.includes('Alert from box'), 'the drawing menu offers the box alert');
 assert(drawingMenu.textContent.includes('Delete'), 'and acts on the drawing it belongs to');
 const dashRow = [...drawingMenu.querySelectorAll('.chart-dmenu__row--wheel')]
@@ -413,14 +424,16 @@ assert(![...timeDialog.querySelectorAll('.field__label')].some((l) => /Target pr
   'a time alert has no target price');
 const whenField = [...timeDialog.querySelectorAll('.field')].find((f) => f.textContent.startsWith('When')).querySelector('input');
 assert.equal(whenField.type, 'datetime-local', 'the moment is chosen on a date-and-time control');
-whenField.value = '2026-12-01T09:30';
+const futureMoment = new Date(Date.now() + 24 * 60 * 60 * 1000);
+const futureLocal = new Date(futureMoment.getTime() - futureMoment.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+whenField.value = futureLocal;
 whenField.dispatchEvent(new window.Event('input'));
 [...timeDialog.querySelectorAll('button')].find((b) => b.textContent.includes('Arm time alert')).click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 const posted = alertPosts.find((entry) => entry.kind === 'time');
 assert(posted, 'the alert is posted to the phone');
 assert.equal(posted.kind, 'time', 'and is a time alert, not a price alert');
-assert.equal(posted.triggerTime, new Date('2026-12-01T09:30').getTime(), 'carrying the chosen epoch');
+assert.equal(posted.triggerTime, new Date(futureLocal).getTime(), 'carrying the chosen epoch');
 assert(!('target' in posted), 'with no price attached');
 document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
 const settingsButton = root.querySelector('[title="Chart settings"]');
@@ -497,7 +510,8 @@ await new Promise((resolve) => setTimeout(resolve, 10));
 assert.deepEqual(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body, { index: 1, symbol: 'EURUSD', interval: '5', bars: 300 });
 assert.equal(paneInstrument.value, 'EURUSD', 'the selector reflects the focused pane');
 root.querySelector('.chart-interval-select').click();
-[...document.querySelectorAll('.chart-interval-item')].find(item => item.querySelector('.chart-interval-item__label').textContent === '15M').click();
+[...document.querySelectorAll('.chart-interval-item')].find(item => item.querySelector('.chart-interval-item__label').textContent === '15M')
+  .querySelector('.chart-interval-item__pick').click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body.symbol, 'EURUSD', 'changing timeframe keeps the pane instrument');
 assert.equal(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body.interval, '15');
@@ -515,8 +529,9 @@ const assertPaneBackgrounds = (expected) => {
 await new Promise((resolve) => setTimeout(resolve, 10));
 assertPaneBackgrounds('#dce1e6ff');
 emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
-assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
-  'each pane names its own instrument and timeframe');
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(canvasText.includes('EURUSD') && canvasText.some((text) => text.startsWith('15 \u00b7')),
+  'each pane paints its own instrument and timeframe in its legend');
 // Every chart uses the primary pane's skin. Theme changes update mounted panes,
 // and panes created afterwards inherit the currently selected background.
 root.querySelector('[aria-label="Chart settings"]').click();
@@ -527,12 +542,14 @@ await new Promise((resolve) => setTimeout(resolve, 10));
 assert.deepEqual(backgroundCalls.at(-1), { id: 'navy' });
 assert.equal(document.querySelector('[aria-label="Chart background"] button[aria-pressed="true"]').textContent.trim(), 'Navy');
 assertPaneBackgrounds('#10243a');
-const colorPicker = document.querySelector('[aria-label="Custom chart background colour"]');
-colorPicker.value = '#254b70'; colorPicker.dispatchEvent(new window.Event('change'));
+document.querySelector('[aria-label="Choose custom chart background colour"]').click();
+const colorHex = document.querySelector('.color-picker-hex input');
+colorHex.value = '#254b70'; colorHex.dispatchEvent(new window.Event('input'));
+document.querySelector('.color-picker-apply').click();
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.deepEqual(backgroundCalls.at(-1), { color: '#254b70' });
-assert(document.querySelector('[aria-label="Custom chart background colour"]').closest('label').classList.contains('chip--active'));
-assertPaneBackgrounds('#254b70');
+assert.deepEqual(backgroundCalls.at(-1), { color: '#254B70' });
+assert(document.querySelector('[aria-label="Choose custom chart background colour"]').closest('.chip').classList.contains('chip--active'));
+assertPaneBackgrounds('#254B70');
 document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
 
 await pickLayout('Four panes');
@@ -540,7 +557,7 @@ assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the 2x2 w
 await pickLayout('Nine panes');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 9, 'and the 3x3 wall holds nine');
 await new Promise((resolve) => setTimeout(resolve, 10));
-assertPaneBackgrounds('#254b70');
+assertPaneBackgrounds('#254B70');
 await pickLayout('One chart');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'picking one chart returns to the shared chart');
 assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are removed with their layout');
@@ -612,8 +629,10 @@ const openTimeframes = () => {
   return { dialog, items, label: (item) => item.querySelector('.chart-interval-item__label').textContent.trim() };
 };
 const timeframeList = openTimeframes();
-assert.deepEqual(timeframeList.items.map(timeframeList.label), ['1M', '3M', '5M', '15M', '30M', '1H', '4H', '1D'],
-  'every timeframe the phone offers is listed');
+assert.deepEqual(timeframeList.items.map(timeframeList.label), [
+  '1S', '5S', '10S', '1M', '2M', '3M', '5M', '10M', '15M', '30M', '45M',
+  '1H', '2H', '3H', '4H', '5H', '1D',
+], 'every timeframe the phone offers is listed in its natural family order');
 assert.equal(root.querySelectorAll('.chart-interval-quick__item').length, 0,
   'without favorites, the quick rail is empty and the full list remains available');
 timeframeList.dialog.querySelector('button[aria-label="Close"]').click();
@@ -622,7 +641,7 @@ for (const [label, interval] of [['1M', '1'], ['3M', '3'], ['30M', '30']]) {
   const { items, label: text } = openTimeframes();
   const item = items.find((candidate) => text(candidate) === label);
   assert(item, `${label} is offered`);
-  item.click();
+  item.querySelector('.chart-interval-item__pick').click();
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, `choosing ${label} closes the list`);
   assert.equal(runCalls.findLast((entry) => entry.path === '/api/markets/chart/open').body.interval, interval, `${label} requests the correct candle series`);
@@ -635,6 +654,8 @@ assert.equal(intervalSelect.querySelector('.chart-interval-select__label'), reta
 const starList = openTimeframes();
 starList.items.find((item) => starList.label(item) === '15M').querySelector('.chart-interval-item__star').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(starList.dialog.querySelector('.chart-interval-family__items .chart-interval-item__label').textContent.trim(), '15M',
+  'starring a minute timeframe promotes its family and item above the seconds group immediately');
 assert.equal(localStorage.getItem('yildirim.chart.starredIntervals'), '["15"]', 'the starred timeframe is remembered');
 const starredList = openTimeframes();
 assert.equal(starredList.label(starredList.items[0]), '15M', 'starred timeframes float to the top of the list');
@@ -642,12 +663,14 @@ assert.equal(starredList.items[0].querySelector('.chart-interval-item__star').ge
 assert.deepEqual([...root.querySelectorAll('.chart-interval-quick__item')].map(item => item.textContent.trim()), ['15M'],
   'only starred timeframes appear in the quick rail, even when another interval is active');
 starredList.dialog.querySelector('button[aria-label="Close"]').click();
-root.querySelector('[title="Show 15M candles"]').click();
+root.querySelector('[title="Show 15M"]').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(activeTimeframe(), '15M', 'a favorite remains directly selectable');
 const unstarList = openTimeframes();
 unstarList.items.find(item => unstarList.label(item) === '15M').querySelector('.chart-interval-item__star').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(unstarList.dialog.querySelector('.chart-interval-family__items .chart-interval-item__label').textContent.trim(), '1S',
+  'removing the only favorite restores the seconds family to the top');
 assert.equal(root.querySelectorAll('.chart-interval-quick__item').length, 0, 'removing the star removes even the active interval from the rail');
 assert.equal(activeTimeframe(), '15M', 'the dropdown still shows the current interval');
 document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
@@ -708,14 +731,15 @@ assert(!root.textContent.toLowerCase().includes('crossing'), 'no past/triggered 
 assert(root.textContent.includes('waiting for target'), 'normal alerts wait for price');
 root.querySelector('button[title="Edit alert"]').click();
 const alertEditor = document.querySelector('.modal-backdrop');
-assert(alertEditor.textContent.includes('Minimum pivot separation (ATR)'));
-assert(alertEditor.textContent.includes('Minimum break distance (ATR)'));
+const advanced = alertEditor.querySelector('.cond-advanced');
 const condition = [...alertEditor.querySelectorAll('label')].find((l) => l.textContent.startsWith('Condition')).querySelector('select');
 assert.equal(condition.value, 'none', 'ordinary alert is the default');
-assert.equal([...alertEditor.querySelectorAll('label')].find((l) => l.textContent.includes('Minimum pivot separation (ATR)')).parentElement.style.display, 'none');
+assert(advanced.hidden, 'confirmation controls stay out of an ordinary price alert');
 pick(condition, 'mss1m');
-assert(alertEditor.textContent.includes('closed 1-minute candles'));
-assert.equal([...alertEditor.querySelectorAll('label')].find((l) => l.textContent.includes('Minimum pivot separation (ATR)')).parentElement.style.display, '');
+assert(!advanced.hidden, 'choosing confirmation reveals its settings');
+assert(advanced.querySelector('[aria-label="MSS sensitivity"]'), 'the MSS sensitivity preset is available');
+assert(advanced.querySelector('[aria-label="Minimum FVG size"]'), 'the FVG threshold preset is available');
+assert(alertEditor.textContent.includes('closed candles'));
 alertEditor.querySelector('button[aria-label="Close"]').click();
 emit('alerts.changed', { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', target: 3900, enabled: true, phase: 'confirmation', channel: 'Phone', confirmationMode: 'mss1m' }] });
 assert(root.textContent.includes('waiting for 1m MSS'), 'second stage is shown');
@@ -853,9 +877,14 @@ dispose = await ai(ctx, root, {});
 assert(root.querySelector('.ai-rail'));
 assert(root.querySelector('.ai-rail .ai-skill-new[title]'));
 assert(root.querySelector('.ai-rail .ai-newchat[title]'));
-assert.equal(root.querySelectorAll('.ai-composer-dock .ai-cache-btn[title]').length, 3, 'export/clear/wipe live in the composer dock');
-assert.equal(root.querySelectorAll('.ai-dossier-chips .ai-cache-bar').length, 1, 'sitting next to the Daily Brief chip');
 assert(!root.querySelector('.ai-rail .ai-cache-btn'), 'the rail keeps navigation only (New skill / New chat)');
+assert.equal(root.querySelectorAll('.ai-dossier-chips .ai-chip').length, 2, 'skill and provider context stay beside the composer');
+root.querySelector('.ai-sheet-head button').click();
+const aiTools = document.querySelector('.modal-backdrop');
+assert(aiTools?.textContent.includes('AI tools'));
+assert.equal(aiTools.querySelectorAll('.ai-cache-btn[title]').length, 2, 'history export and wipe live in AI tools');
+assert(!root.querySelector('.ai-composer-dock .ai-cache-btn'), 'utilities stay out of the composer');
+aiTools.querySelector('button[aria-label="Close"]').click();
 assert(root.querySelector('.ai-stage'));
 assert(root.querySelector('.ai-composer-dock textarea'));
 assert(root.querySelector('.ai-hero h1'));
@@ -887,7 +916,7 @@ assert(root.textContent.includes('Manage desktop mode'));
 assert(!root.textContent.includes('Watchlist & session details'), 'the redundant watchlist panel is gone');
 dispose();
 const { markdown } = await import('../../app/src/main/assets/remote/js/markdown.js');
-const md = markdown('# Heading\n\n| Asset | Price |\n| --- | ---: |\n| Gold | **25** |\n\n> [!NOTE]\n> A useful note\n\n```js\nalert(1)\n```\n<script>alert(1)</script>\n[unsafe](javascript:alert(1))');
+const md = markdown('# Heading\n\n| Asset | Price |\n| --- | ---: |\n| Gold | **25** |\n\n> A useful note\n\n```js\nalert(1)\n```\n<script>alert(1)</script>\n[unsafe](javascript:alert(1))');
 assert.equal(md.querySelectorAll('table tbody tr').length, 1);
 assert.equal(md.querySelector('td strong').textContent, '25');
 assert(md.querySelector('blockquote'));

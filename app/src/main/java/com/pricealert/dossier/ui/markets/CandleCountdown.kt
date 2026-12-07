@@ -14,3 +14,17 @@ internal fun candleCountdown(startTime: Long, intervalMs: Long, now: Long): Stri
     return if (hours > 0) String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds % 60L)
         else String.format(Locale.US, "%02d:%02d", minutes, seconds % 60L)
 }
+
+/**
+ * When the feed's latest bar starts just ahead of the device clock, keep the
+ * countdown asleep until that start instead of abandoning it forever. This can
+ * happen at a short-bar boundary when provider and device clocks differ slightly.
+ * A future bar still has no countdown until it is current; expired bars stay off.
+ */
+internal fun candleCountdownDelay(startTime: Long, intervalMs: Long, now: Long): Long? {
+    if (intervalMs <= 0L) return null
+    if (now < startTime) return (startTime - now).coerceAtLeast(1L)
+    val elapsed = now - startTime
+    if (elapsed < 0L || elapsed >= intervalMs) return null
+    return 1_000L - Math.floorMod(now, 1_000L)
+}

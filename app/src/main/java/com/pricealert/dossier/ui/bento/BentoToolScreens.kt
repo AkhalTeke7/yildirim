@@ -682,6 +682,7 @@ fun BentoAnalysisScreen(
                 viewModel.requestEdit(trade.id)
                 onNavigate("journal")
             },
+            onDuplicate = { viewModel.duplicateTrade(trade); dossierTrade = null },
             onDelete = { dossierDelete = trade },
         )
     }
@@ -840,6 +841,11 @@ fun BentoNewsScreen(
             }
             val saved = if (showingCache && savedAt > 0L) " · saved ${SimpleDateFormat("MMM d HH:mm", Locale.US).format(Date(savedAt))}" else ""
             BentoHint("${filtered.size} events · ${viewModel.timeZoneLabel} · $status$saved")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                BentoChip("‹ Prev", sm = true, onClick = { viewModel.goToWeek(week - 1) })
+                BentoChip("This week", active = viewModel.isFollowingCalendar(), sm = true, onClick = { viewModel.followCalendar() })
+                BentoChip("Next ›", sm = true, onClick = { viewModel.goToWeek(week + 1) })
+            }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 days.forEach { day ->
@@ -1921,6 +1927,20 @@ fun BentoAiScreen(
         BentoTitleRow("Ask the market", right = {
             BentoPillButton("AI settings", { onNavigate("settings/ai") }, variant = BentoButtonVariant.QUIET, leadingIcon = "sliders")
         })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            BentoPillButton(
+                "New chat",
+                {
+                    viewModel.newChat()
+                    prompt = ""
+                    attachments = emptyList()
+                    attachmentError = null
+                },
+                variant = BentoButtonVariant.QUIET,
+                leadingIcon = "plus",
+                enabled = !stream.sending,
+            )
+        }
         if (notice != null) {
             BentoTileCard(wide = true, tone = BentoTone.LIME, pad = BentoPad.SMALL, onClick = { viewModel.clearNotice() }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

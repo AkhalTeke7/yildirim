@@ -558,7 +558,7 @@ private fun BentoAlertEditSheet(
 }
 
 @Composable
-private fun BentoAlertDetailsSheet(alert: AlertEntity, onDismiss: () -> Unit) {
+internal fun BentoAlertDetailsSheet(alert: AlertEntity, onDismiss: () -> Unit) {
     val config = remember(alert.confirmationConfig) { StructureCodec.config(alert.confirmationConfig) }
     BentoSheet(alert.pair, "Alert details", onDismiss) {
         BentoControlGroup("Target") {

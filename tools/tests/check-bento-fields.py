@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Every place the app asks for input is the sheet's field tile.
+"""Guard the Bento field tile and the few explicitly styled composites.
 
 The user's rule for the form-fields sheet (screen 10) was one sentence long:
-"wherever the app takes input from the user, use this input-field style" — and,
-explicitly, not one screen fixed while the next one keeps a bare box. So this
-guard is about *coverage*, not about a pretty field somewhere:
+"wherever the app takes input from the user, use this input-field style" — not
+one screen fixed while the next keeps a bare box. So this guard is about
+*coverage*, not about a pretty field somewhere:
 
-  * the web document asks for every field through `kit.js` — `input()`,
-    `textarea()`, `select()`, `search()` and `numberTile()` all return the tile,
-    and nothing under `js/bento/` builds a text control of its own;
-  * the phone asks through `BentoInput`, `BentoTextArea`, `BentoSelectField` and
-    `BentoNumberTile`, and no screen holds a bare `BasicTextField`;
-  * the tile itself is the sheet's: badge, mono label, big value, a 4 px halo on
-    focus in the action colour and the badge turning with it, the rose error and
-    the dashed disabled state.
+  * ordinary web forms use `kit.js` — `input()`, `textarea()`, `select()`,
+    `search()` and `numberTile()`; compact picker searches and journal filters
+    are allowed only as named, CSS-backed composites;
+  * the phone uses `BentoInput`, `BentoTextArea`, `BentoSelectField` and
+    `BentoNumberTile`; the compact journal search and settings pill are the two
+    named custom composites, and no other screen may hold a bare `BasicTextField`;
+  * the shared tile itself is the sheet's: badge, mono label, big value, a 4 px
+    focus halo in the action colour, the badge turning with it, rose errors and
+    dashed disabled state.
 
 Usage: python3 tools/tests/check-bento-fields.py
 """
@@ -83,7 +84,9 @@ assert "fieldIcon(opts = {})" in kit_js and "FIELD_ICONS" in kit_js, (
 assert "chevron: true" in kit_js and "b-field__chev" in kit_js, "a picker wears the chevron badge"
 assert "b-field--search" in kit_js, "the search helper returns the search tile"
 assert "b-numtile" in kit_js and "'--tint'" in kit_js, "the number tile takes its sheet tint"
-assert "icon(badge, opts.badgeSize || 34)" in kit_js, "every tile carries its badge"
+assert "icon(badge, opts.badgeSize || 34, { bare: !!opts.plainIcon })" in kit_js, (
+    "every tile carries its catalog badge while preserving the plain-icon option"
+)
 # The journal's four levels are the sheet's number tiles, not generic inputs.
 for level, tone in (("entry", "sk"), ("stop", "ro"), ("target", "mi"), ("exit", "la")):
     assert f"{level}: numberTile({{ value: draft.{level}, label:" in flows_js, (
@@ -93,20 +96,52 @@ for level, tone in (("entry", "sk"), ("stop", "ro"), ("target", "mi"), ("exit", 
         f"the {level} tile wears its own badge and the {tone} tint"
     )
 
-# Nothing under js/bento/ may build its own text control: the only raw inputs are
-# file pickers and colour probes, which are not fields. The compact replay
-# calendar and clock also use the kit's labelled controls.
+# Standard form fields go through the kit. A few compact controls are deliberate
+# composites instead: the hidden native select behind the replay picker, searches
+# inside the replay/market sheets, the journal's filter bar, and the provider
+# settings dialog. Keep this allowlist narrow and require each composite's own CSS;
+# a new bare control anywhere else is still a failure.
+custom_controls = {
+    "b-replay-instrument__native",
+    "b-replay-instrument-modal__search-input",
+    "b-filter-bar__search-input",
+    "b-filter-bar__select",
+    "b-instrument-search",
+    "b-s-pill-field__input",
+    "b-provider-dialog__input",
+}
+seen_custom_controls: set[str] = set()
 raw_text = []
 for path in bento_sources:
     if path.name == "kit.js":
         continue
-    for match in re.finditer(r"el\('(input|textarea|select)'", path.read_text(encoding="utf-8")):
+    source = path.read_text(encoding="utf-8")
+    for match in re.finditer(r"el\('(input|textarea|select)'", source):
         start = match.start()
-        snippet = path.read_text(encoding="utf-8")[start:start + 120]
+        snippet = source[start:start + 160]
         if "type: 'file'" in snippet or "type: 'color'" in snippet or "hidden: true" in snippet:
             continue
+        styled = next((name for name in custom_controls if name in snippet), None)
+        if styled:
+            seen_custom_controls.add(styled)
+            continue
         raw_text.append(f"{path.name}: {snippet.splitlines()[0][:80]}")
-assert not raw_text, "a field outside the kit would not wear the tile:\n" + "\n".join(raw_text)
+assert seen_custom_controls == custom_controls, (
+    f"the special controls changed without updating their styling guard: {seen_custom_controls}"
+)
+assert not raw_text, "a field outside the kit or documented composite would be bare:\n" + "\n".join(raw_text)
+
+# Every allowed composite has an explicit visual treatment. The replay native
+# select is clipped and non-interactive; all user-facing searches/filters retain
+# their sheet or toolbar wrapper, and settings inputs keep their own labeled UI.
+for selector in (".b-replay-instrument__native {", ".b-replay-instrument-modal__search {",
+                 ".b-replay-instrument-modal__search-input {", ".b-filter-bar__search {",
+                 ".b-filter-bar__select {", ".b-instrument-search__wrap {",
+                 ".b-instrument-search {", ".b-s-pill-field__input {",
+                 ".b-provider-dialog__input {"):
+    assert selector in css, f"a custom field needs its component style: {selector}"
+replay_select_style = css.split(".b-replay-instrument__native {", 1)[1].split("}", 1)[0]
+assert "clip: rect" in replay_select_style and "pointer-events: none" in replay_select_style
 
 # ----------------------------------------------------------------- the phone
 for composable in ("fun BentoInput(", "fun BentoTextArea(", "fun BentoSelectField(",
@@ -137,15 +172,26 @@ assert "val fieldFocus: Color get() = ink.copy(alpha = 0.08f).compositeOver(surf
     "the phone's `fieldFocus` is the web's `--bento-field-focus`"
 )
 
-# Every screen asks through those composables: a bare text field anywhere else is
-# exactly the "one place fixed, another forgotten" the request warned about.
+# Ordinary forms go through the shared composables. Two compact, purpose-built
+# controls remain: the search inside the journal filter bar and the dark settings
+# pill used by provider/bot configuration. They are complete styled composites,
+# not bare BasicTextFields; no other Bento screen may bypass the field kit.
 offenders = []
 for path in sorted((kotlin / "ui/bento").glob("*.kt")):
     if path.name == "BentoDesign.kt":
         continue
-    if "BasicTextField" in path.read_text(encoding="utf-8"):
+    if "BasicTextField" in path.read_text(encoding="utf-8") and path.name not in {
+        "BentoJournalFilterBar.kt", "BentoSystemScreens.kt",
+    }:
         offenders.append(path.name)
-assert not offenders, f"a bare text field outside the tile: {offenders}"
+assert not offenders, f"a bare text field outside the tile or documented composite: {offenders}"
+filter_bar = (kotlin / "ui/bento/BentoJournalFilterBar.kt").read_text(encoding="utf-8")
+assert 'BasicTextField(filters.search' in filter_bar and 'background(b.surface2)' in filter_bar
+assert 'contentDescription = "Search trades"' in filter_bar
+settings_screens = (kotlin / "ui/bento/BentoSystemScreens.kt").read_text(encoding="utf-8")
+assert 'private fun BentoSettingsDarkPillInput(' in settings_screens
+assert 'BasicTextField(' in settings_screens and '.clip(RoundedCornerShape(999.dp))' in settings_screens
+assert '.background(Color(0xA60B0A10))' in settings_screens
 
 # A badge catalogue that names a glyph neither the sheet nor the line paths
 # draw is a silent fallback in the corner of a field — check both registries.
@@ -181,5 +227,5 @@ for legacy in (".b-input, .b-textarea, .b-select {"):
     assert legacy in css, "the control names stay, so old selectors still resolve"
 assert ".b-search .b-input" in css, "the legacy search rule still resolves instead of dangling"
 
-print("OK — one field tile everywhere: badge, mono label, big value, "
-      "action-colour focus with a halo, rose error, dashed disabled, on the web and the phone")
+print("OK — shared field tiles for forms, styled search/filter/settings composites, "
+      "and matching focus, error and disabled states on the web and phone")

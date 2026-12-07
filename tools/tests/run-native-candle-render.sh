@@ -14,6 +14,7 @@ internal fun renderPriceChip(now: Long, end: Int, loading: Boolean, intervalMs: 
     val window = listOf(Candle(1_000_000,100.0,101.0))
     val total = 2
     val visualClose: Pair<Long, Double>? = null
+    val forming: Candle? = null
     val nowTick = now; val plotTop = 0f; val indBottom = 400f; val plotRight = 200f
     val bull = Color(); val bear = Color(); val density = Density(); val axisWidthPx = 62f
     val chipHeight = 18f; val chipRadius = CornerRadius(3f); val size = Size(262f, 400f)

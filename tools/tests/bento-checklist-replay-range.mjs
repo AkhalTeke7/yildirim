@@ -56,5 +56,6 @@ assert.equal(art.getAttribute('viewBox'), '-10 -10 320 230');
 const root = new URL('../../app/src/main/', import.meta.url);
 const routes = readFileSync(new URL('java/com/pricealert/dossier/remote/FeatureRoutes.kt', root), 'utf8');
 assert.equal((routes.match(/minOf\(ReplayClock\.reservedDayStart\(it\.time\), requestedEnd\)/g) || []).length, 2, 'both single and burst steps honor the boundary before settling');
-assert(routes.includes('minOf(ReplayClock.reservedDayStart(it), requestedEnd)'), 'initial seed is also bounded');
+assert(routes.includes('val ceiling = reservedDay?.let { minOf(it, requestedEnd) }'), 'the seed ceiling is the earlier of the reserved day and requested end');
+assert(routes.includes('store.range(symbol, first.time - 1, ceiling, ReplayClock.SEED_BARS)'), 'the initial seed also uses that bounded ceiling');
 console.log('OK — checklist Persian/art and replay start/end picker and server boundary guards');

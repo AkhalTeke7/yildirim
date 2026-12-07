@@ -394,6 +394,7 @@ private fun BentoJournalDetailOverlay(
             onViewImage = { ui.lightboxSrc = it },
             onShare = { ui.shareTrade = trade },
             onEdit = { ui.editingTrade = trade; ui.detailTrade = null; ui.editorOpen = true },
+            onDuplicate = { viewModel.duplicateTrade(trade); ui.detailTrade = null },
             onDelete = { ui.pendingDeleteTrade = trade },
         )
     }

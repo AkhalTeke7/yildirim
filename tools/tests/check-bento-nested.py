@@ -22,6 +22,7 @@ def read(relative: str) -> str:
 theme = read("ui/theme/Theme.kt")
 type_faces = read("ui/theme/Type.kt")
 bento_icons = read("ui/components/BentoIcons.kt")
+bento_glyphs = read("ui/bento/BentoGlyphs.kt")
 line_icons = read("ui/components/LineIcons.kt")
 chart_style = read("ui/markets/ChartStyle.kt")
 price_chart = read("ui/markets/PriceChart.kt")
@@ -44,34 +45,62 @@ assert "fraunces = AppFonts.spaceGrotesk" in type_faces
 assert "orkhon = AppFonts.jetbrainsMono" in type_faces
 assert "MATERIAL_TO_LINE" in bento_icons and "fun BentoIcon(" in bento_icons
 assert "fun LineIconAt(" in line_icons
-mapped = set(re.findall(r'"([a-z]+)" to "', bento_icons))
-used = {
-    name.lower()
-    for p in K.rglob("*.kt")
-    if p.name != "BentoIcons.kt"
-    for name in re.findall(r"Icons\.Filled\.(\w+)", p.read_text(encoding="utf-8"))
-}
-assert not (used - mapped), f"unmapped Material icons: {sorted(used - mapped)}"
+mapped_glyphs = set(re.findall(r'"[a-z]+" to "([A-Za-z]+)"', bento_icons))
+native_glyphs = set(re.findall(r'"([A-Za-z]+)" to listOf\(', bento_glyphs))
+missing_glyphs = mapped_glyphs - native_glyphs
+assert not missing_glyphs, f"Material icon mappings point to missing Bento glyphs: {sorted(missing_glyphs)}"
+# Unmapped Material vectors are a supported fallback: BentoIcon keeps their
+# original drawing inside a palette-matched badge. Only mapped glyph targets
+# must exist in the native path catalog; shared chart-only Classic icons do not
+# need a Bento line-glyph alias.
 
 # Direct RoundedCornerShape / Icon calls normally use Bento-aware helpers.
 # The exact mobile Bento document is a separate view tree. Its literal kit
 # radii (28dp tiles, 20dp fields, 999dp pills) are the source of truth, so they
 # are deliberately exempt from the shared Classic `Dossier.corner` bridge.
-# The replay start sheet is also Bento-only despite living with Markets replay
-# state. The shared chart's on-canvas indicator and drawing-menu controls are a
-# separate, narrowly scoped exception: they intentionally use Classic icons.
+# The journal's dedicated Bento presentation and replay start sheet are also
+# Bento-only despite living beside shared screens. Shared screens may use a
+# literal Bento radius only in an explicitly checked style branch.
+# The shared chart's on-canvas indicator and drawing-menu controls retain their
+# Classic icons as a separate, narrowly scoped exception.
 BENTO_DOCUMENT = "ui/bento/"
-BENTO_ONLY_FILES = {"ui/markets/BentoReplayStartSheet.kt"}
+BENTO_ONLY_FILES = {
+    "ui/journal/JournalBentoPresentation.kt",
+    "ui/markets/BentoReplayStartSheet.kt",
+}
+BENTO_SHAPE_VARIANTS = {
+    "ui/alerts/AlertConditionPicker.kt": (
+        "if (Dossier.bentoMode) RoundedCornerShape(18.dp) else Dossier.corner(8.dp)",
+    ),
+    "ui/journal/JournalDateRange.kt": (
+        "if (b != null) RoundedCornerShape(16.dp) else Dossier.corner(8.dp)",
+    ),
+    "ui/journal/JournalScreen.kt": (
+        "if (bentoMode) RoundedCornerShape(999.dp) else Dossier.corner(10.dp)",
+        "if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp)",
+    ),
+    "ui/markets/PriceChart.kt": (
+        "if (bentoMode) RoundedCornerShape(16.dp) else Dossier.corner(12.dp)",
+    ),
+}
 def is_bento_document(relative):
     return relative.startswith(BENTO_DOCUMENT) or relative in BENTO_ONLY_FILES
 
-shape_offenders = [
-    p.relative_to(K).as_posix()
-    for p in K.rglob("*.kt")
-    if p.name != "Theme.kt"
-    and not is_bento_document(p.relative_to(K).as_posix())
-    and re.search(r"(?<![A-Za-z])RoundedCornerShape\(", p.read_text())
-]
+shape_offenders = []
+for p in K.rglob("*.kt"):
+    relative = p.relative_to(K).as_posix()
+    if p.name == "Theme.kt" or is_bento_document(relative):
+        continue
+    source = p.read_text(encoding="utf-8")
+    allowed_offsets = set()
+    for branch in BENTO_SHAPE_VARIANTS.get(relative, ()):
+        matches = list(re.finditer(re.escape(branch), source))
+        assert len(matches) == 1, f"{relative} lost or duplicated its checked Bento radius branch: {branch}"
+        allowed_offsets.add(matches[0].start() + branch.index("RoundedCornerShape("))
+    for match in re.finditer(r"(?<![A-Za-z])RoundedCornerShape\(", source):
+        if match.start() not in allowed_offsets:
+            shape_offenders.append(relative)
+            break
 assert not shape_offenders, f"Classic-only corners remain: {shape_offenders}"
 # Dossier.corner / Dossier.corners are top-level extensions: importing the
 # Dossier object alone is not enough, the extension itself must be imported.
@@ -93,20 +122,26 @@ for function in ("QuickIndicatorList", "DrawingMenuCard", "DrawingMenuItem"):
     start = markets.index(f"private fun {function}(")
     end = markets.index("\n}\n", start) + 2
     chart_icon_sections.append((start, end))
+# PriceChart's return-to-candles canvas button intentionally keeps the
+# Classic vector in both styles, like the three scoped drawing-menu helpers.
+price_chart_classic_icon = 'Icon(Icons.Filled.CenterFocusStrong, contentDescription = "Return to candles"'
+assert price_chart_classic_icon in price_chart, "the chart-only icon exception no longer points at its control"
 icon_offenders = []
 for p in K.rglob("*.kt"):
     relative = p.relative_to(K).as_posix()
     if p.name in ("BentoIcons.kt", "LineIcons.kt") or is_bento_document(relative):
         continue
-    for match in re.finditer(r"(?<![A-Za-z])Icon\(", p.read_text(encoding="utf-8")):
+    source = p.read_text(encoding="utf-8")
+    for match in re.finditer(r"(?<![A-Za-z])Icon\(", source):
         if relative == "ui/markets/MarketsScreen.kt" and any(start <= match.start() < end for start, end in chart_icon_sections):
+            continue
+        if relative == "ui/markets/PriceChart.kt" and source.startswith(price_chart_classic_icon, match.start()):
             continue
         icon_offenders.append(relative)
 assert not icon_offenders, f"Classic-only icons outside the chart remain: {icon_offenders}"
 
 # ------------------------------------------- the exact mobile Bento document
 bento_design = read(BENTO_DOCUMENT + "BentoDesign.kt")
-bento_glyphs = read(BENTO_DOCUMENT + "BentoGlyphs.kt")
 bento_screens = [
     BENTO_DOCUMENT + "BentoNativeScreen.kt",
     BENTO_DOCUMENT + "BentoTradeScreens.kt",

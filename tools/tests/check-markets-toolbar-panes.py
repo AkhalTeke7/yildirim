@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""The live markets view boots with round eight's layout, on the real page.
+"""The live markets view boots its chart-body rail and split panes in jsdom.
 
-`check-split-pane-parity.py` pins the source needles; this guard boots the
-actual view in jsdom against a stubbed phone API and proves the behaviour the
-user asked for: the drawing toolbar sits in the top command row between the
-bars-count select and the chart-settings group (both web skins share this view),
-the body keeps no rail column, a split pane labels itself with the bare
-instrument even when its feed answers under another broker's prefix, and the
-pane's own indicators button opens a dialog scoped to that pane.
+`check-split-pane-parity.py` pins the source wiring; this guard boots the actual
+view against a stubbed phone API and verifies the rendered behavior: the drawing
+rail occupies the chart body's left column, each split pane's canvas paints a
+bare instrument code even when its provider-qualified feed symbol is different,
+and the pane's own indicators button opens a dialog scoped to that pane.
 
 Usage: python3 tools/tests/check-markets-toolbar-panes.py
 """

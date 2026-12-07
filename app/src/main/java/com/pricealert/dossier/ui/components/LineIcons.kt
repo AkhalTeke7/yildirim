@@ -134,14 +134,12 @@ object LineIconPaths {
             "M8 5l11 7-11 7z",
         ),
         "pencil" to listOf("M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"),
-        // A pen: the rail's "more drawings" family mark, and the freehand tool
-        // behind it. An outlined nib tapering to a point, with the slit between —
-        // the same drawing the web's mono set carries for `brush`. It used to be a
-        // paintbrush, whose flared bristles read as a smudge at this size and, as
-        // the family mark, as a different tool from the pen it opens.
+        // The freehand tool and the "More drawings" rail group share the
+        // browser's exact brush-and-stroke mark.
         "brush" to listOf(
-            "M4 20l1.6-5.4L14 6.2a2.7 2.7 0 0 1 3.8 3.8L9.4 18.4Z",
-            "M5.6 14.6l3.8 3.8",
+            "M3 19c2.3-4.5 4.5-3.7 6-1.7 1.7 2.2 3.8.5 4.7-2.3",
+            "M12 11.8 18.3 5.5a2.1 2.1 0 0 1 3 3L15 14.8l-3 .8z",
+            "M16.8 7l3 3",
         ),
         "plus" to listOf("M12 5v14", "M5 12h14"),
         "refresh" to listOf("M20 12a8 8 0 1 1-2.6-5.9", "M20 4v5h-5"),

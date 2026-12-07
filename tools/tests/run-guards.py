@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
 """Runs every `tools/tests/check-*.py` and separates new breakage from old.
 
-Eleven of these scripts fail on `main` today. None of them has ever failed a
-merge, because nothing ran them; the ones that did get run were read by hand and
-waved off as "pre-existing". That is how `menuMuted` — a bare identifier declared
-nowhere, which no amount of `:app:compileDebugKotlin` can survive — reached the
-default branch.
-
-So this runner does not ask "did everything pass" (it never has). It asks the
-only question that would have caught the bug: **did this change make a guard
-start failing that did not fail before?**
+The baseline records only failures that were already present when it was last
+updated. As source and assertions are reconciled, that list should shrink; never
+add a new failure merely to silence it. The runner therefore asks the regression
+question **did this change make a guard start failing that did not fail before?**
 
     python3 tools/tests/run-guards.py            # compare with the baseline
     python3 tools/tests/run-guards.py --update   # re-record the baseline
@@ -75,9 +70,11 @@ def main(argv: list[str]) -> int:
             print(f"{'PASS' if ok else 'FAIL'}  {script.name}")
 
     if "--update" in argv:
-        BASELINE.write_text(
-            HEADER + "\n\n" + "\n".join(sorted(failures)) + "\n", encoding="utf-8"
-        )
+        entries = sorted(failures)
+        baseline_text = HEADER + "\n"
+        if entries:
+            baseline_text += "\n" + "\n".join(entries) + "\n"
+        BASELINE.write_text(baseline_text, encoding="utf-8")
         print(f"recorded {len(failures)} failing guard(s) in {BASELINE.name}")
         return 0
 

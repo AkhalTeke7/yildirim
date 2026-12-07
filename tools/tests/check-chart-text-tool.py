@@ -8,7 +8,11 @@ styles = (ROOT / "app/src/main/assets/remote/styles/dossier.css").read_text()
 assert "const resetTextTool = () =>" in chart
 assert "onToolChange?.('none')" in chart[chart.index("const resetTextTool = () =>"):chart.index("if (tool !== 'none')", chart.index("const resetTextTool = () =>"))]
 assert "setSelection([drawing.id], drawing.id, 'draw')" in chart
-assert "d.tool === 'text'" in chart[chart.index("function hitTest("):chart.index("return best;", chart.index("function hitTest("))]
+hit_test_start = chart.index("function hitTest(")
+hit_test_marker = "return returnStack ? candidates : best;"
+hit_test_end = chart.index(hit_test_marker, hit_test_start) + len(hit_test_marker)
+hit_test = chart[hit_test_start:hit_test_end]
+assert "d.tool === 'text'" in hit_test and "returnStack ? candidates : best" in hit_test
 assert "return [{ part: 'move'" in chart
 assert "TEXT_FONTS.includes(drawing?.fontFamily) ? drawing.fontFamily : 'Vazirmatn'" in chart
 assert "ctx.direction = rtl ? 'rtl' : 'ltr'" in chart

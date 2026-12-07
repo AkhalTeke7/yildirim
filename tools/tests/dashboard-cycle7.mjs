@@ -21,8 +21,14 @@ const BASE = 'http://127.0.0.1:8080';
 const html = await (await fetch(`${BASE}/`)).text();
 
 async function mount() {
+  // Earlier preview tests can leave the sample server in a split layout. Start
+  // each independent mount in the same single-chart state as a fresh phone.
+  await fetch(`${BASE}/api/markets/panes/layout`, {
+    method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({layout: 'single'}),
+  });
   const dom = new JSDOM(html, {url: BASE, pretendToBeVisual: true, runScripts: 'outside-only'});
   const {window} = dom;
+  mountedWindows.push(window);
   for (const key of ['window', 'document', 'navigator', 'localStorage', 'HTMLElement', 'Element', 'Node',
     'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'Event', 'CustomEvent', 'MouseEvent', 'DOMRect', 'Blob']) {
     Object.defineProperty(globalThis, key, {value: window[key], configurable: true, writable: true});
@@ -62,6 +68,7 @@ async function mount() {
 }
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const mountedWindows = [];
 const bus = await import('../../app/src/main/assets/remote/js/bus.js');
 
 // ------------------------------------------------- 1. per-chart indicator hiding
@@ -325,18 +332,33 @@ const bus = await import('../../app/src/main/assets/remote/js/bus.js');
   let lists = [...root.querySelectorAll('.chart-active-indicators')].filter((list) => !list.hidden);
   assert(lists.length >= 2, 'each pane carries its own indicator list');
 
-  // The list opens collapsed; expanding one expands every pane's, by design.
-  lists[0].querySelector('[aria-label="Expand indicators"]').click();
+  // Each pane owns its collapsed state. Expand the shared chart and the specific
+  // EURUSD pane whose server-side eye was turned off above.
+  const primaryList = root.querySelector('.chart-active-indicators');
+  const eurusdList = root.querySelector('.chart--pane[data-pane="1"] .chart-active-indicators');
+  assert(primaryList && eurusdList, 'the shared chart and EURUSD pane each carry a list');
+  primaryList.querySelector('[aria-label="Expand indicators"]').click();
+  eurusdList.querySelector('[aria-label="Expand indicators"]').click();
   await wait(120);
-  lists = [...root.querySelectorAll('.chart-active-indicators')].filter((list) => !list.hidden);
 
   const pressed = (list) => [...list.querySelectorAll('.chart-active-indicators__action[aria-pressed]')]
     .map((button) => button.getAttribute('aria-pressed'));
-  const first = pressed(lists[0]);
-  const second = pressed(lists[1]);
-  assert(first.length && second.length, 'both lists have rows');
+  const first = pressed(primaryList);
+  const second = pressed(eurusdList);
+  assert(first.length && second.length, 'both independently expanded lists have rows');
   assert(!first.includes('false'), 'the shared chart still shows its overlay');
-  assert(second.includes('false'), 'the pane on the hidden instrument keeps its eye off');
+  assert(second.includes('false'), 'the EURUSD pane keeps its hidden overlay off');
+
+  // Do not leak this test's layout or hidden-eye state into later tests that use
+  // the same sample server.
+  await fetch(`${BASE}/api/indicators/chart/preview-ema/hidden`, {
+    method: 'PUT', headers: {'content-type': 'application/json'},
+    body: JSON.stringify({symbol: 'EURUSD', interval: '15', hidden: false}),
+  });
+  await fetch(`${BASE}/api/markets/panes/layout`, {
+    method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({layout: 'single'}),
+  });
 }
 
 console.log('OK — hiding is per chart and persisted, the starred tools drag and remember their place, deletes ask first in the app card');
+for (const window of mountedWindows) window.close();

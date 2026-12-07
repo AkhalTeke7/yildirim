@@ -135,7 +135,10 @@ await wait();
 const restyled = strokes.filter((stroke) => stroke.color === '#654321' && stroke.extent > 40)
   .reduce((longest, stroke) => (stroke.extent >= longest.extent ? stroke : longest), { extent: -1 });
 assert(restyled, 'the colour reached the level');
-assert.equal(restyled.width, 6, 'the width reached the level');
+assert.equal(chart.getDrawings().find((drawing) => drawing.id === 'level-v').width, 6,
+  'the chosen width is stored at the selected 6px maximum');
+assert.equal(restyled.width, 7.3,
+  'the selected level adds its deliberate 1.3px emphasis above the stored width');
 
 // 3. A note's position is a persisted 3×3 setting on the line, not a fixed
 //    attachment to its first anchor. Moving it from top-left to bottom-right
@@ -213,15 +216,19 @@ function press(x, y) {
   Object.defineProperty(up, 'pointerId', { value: 1 });
   canvas.dispatchEvent(up);
 }
+function pressLevel(x, y) {
+  press(x, y); // first tap selects the drawing
+  press(x, y); // second deliberate tap opens its object menu
+}
 
 chart.setDrawings([{ ...level('v', { dash: null }), id: 'vertical', color: '#123456' }]);
 await wait();
 // The vertical rule runs the full height; its middle is inside the plot.
-press(450 - 4, 250);
+pressLevel(450 - 4, 250);
 await wait();
 if (!levels.length) {
   // Geometry depends on the sample data, so probe a few columns before giving up.
-  for (let x = 40; x < 880 && !levels.length; x += 20) { press(x, 250); await wait(); }
+  for (let x = 40; x < 880 && !levels.length; x += 20) { pressLevel(x, 250); await wait(); }
 }
 assert(levels.length, 'a level can still be found under the pointer');
 assert.equal(levels.at(-1).kind, 'vertical', 'a vertical level still reports itself as one');

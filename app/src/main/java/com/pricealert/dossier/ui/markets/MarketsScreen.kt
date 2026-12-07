@@ -465,6 +465,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     val focusedUi = paneIndicators.getOrNull(focusedPane)?.ui
     val focusedSymbol = focusedUi?.symbol?.takeIf { it.isNotBlank() } ?: selectedMarket?.symbol.orEmpty()
     val focusedInterval = focusedUi?.interval?.takeIf { it.isNotBlank() } ?: interval
+    val focusedPair = TRACKED_PAIRS.firstOrNull { it.symbol == focusedSymbol }?.pair ?: selectedMarket?.pair.orEmpty()
 
     LaunchedEffect(viewModel) { viewModel.refresh() }
     // The feed is shared with the web. Follow remote symbol/timeframe changes
@@ -528,7 +529,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         market = selectedMarket.copy(online = isOnline),
                         chart = if (chart.symbol == selectedMarket.symbol && chart.interval == interval) chart
                             else chart.copy(candles = emptyList(), loading = true, failed = false),
-                        interval = interval,
+                        interval = focusedInterval,
                         paneIndicators = paneIndicators,
                         replay = replayState,
                         settings = settings,
@@ -537,13 +538,15 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                                 interval = it
                                 viewModel.selectChart(selectedMarket.symbol, it)
                             } else {
-                                viewModel.selectPane(focusedPane, selectedMarket.symbol, it)
+                                viewModel.selectPane(focusedPane, focusedSymbol, it)
                             }
                         },
                         paneLayout = paneLayout,
                         paneFeeds = paneFeeds,
                         onRestoreLayout = viewModel::restoreLayout,
                         focusedPane = focusedPane,
+                        focusedSymbol = focusedSymbol,
+                        focusedPair = focusedPair,
                         onFocusPane = { focusedPane = it },
                         onChooseLayout = { layout ->
                             viewModel.setPaneLayout(layout)
@@ -561,9 +564,12 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         pinnedTools = pinnedToolIds,
                         onTogglePin = viewModel::togglePinnedTool,
                         onSelectMarket = { meta ->
-                            selectedPair = meta.pair
-                            if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
-                            else viewModel.selectPane(focusedPane, meta.symbol, interval)
+                            if (focusedPane == 0) {
+                                selectedPair = meta.pair
+                                viewModel.selectChart(meta.symbol, focusedInterval)
+                            } else {
+                                viewModel.selectPane(focusedPane, meta.symbol, focusedInterval)
+                            }
                         },
                     )
                 }
@@ -648,6 +654,10 @@ fun BentoChartWorkspace(
             paneIndicators += rememberPaneIndicators(index, rememberReplaySnapshot(snapshot, replayState, primary = index == 0))
         }
     }
+    val focusedUi = paneIndicators.getOrNull(focusedPane)?.ui
+    val focusedSymbol = focusedUi?.symbol?.takeIf { it.isNotBlank() } ?: selectedMarket?.symbol.orEmpty()
+    val focusedInterval = focusedUi?.interval?.takeIf { it.isNotBlank() } ?: interval
+    val focusedPair = TRACKED_PAIRS.firstOrNull { it.symbol == focusedSymbol }?.pair ?: selectedMarket?.pair.orEmpty()
 
     Box(modifier.fillMaxWidth()) {
         if (selectedMarket != null) {
@@ -655,7 +665,7 @@ fun BentoChartWorkspace(
                 market = selectedMarket.copy(online = isOnline),
                 chart = if (chart.symbol == selectedMarket.symbol && chart.interval == interval) chart
                     else chart.copy(candles = emptyList(), loading = true, failed = false),
-                interval = interval,
+                interval = focusedInterval,
                 paneIndicators = paneIndicators,
                 replay = replayState,
                 settings = settings,
@@ -664,7 +674,7 @@ fun BentoChartWorkspace(
                         interval = chosen
                         viewModel.selectChart(selectedMarket.symbol, chosen)
                     } else {
-                        viewModel.selectPane(focusedPane, selectedMarket.symbol, chosen)
+                        viewModel.selectPane(focusedPane, focusedSymbol, chosen)
                     }
                 },
                 onIndicators = { onIndicators(focusedPane) },
@@ -682,15 +692,20 @@ fun BentoChartWorkspace(
                 paneFeeds = paneFeeds,
                 onRestoreLayout = viewModel::restoreLayout,
                 focusedPane = focusedPane,
+                focusedSymbol = focusedSymbol,
+                focusedPair = focusedPair,
                 onFocusPane = { focusedPane = it },
                 onChooseLayout = { layout -> viewModel.setPaneLayout(layout); focusedPane = 0 },
                 pinnedTools = pinnedToolIds,
                 onTogglePin = viewModel::togglePinnedTool,
                 initialFullscreen = initialFullscreen,
                 onSelectMarket = { meta ->
-                    selectedPair = meta.pair
-                    if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
-                    else viewModel.selectPane(focusedPane, meta.symbol, interval)
+                    if (focusedPane == 0) {
+                        selectedPair = meta.pair
+                        viewModel.selectChart(meta.symbol, focusedInterval)
+                    } else {
+                        viewModel.selectPane(focusedPane, meta.symbol, focusedInterval)
+                    }
                 },
                 bentoFrame = true,
             )
@@ -900,6 +915,8 @@ private fun MarketCard(
     paneLayout: ChartPaneLayout = ChartPaneLayout.SINGLE,
     paneFeeds: List<TradingViewChartFeed> = emptyList(),
     focusedPane: Int = 0,
+    focusedSymbol: String = "",
+    focusedPair: String = "",
     onFocusPane: (Int) -> Unit = {},
     onRestoreLayout: (SavedChartLayout) -> Unit,
     onChooseLayout: (ChartPaneLayout) -> Unit = {},
@@ -919,6 +936,8 @@ private fun MarketCard(
     // overlays and its own collapsible indicator list.
     val primaryUi = paneIndicators.firstOrNull()?.ui
     val focusedUi = paneIndicators.getOrNull(focusedPane)?.ui
+    val drawingSymbol = focusedSymbol.takeIf { it.isNotBlank() } ?: market.symbol
+    val selectionPair = focusedPair.ifBlank { market.pair }
     val indicators = primaryUi?.layers.orEmpty()
     // The count on the chip is the number of indicators *on the chart*, which is
     // what the reference frame's `Indicators · 2` says. Attached-but-hidden ones
@@ -1040,7 +1059,7 @@ private fun MarketCard(
         } else onInterval(chosen)
     }
 
-    val drawingKey = ChartDrawings.key(market.symbol, railInterval)
+    val drawingKey = ChartDrawings.key(drawingSymbol, railInterval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
     }
@@ -1347,7 +1366,7 @@ private fun MarketCard(
 
                 Spacer(Modifier.height(12.dp))
                 ChartMarketSelect(
-                    pair = market.pair,
+                    pair = selectionPair,
                     onPick = onSelectMarket,
                 )
 
@@ -1403,7 +1422,7 @@ private fun MarketCard(
                 )
                 Spacer(Modifier.weight(1f))
                 if (paneLayout.count > 1 && !replaying) {
-                    IconButton(onClick = { layoutName = "" }) { Icon(Icons.Filled.Save, "Save layout", tint = palette.bone) }
+                    IconButton(onClick = { layoutName = "" }) { BentoIcon(Icons.Filled.Save, "Save layout", tint = palette.bone) }
                 }
                 Box {
                     ChartIconButton(

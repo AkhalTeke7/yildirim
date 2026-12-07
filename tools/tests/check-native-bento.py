@@ -30,6 +30,7 @@ bento_glyphs = read("ui/bento/BentoGlyphs.kt")
 bento_router = read("ui/bento/BentoNativeScreen.kt")
 bento_workspaces = read("ui/bento/BentoWorkspaces.kt")
 bento_settings = read("ui/bento/BentoSystemScreens.kt")
+web_classic_app = (ROOT / "app/src/main/assets/remote/js/app.js").read_text(encoding="utf-8")
 web_classic_settings = (ROOT / "app/src/main/assets/remote/js/views/settings.js").read_text(encoding="utf-8")
 web_bento_settings = (ROOT / "app/src/main/assets/remote/js/bento/views/settings.js").read_text(encoding="utf-8")
 web_bento_drawer = (ROOT / "app/src/main/assets/remote/js/bento/app.js").read_text(encoding="utf-8")
@@ -86,6 +87,7 @@ assert "bentoPalette(mode, customBackground, customFilled)" in theme
 assert "fun setUiStyle(style: UiStyle)" in view_model
 assert 'if (settings.uiStyle == UiStyle.BENTO)' in classic_shell
 assert "BentoAppScaffold(appViewModel, nav, currentRoute, settings)" in classic_shell
+assert "if (!followSavedStyle()) boot();" in web_classic_app
 
 # ------------------------------------------------------ both styles keep themes
 for mode in ("NIGHT", "DAY", "DAWN", "NAVY", "CUSTOM"):
@@ -219,7 +221,9 @@ assert 'if (body.has("uiStyle"))' in routes
 assert "deps.app.settings.setUiStyle(style)" in routes
 assert "applied.put(\"uiStyle\")" in routes
 assert "theme, UI style, watchlist, bots" in registry
-assert "let uiStyle = 'CLASSIC'" in preview
+assert "let uiStyle = 'BENTO'" in preview
+assert "if (saved === 'classic' || saved === 'bento') return saved;" in web_ui_style
+assert "document.cookie.match" in web_ui_style and "return 'bento'" in web_ui_style
 assert "body?.uiStyle" in preview
 assert "return { uiStyle, themeMode:" in preview
 assert "### Native Compose" in docs and "all ten native destinations" in docs

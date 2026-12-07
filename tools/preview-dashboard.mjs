@@ -36,7 +36,7 @@ const FONTS = {
 /** Per-chart hidden overlay ids, so the preview behaves like the phone. */
 const HIDDEN_INDICATORS = new Map();
 /** The phone-wide UI-style axis, mirrored from SettingsStore.kt. */
-let uiStyle = 'CLASSIC';
+let uiStyle = 'BENTO';
 
 /** Dossiers filed in this preview session, so delete can be exercised. */
 const JOURNAL_TRADES = [

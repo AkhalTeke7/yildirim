@@ -736,6 +736,15 @@ async function testReplay(browser, base) {
   assert.deepEqual(download.errors,[]); await download.page.close();
 }
 
+async function testFirstVisitDefaultsToBento(browser, base) {
+  const page=await browser.newPage({viewport:{width:1100,height:800}});
+  await page.goto(`${base}/#/markets`);
+  await page.waitForURL(url=>url.pathname==='/bento.html' && url.hash==='#/markets');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('yildirim.ui.style')),null,
+    'the Bento first-visit default does not masquerade as an explicit saved choice');
+  await page.close();
+}
+
 async function testAppearanceLink(browser, base) {
   for (const width of [390,1100]) {
     const page=await browser.newPage({viewport:{width,height:800}}), errors=[];
@@ -750,7 +759,7 @@ async function testAppearanceLink(browser, base) {
     const bento=page.locator('.b-style-choice--bento'), classic=page.locator('.b-style-choice--classic');
     await bento.waitFor();
     assert(await bento.evaluate(node=>node.classList.contains('b-tile--selected')),
-      'the opened Bento document is selected even with the default Classic preference');
+      'the opened Bento document is selected on the first visit without a saved preference');
     assert.equal(await classic.evaluate(node=>node.classList.contains('b-tile--selected')),false);
     assert(await page.locator('.b-theme-card').count()>=5);
     if(width===390) {
@@ -826,6 +835,7 @@ async function testAbandonedRoute(browser, base) {
     await testIndicators(browser,base); console.log('OK — indicator input focus, pane targeting and save retry');
     await testAi(browser,base); console.log('OK — AI skills, provider, chat races and long-layout responsiveness');
     await testReplay(browser,base); console.log('OK — replay bounds, UTC−5 payload, overlap, gaps and download');
+    await testFirstVisitDefaultsToBento(browser,base); console.log('OK — first visit redirects to Bento while preserving the route');
     await testAppearanceLink(browser,base); console.log('OK — direct Bento appearance link, custom colours and Classic switch');
     await testAbandonedRoute(browser,base); console.log('OK — abandoned route disposal and reduced-motion loading');
   } finally { await browser.close(); server.close(); }

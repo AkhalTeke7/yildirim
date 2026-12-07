@@ -81,7 +81,7 @@ installTitleAdoption(document.body);
 // Views repaint their own subtrees; make the pass reachable without another import.
 window.adoptTitles = adoptTitles;
 pendingPairCode = takePairingCode();
-// Honour this browser’s saved UI choice on both desktop and handset.
+// Honour the saved UI choice, or start in Bento on a first visit.
 if (!followSavedStyle()) boot();
 
 // ---------------------------------------------------------------------- boot

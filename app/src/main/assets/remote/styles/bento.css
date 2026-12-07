@@ -1882,6 +1882,23 @@ body.is-chart-full .b-screen > .b-route-view {
 .b-share-choice--selected { border: 2px solid var(--accent); padding: 5px; }
 .b-share-choice__label { font-size: 10px; color: var(--ink); }
 .b-share-choice--selected .b-share-choice__label { color: var(--ink); }
+.b-share-sheet .b-share-artwork-browser { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.b-share-sheet .b-share-artwork-browser > .b-scroll-x {
+  flex: 1 1 auto; width: 0; min-width: 0; max-width: 100%; margin: 0; padding: 4px 0 7px;
+  touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scroll-behavior: smooth; cursor: grab; scrollbar-width: thin;
+}
+.b-share-sheet .b-share-artwork-browser .b-scroll-x::-webkit-scrollbar { display: block; height: 5px; }
+.b-share-sheet .b-share-artwork-browser .b-share-choice { scroll-snap-align: start; }
+.b-share-sheet .b-share-artwork-browser .b-scroll-x.is-dragging,
+.b-share-sheet .b-share-artwork-browser .b-scroll-x.is-dragging * { cursor: grabbing !important; user-select: none; }
+.b-share-sheet .b-share-artwork-browser .share-artwork-browser__arrow {
+  flex: 0 0 32px; width: 32px; height: 36px; display: grid; place-items: center; padding: 0;
+  border: 1px solid rgb(255 255 255 / .24); border-radius: 12px; background: rgb(0 0 0 / .24);
+  color: #fff; font: 24px/1 'Inter', sans-serif; cursor: pointer;
+}
+.b-share-sheet .b-share-artwork-browser .share-artwork-browser__arrow:hover:not(:disabled) { background: rgb(0 0 0 / .38); }
+.b-share-sheet .b-share-artwork-browser .share-artwork-browser__arrow:disabled { opacity: .35; cursor: default; }
 /* The share sheet wears the journal editor's numbered cards: on a tinted card
    the controls need the card's own ink, not the sheet's surface tokens. */
 .b-send-grid--stack { grid-template-columns: minmax(0, 1fr); }
@@ -4564,20 +4581,22 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 .b-equity__point.is-active > :not(.b-equity__hit), .b-equity__point:focus-visible > :not(.b-equity__hit) { stroke: white; stroke-width: 3; paint-order: stroke; }
 .b-equity__dates { display: flex; justify-content: space-between; margin-left: 42px; color: #fff; opacity: .8; font-size: 10px; }
 .b-equity__empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #fff; font-size: 14px; }
-.b-equity__tooltip { position: absolute; z-index: 3; box-sizing: border-box; overflow-y: auto; padding: 14px; border-radius: 20px; background: #fff; color: #17151e; box-shadow: 0 10px 30px #180b5955; }
+.b-equity__tooltip { position: absolute; z-index: 3; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 14px; border-radius: 20px; background: #fff; color: #17151e; box-shadow: 0 10px 30px #180b5955; }
 .b-equity__tooltip[hidden] { display: none; }
+.b-equity__tooltip:focus-visible { outline: 2px solid #6540ee; outline-offset: 2px; }
 .b-equity__tooltip-head, .b-equity__tooltip-foot { display: flex; justify-content: space-between; gap: 6px; font: 700 10px/1.3 'JetBrains Mono', monospace; text-transform: uppercase; }
 .b-equity__tooltip-head { color: #666; margin-bottom: 10px; }
 .b-equity__tooltip-foot { border-top: 1px solid #e9e8e4; padding-top: 10px; margin-top: 10px; }
 .b-equity__tooltip-foot span:last-child { color: #6540ee; }
+.b-equity__scroll-note { display: block; margin: -5px 0 6px; color: #666; font: 10px/1.4 'Inter', sans-serif; }
 .b-equity__trade { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; border: 0; border-radius: 12px; background: #f5f4f1; color: #17151e; padding: 7px; margin-top: 5px; text-align: left; cursor: pointer; font: 600 12px 'Inter', sans-serif; }
-.b-equity__trade.is-active { background: #ebe6ff; }
+.b-equity__trade:focus-visible { outline: 2px solid #6540ee; outline-offset: 1px; }
+.b-equity__trade:hover { background: #ebe6ff; }
 .b-equity__trade-info { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .b-equity__trade-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b-equity__trade-info small { font: 10px 'JetBrains Mono', monospace; color: #666; }
 .b-equity__result { flex: none; border-radius: 7px; min-width: 42px; padding: 5px; box-sizing: border-box; background: #e3e2de; text-align: center; font: 700 9px 'JetBrains Mono', monospace; }
 .b-equity__result.is-win { background: #c4f03a; } .b-equity__result.is-loss { background: #ff9d8e; }
-.b-equity__more { color: #666; margin-top: 6px; font: 11px 'Inter', sans-serif; }
 @media (max-width: 799px) { .b-analysis-hero--equity { grid-template-columns: minmax(0,1fr); padding: 22px; gap: 24px; } .b-equity__plot { height: 220px; } .b-equity-summary__stats { margin-top: 4px; } }
 
 /* Analysis: make supporting information as readable as the headline values.
@@ -4606,9 +4625,10 @@ details.callout[open] .callout__fold { transform: rotate(90deg); }
 }
 .b-analysis-page .b-equity__heading span:last-child { font-size: 12px; }
 .b-analysis-page :is(.b-equity__dates, .b-equity__tick) { font-size: 11px; opacity: 1; }
-.b-analysis-page :is(.b-equity__tooltip-head, .b-equity__tooltip-foot, .b-equity__trade-info small, .b-equity__result, .b-equity__more) { font-size: 12px; line-height: 1.4; }
+.b-analysis-page :is(.b-equity__tooltip-head, .b-equity__tooltip-foot, .b-equity__trade-info small, .b-equity__result) { font-size: 12px; line-height: 1.4; }
 .b-analysis-page .b-equity__trade { font-size: 13px; font-family: 'Inter', 'Vazirmatn', sans-serif; }
-.b-analysis-page .b-equity__tooltip-head, .b-analysis-page .b-equity__trade-info small, .b-analysis-page .b-equity__more { color: #505050; }
+.b-analysis-page .b-equity__scroll-note { color: #505050; font-size: 11px; }
+.b-analysis-page .b-equity__tooltip-head, .b-analysis-page .b-equity__trade-info small { color: #505050; }
 
 /* Fields have a 220px flex basis for horizontal field rows. In the new-trade
    cards they are stacked vertically, so that basis must not become their height. */

@@ -34,6 +34,7 @@ view = (assets / "js/views/analysis.js").read_text(encoding="utf-8")
 app_js = (assets / "js/app.js").read_text(encoding="utf-8")
 journal_js = (assets / "js/views/journal.js").read_text(encoding="utf-8")
 stylesheet = (assets / "styles/dossier.css").read_text(encoding="utf-8")
+bento_stylesheet = (assets / "styles/bento.css").read_text(encoding="utf-8")
 
 # 1. One calculator: the browser formats and draws, the phone computes.
 assert not (assets / "js/analysis.js").exists(), (
@@ -89,18 +90,24 @@ for chip in ("7D", "30D", "90D"):
     assert f"'{chip}'" in view, f"the {chip} range chip is missing"
 assert "@media (min-width: 1440px)" in stylesheet, "the six-figure strip needs room before it is used"
 
-# 6. The Classic hero wears the same nodes as the Bento hero and both phone
-#    skins: one per trade, a tap hands back that day's trades. One model, four
-#    surfaces — the browser still computes nothing it should only draw.
+# 6. The Classic hero wears the shared model: one node per date, a tap opens
+#    that day's trades. Bento and Classic stay in sync without another calculator.
 assert "from '../bento/journal-equity.js'" in view, "the Classic curve reuses the one model"
 assert "equityModel(matchingTrades(), trades)" in view
 assert "analysis-curve__node" in view and "openDayDossiers(point.date)" in view, \
-    "a node must open the day's dossier cards"
-assert "tap a node" in view, "the page says what a node does"
+    "a daily node must open that day's dossier cards"
+assert "point.tradeCount" in view and "model.tradeCount" in view, \
+    "the page distinguishes daily nodes from the number of trades"
+assert "tap a day node" in view, "the page says what a node does"
 for token in ("is-loss", "is-none", "is-active"):
     assert f"analysis-curve__node.{token}" in stylesheet or f".analysis-curve__node.{token}" in stylesheet, \
         f"the stylesheet misses the {token} node mark"
 assert "analysis-curve__plot" in view and "analysis-curve__plot" in stylesheet
-assert "points.map((point) => point.cumulative)" in view, "the curve is built from the trades"
+assert "points.map((point) => point.cumulative)" in view, "the curve is built from daily closes"
+tooltip_style = re.search(r"\.b-equity__tooltip\s*\{([^}]*)\}", bento_stylesheet)
+assert tooltip_style and "overflow-y: auto" in tooltip_style.group(1), \
+    "every Bento day tooltip must scroll instead of truncating its trade list"
+assert "overscroll-behavior: contain" in tooltip_style.group(1)
+assert ".b-equity__scroll-note" in bento_stylesheet, "the mobile tooltip hints that the full day list scrolls"
 
 print("OK — analysis is one page fed by analyzeJournal (R, drawdown, sessions, gross legs), routed with its own range filter; the Classic hero wears the shared nodes")

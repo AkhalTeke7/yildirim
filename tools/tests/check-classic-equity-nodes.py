@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """The Classic analysis hero wears the shared equity nodes, on the real page.
 
-Round five put one node per trade on the phone's Classic hero and round eight
-on the Classic web page; the source needles in `check-analysis.py` pin the
-shape, and this guard boots the actual view in jsdom against a stubbed
-`/api/journal/*` and proves the behaviour: seven trades paint seven nodes
-(squares for losses, circles for wins and undecided records), and tapping one
-opens that day's dossier cards — the same sheet the calendar cut opens.
+The web and phone Classic heroes now share one node per day; the source needles
+in `check-analysis.py` pin the shape, and this guard boots the actual view in
+jsdom against a stubbed `/api/journal/*` and proves the behaviour: seven trades
+across two dates paint two daily nodes, and tapping one opens that day's dossier
+cards — the same sheet the calendar cut opens.
 
 Usage: python3 tools/tests/check-classic-equity-nodes.py
 """

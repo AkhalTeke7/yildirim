@@ -179,8 +179,8 @@ fun BentoAnalysisScreen(
     var workspaceSheet by remember { mutableStateOf(false) }
     var pickedCalendarDay by remember { mutableStateOf<Int?>(null) }
     var month by remember { mutableStateOf(YearMonth.now()) }
-    // The web's equity hero: one selected point at a time, and the dossier that
-    // the point (or a row in its day panel) opens.
+    // The web's equity hero: one selected day at a time; a row in its full-day
+    // list opens the matching trade dossier.
     var equityPick by remember { mutableIntStateOf(-1) }
     var dossierTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var dossierImage by remember { mutableStateOf<String?>(null) }
@@ -218,12 +218,11 @@ fun BentoAnalysisScreen(
     val decidedTrades = stats.wins + stats.losses
     val winRatePercent = journalWinRate(stats.wins, stats.losses)
     val winRate = winRatePercent?.toFloat() ?: 0f
-    // The curve the hero draws is the journal itself, one selectable point per
-    // record — not a bare list of running totals. Ranks come from every trade so
-    // a filtered view still prints the dossier's own number.
+    // The curve has one selectable closing point per day. Trade rows keep their
+    // ranks from the full journal so a filtered view still opens the right dossier.
     val equity = remember(trades, allTrades) { bentoEquityModel(trades, allTrades) }
     val folders by viewModel.folders.collectAsState()
-    val onOpenEquityTrade: (BentoEquityPoint) -> Unit = { point -> dossierTrade = point.trade }
+    val onOpenEquityTrade: (BentoEquityTrade) -> Unit = { entry -> dossierTrade = entry.trade }
     val calendarDays = stats.daily.values.filter { it.date.startsWith(month.toString()) }.map { day ->
         BentoCalendarDay(day.date.takeLast(2).toIntOrNull() ?: 1, day.pnl, day.count)
     }
@@ -255,22 +254,13 @@ fun BentoAnalysisScreen(
             "overview" -> {
                 // 03_J1 Violet Hero Card — the web's equity hero: net result,
                 // the per-outcome rows and the cumulative realised P&L curve,
-                // where every point is a dossier you can open.
+                // where each point is one day's net result; a trade row opens its dossier.
                 BentoTileCard(wide = true, tone = BentoTone.VIOLET, hero = true, art = "ab", pad = BentoPad.LARGE) {
                     BentoEquityHero(
                         model = equity,
                         rangeLabel = if (rangeDays == 0) "Net result · all time" else "Net result · ${rangeDays}D",
                         selectedIndex = equityPick.takeIf { it in equity.points.indices },
-                        onSelect = { index ->
-                            // A second tap on the same point opens it, exactly as
-                            // the web's marker click does; the first tap prints
-                            // that day's trades.
-                            if (equityPick == index) {
-                                equity.points.getOrNull(index)?.let { onOpenEquityTrade(it) }
-                            } else {
-                                equityPick = index
-                            }
-                        },
+                        onSelect = { index -> equityPick = index },
                         onOpenTrade = { onOpenEquityTrade(it) },
                     )
                 }
@@ -672,7 +662,7 @@ fun BentoAnalysisScreen(
         val folderName = folders.firstOrNull { it.id == trade.journal }?.name ?: trade.journal.ifBlank { "Live" }
         JournalBentoDossier(
             trade = trade,
-            rankLabel = journalRankLabel(equity.points.firstOrNull { it.trade.id == trade.id }?.rank),
+            rankLabel = journalRankLabel(equity.days.values.asSequence().flatten().firstOrNull { it.trade.id == trade.id }?.rank),
             folderName = folderName,
             onDismiss = { dossierTrade = null },
             onViewImage = { dossierImage = it },

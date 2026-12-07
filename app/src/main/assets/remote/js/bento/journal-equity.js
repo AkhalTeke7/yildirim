@@ -17,17 +17,29 @@ export function equityModel(selected, allTrades = selected) {
   const ranks = new Map(newest.map((trade, i) => [String(trade.id), i + 1]));
   let total = 0, won = 0, lost = 0, wins = 0, losses = 0;
   const days = new Map();
-  const points = sorted.map(trade => {
+  for (const trade of sorted) {
     const outcome = tradeOutcome(trade), value = realisedPnl(trade);
     if (outcome === 'WIN') wins++; else if (outcome === 'LOSS') losses++;
     if (value != null) { total += value; if (value > 0) won += value; else lost += value; }
     const point = { trade, date: dateFor(trade), value, outcome, cumulative: total, rank: ranks.get(String(trade.id)) };
     if (!days.has(point.date)) days.set(point.date, []);
     days.get(point.date).push(point);
-    return point;
+  }
+  // The curve has one closing balance per date. Individual records stay in the
+  // day map for the trade list; only their day-level net result gets a marker.
+  const points = [...days].map(([date, trades]) => {
+    const value = trades.reduce((sum, trade) => sum + (trade.value ?? 0), 0);
+    const last = trades[trades.length - 1];
+    return {
+      date,
+      value,
+      cumulative: last.cumulative,
+      outcome: value > 0 ? 'WIN' : value < 0 ? 'LOSS' : 'BE',
+      tradeCount: trades.length,
+    };
   });
   const winRate = wins + losses ? Math.round(wins * 100 / (wins + losses)) : null;
-  return { points, days, total, won, lost, wins, losses, noResult: sorted.length - wins - losses, winRate };
+  return { points, days, tradeCount: sorted.length, total, won, lost, wins, losses, noResult: sorted.length - wins - losses, winRate };
 }
 
 function ticksFor(values) {
@@ -48,8 +60,8 @@ function ticksFor(values) {
 export function createEquityChart(model, onOpen) {
   const { points, days } = model;
   const plot = el('div', { class: 'b-equity__plot' });
-  const chart = svgEl('svg', { class: 'b-equity__svg', role: 'group', 'aria-label': 'Cumulative realised P and L by trade' });
-  const tip = el('div', { class: 'b-equity__tooltip', 'aria-hidden': 'true' });
+  const chart = svgEl('svg', { class: 'b-equity__svg', role: 'group', 'aria-label': 'Cumulative realised P and L by day' });
+  const tip = el('div', { class: 'b-equity__tooltip', role: 'group', tabindex: '0', 'aria-hidden': 'true' });
   tip.inert = true;
   plot.append(chart, tip);
   const axis = el('div', { class: 'b-equity__dates', 'aria-hidden': 'true' });
@@ -69,17 +81,17 @@ export function createEquityChart(model, onOpen) {
     });
     const { x, y } = coords[index];
     guide?.setAttribute('x1', x); guide?.setAttribute('x2', x); guide?.removeAttribute('visibility');
-    const item = points[index], daily = grouped(item.date), last = daily[daily.length - 1];
-    const shown = daily.length <= 5 || daily.slice(0, 5).includes(item) ? daily.slice(0, 5) : [...daily.slice(0, 4), item];
-    const dailyTotal = daily.reduce((sum, p) => sum + (p.value ?? 0), 0);
+    const item = points[index], daily = grouped(item.date);
     tip.replaceChildren(
       el('div', { class: 'b-equity__tooltip-head' }, el('span', { text: item.date || 'Date unavailable' }), el('span', { text: `${daily.length} ${daily.length === 1 ? 'trade' : 'trades'}` })),
-      ...shown.map(p => el('button', { type: 'button', class: `b-equity__trade${p === item ? ' is-active' : ''}`, onClick: () => onOpen(p.trade, p.rank) },
+      ...(daily.length > 3 ? [el('span', { class: 'b-equity__scroll-note', text: 'Scroll to see all trades' })] : []),
+      ...daily.map(p => el('button', { type: 'button', class: 'b-equity__trade', onClick: () => onOpen(p.trade, p.rank) },
         el('span', { class: `b-equity__result is-${p.outcome.toLowerCase()}`, text: p.outcome === 'WIN' || p.outcome === 'LOSS' ? p.outcome : '—' }),
         el('span', { class: 'b-equity__trade-info' }, el('strong', { text: p.trade.pair || '—' }), el('small', { text: `#${p.rank ?? '—'} · ${String(p.trade.direction || '—').toUpperCase()}` })),
         el('strong', { text: p.value === null ? '—' : formatRealisedPnl(p.trade) }))),
-      ...(daily.length > shown.length ? [el('div', { class: 'b-equity__more', text: `+${daily.length - shown.length} more` })] : []),
-      el('div', { class: 'b-equity__tooltip-foot' }, el('span', { text: `DAY ${pct(dailyTotal)}` }), el('span', { text: `TOTAL ${pct(last.cumulative)}` })));
+      el('div', { class: 'b-equity__tooltip-foot' }, el('span', { text: `DAY ${pct(item.value)}` }), el('span', { text: `TOTAL ${pct(item.cumulative)}` })));
+    tip.scrollTop = 0;
+    tip.setAttribute('aria-label', `${item.date || 'Date unavailable'}, ${daily.length} trades. Scroll to review every trade.`);
     tip.inert = false;
     tip.setAttribute('aria-hidden', 'false');
     tip.classList.add('is-visible');
@@ -105,7 +117,6 @@ export function createEquityChart(model, onOpen) {
       tip.style.top = `${useBelow ? y + gap : y - gap - h}px`;
     }
   };
-  const open = index => { if (points[index]) onOpen(points[index].trade, points[index].rank); };
   function scheduleHide() {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
@@ -140,14 +151,19 @@ export function createEquityChart(model, onOpen) {
       const { x: px, y: py } = coords[i];
       const kind = !['WIN','LOSS'].includes(p.outcome) ? 'neutral' : p.outcome.toLowerCase();
       const mark = kind === 'loss' ? svgEl('rect', { x: px-4, y: py-4, width: 8, height: 8, rx: 1 }) : svgEl('circle', { cx: px, cy: py, r: 5 });
-      const group = svgEl('g', { class: `b-equity__point is-${kind}`, tabindex: '0', role: 'button', 'aria-label': `${p.date || 'Date unavailable'}, ${p.trade.pair || 'trade'}, ${p.outcome}, ${p.value === null ? 'no result' : formatRealisedPnl(p.trade)}. Open trade.` },
+      const group = svgEl('g', { class: `b-equity__point is-${kind}`, tabindex: '0', role: 'button',
+        'aria-label': `${p.date || 'Date unavailable'}, ${p.tradeCount} trades, day ${pct(p.value)}, total ${pct(p.cumulative)}. Select to review the day's trades.` },
         svgEl('circle', { cx:px, cy:py, r:14, class:'b-equity__hit' }), mark);
       group.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') activate(i); });
       group.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleHide(); });
       group.addEventListener('focus', () => activate(i));
-      group.addEventListener('click', event => { event.stopPropagation(); activate(i); open(i); });
+      group.addEventListener('click', event => { event.stopPropagation(); activate(i); });
       group.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(i); }
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          activate(i);
+          tip.focus({ preventScroll: true });
+        }
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); markers[Math.max(0, Math.min(points.length-1, i + (event.key === 'ArrowRight' ? 1 : -1)))]?.focus(); }
       });
       return group;
@@ -170,9 +186,11 @@ export function createEquityChart(model, onOpen) {
     // space must not select the nearest point. A brief grace period lets the
     // pointer cross the gap to the interactive trade panel.
     tip.addEventListener('pointerenter', () => clearTimeout(hideTimer));
-    tip.addEventListener('pointerleave', scheduleHide);
-    plot.addEventListener('pointerleave', scheduleHide);
-    plot.addEventListener('focusout', () => scheduleHide());
+    tip.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleHide(); });
+    plot.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleHide(); });
+    plot.addEventListener('focusout', event => {
+      if (!event.relatedTarget || !plot.contains(event.relatedTarget)) scheduleHide();
+    });
     if (typeof ResizeObserver === 'function') { observer = new ResizeObserver(([entry]) => draw(entry.contentRect.width, entry.contentRect.height)); observer.observe(plot); }
     else queueMicrotask(() => { if (plot.clientWidth && plot.clientHeight) draw(plot.clientWidth, plot.clientHeight); });
   }

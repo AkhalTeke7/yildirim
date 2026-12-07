@@ -15,6 +15,7 @@ import { candleCountdown, candleCountdownDelay, snapshotIntervalMs } from './can
 import { REPLAY_STEP_MS, replayFrame } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
+import { lineNoteCenter } from './drawing/note-layout.js';
 import { createColorPicker } from './color-picker.js';
 import { canvasPixelRatio, layoutPoint, layoutRect } from './viewport.js';
 
@@ -276,6 +277,7 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   let selectedId = null;
   // Attached notes belong to geometric tools, never freehand strokes or text.
   const noteTools = new Set(['trend', 'ray', 'line', 'h', 'v', 'rect', 'ellipse', 'channel']);
+  const angledNoteTools = new Set(['trend', 'ray', 'line', 'channel']);
   const noteButton = document.createElement('button');
   noteButton.type = 'button'; noteButton.className = 'chart-note-add';
   noteButton.setAttribute('aria-label', 'Add or edit drawing note');
@@ -328,16 +330,25 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
     ctx.restore();
     const width = d.note ? Math.max(1, ...widths) : 28;
     const box = d.tool === 'rect' || d.tool === 'ellipse';
-    let noteX = horizontal === 'center' ? (left + right - width) / 2
+    let defaultNoteX = horizontal === 'center' ? (left + right - width) / 2
       : horizontal === 'right' ? right - width - 4 : left + 4;
-    if (d.tool === 'v' || d.tool === 'h') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
-    const noteY = box
+    if (d.tool === 'v' || d.tool === 'h') defaultNoteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
+    const defaultNoteY = box
       ? (vertical === 'top' ? top + face.fontSize + 2 : vertical === 'bottom' ? bottom - height + 12 : (top + bottom - height) / 2 + 12)
       : (vertical === 'top' ? top - 6 - (height - lineHeight) : vertical === 'bottom' ? bottom + 14 : (top + bottom - height) / 2 + 12);
+    const textBlockHeight = face.fontSize + Math.max(0, lines.length - 1) * lineHeight;
+    const lineCenter = angledNoteTools.has(d.tool) ? lineNoteCenter({
+      x1, y1, x2, y2, horizontal, vertical, width, height: textBlockHeight, gap: 6,
+    }) : null;
+    const noteX = lineCenter ? lineCenter.x - width / 2 : defaultNoteX;
+    const noteY = lineCenter
+      ? lineCenter.y - textBlockHeight / 2 + face.fontSize * 0.8
+      : defaultNoteY;
+    const textHorizontal = lineCenter ? 'center' : horizontal;
     const hit = { left: Math.max(plot.left, noteX - 2), right: Math.min(plot.right, noteX + width + 2),
       top: Math.max(plot.top, noteY - face.fontSize), bottom: Math.min(plot.bottom, noteY + height - lineHeight + 4) };
     if (hit.right <= hit.left || hit.bottom <= hit.top) return null;
-    return { noteX, noteY, width, lines, widths, lineHeight, horizontal, hit,
+    return { noteX, noteY, width, lines, widths, lineHeight, horizontal: textHorizontal, hit,
       x: (hit.left + hit.right) / 2, y: (hit.top + hit.bottom) / 2 };
   }
   function noteAnchor(d) { return noteLayout(d); }
@@ -908,19 +919,19 @@ function buildDrawing(kind, a, b) {
    * Only `tap` opens the menu: the menu used to pop up on every first draw and
    * on every resize, covering the candles the user was dragging.
    */
-  function notifySelection(reason = 'tap') { onSelectionChange?.(selectedDrawing(), selectedDrawings(), reason); }
-  function setSelection(ids, preferred = null, reason = 'tap') {
+  function notifySelection(reason = 'tap', anchor = null) { onSelectionChange?.(selectedDrawing(), selectedDrawings(), reason, anchor); }
+  function setSelection(ids, preferred = null, reason = 'tap', anchor = null) {
     selectedIds = expandSelection(drawings, ids);
     selectedId = preferred && selectedIds.has(preferred) ? preferred : [...selectedIds][0] || null;
-    notifySelection(reason);
+    notifySelection(reason, anchor);
     schedule();
   }
-  function selectDrawing(drawing, additive = false, reason = 'tap') {
+  function selectDrawing(drawing, additive = false, reason = 'tap', anchor = null) {
     if (!drawing) return setSelection([]);
-    if (additive) return setSelection(toggleUnit(drawings, selectedIds, drawing.id), drawing.id, reason);
-    if (!selectedIds.has(drawing.id)) return setSelection(unitIds(drawings, drawing.id), drawing.id, reason);
+    if (additive) return setSelection(toggleUnit(drawings, selectedIds, drawing.id), drawing.id, reason, anchor);
+    if (!selectedIds.has(drawing.id)) return setSelection(unitIds(drawings, drawing.id), drawing.id, reason, anchor);
     selectedId = drawing.id;
-    notifySelection(reason); schedule();
+    notifySelection(reason, anchor); schedule();
   }
   function handles(d, includeLocked = false) {
     if (!geometry || !d || (d.locked && !includeLocked)) return [];
@@ -1612,14 +1623,15 @@ function buildDrawing(kind, a, b) {
           hitCycle = { x: pending.x, y: pending.y, ids, index, time: now };
           const drawing = stack[index];
           if (drawing) {
+            const interaction = { x: released.x, y: released.y };
             const wasSelected = selectedIds.has(drawing.id);
             // First click selects without opening a floating menu over the body;
             // a second deliberate click is the existing menu gesture. Shift-click
             // remains the explicit multi-select path; a drag never toggles it.
             const groupHasLock = unitIds(drawings, drawing.id).some(id => drawings.some(item => item.id === id && item.locked));
-            selectDrawing(drawing, pending.additive, (wasSelected || groupHasLock || pending.additive) ? 'tap' : 'press');
-            if ((wasSelected || drawing.locked) && drawing.tool === 'rect') onBoxAlert?.(boxOf(drawing));
-            else if ((wasSelected || drawing.locked) && (drawing.tool === 'h' || drawing.tool === 'v')) onLevel?.(levelOf(drawing));
+            selectDrawing(drawing, pending.additive, (wasSelected || groupHasLock || pending.additive) ? 'tap' : 'press', interaction);
+            if ((wasSelected || drawing.locked) && drawing.tool === 'rect') onBoxAlert?.(boxOf(drawing), interaction);
+            else if ((wasSelected || drawing.locked) && (drawing.tool === 'h' || drawing.tool === 'v')) onLevel?.(levelOf(drawing), interaction);
           }
         }
         canvas.style.cursor = 'grab';
@@ -1646,9 +1658,9 @@ function buildDrawing(kind, a, b) {
       gesture = null;
       canvas.style.cursor = 'grab';
       if (tapped) {
-        if (pressed?.tool === 'rect' && onBoxAlert) onBoxAlert(boxOf(pressed));
-        else if (['h', 'v'].includes(pressed?.tool) && onLevel) onLevel(levelOf(pressed));
-        else notifySelection('tap');
+        if (pressed?.tool === 'rect' && onBoxAlert) onBoxAlert(boxOf(pressed), at);
+        else if (['h', 'v'].includes(pressed?.tool) && onLevel) onLevel(levelOf(pressed), at);
+        else notifySelection('tap', at);
       }
       schedule();
       return;
@@ -1660,17 +1672,18 @@ function buildDrawing(kind, a, b) {
     if (gesture?.mode === 'pick') {
       const held = gesture.locked ? drawings.find(d => d.id === gesture.pressed) : null;
       const { level, box } = gesture;
+      const at = localPoint(event);
       gesture = null;
       canvas.style.cursor = 'grab';
       if (held) {
         // The tap on a locked selection: a box or a level opens its object menu
         // where the page has one, everything else opens the selection menu —
         // at once, because there is no drag for a first tap to wait for.
-        if (held.tool === 'rect' && onBoxAlert) onBoxAlert(boxOf(held));
-        else if ((held.tool === 'h' || held.tool === 'v') && onLevel) onLevel(levelOf(held));
-        else if (!multiSelectMode) notifySelection('tap');
-      } else if (level) onLevel?.(level);
-      else if (box) onBoxAlert?.(box);
+        if (held.tool === 'rect' && onBoxAlert) onBoxAlert(boxOf(held), at);
+        else if ((held.tool === 'h' || held.tool === 'v') && onLevel) onLevel(levelOf(held), at);
+        else if (!multiSelectMode) notifySelection('tap', at);
+      } else if (level) onLevel?.(level, at);
+      else if (box) onBoxAlert?.(box, at);
       schedule();
       return;
     }
@@ -3069,10 +3082,10 @@ function buildDrawing(kind, a, b) {
     /** The drawing behind an id, for a menu that must act on what was tapped. */
     findDrawing(id) { return drawings.find(d => d.id === id) || null; },
     /** Select one drawing by id (the menu needs a selection to edit its note). */
-    setSelectionById(id) {
+    setSelectionById(id, anchor = null) {
       const target = drawings.find(d => d.id === id);
       if (!target) return false;
-      selectDrawing(target);
+      selectDrawing(target, false, 'tap', anchor);
       return true;
     },
     /** Replace the note on one drawing by id. */

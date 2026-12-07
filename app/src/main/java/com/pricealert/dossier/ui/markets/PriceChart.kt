@@ -1772,6 +1772,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.dashFor(drawing: Ch
 
 private val attachedNoteTools = setOf(DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.HLINE,
     DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
+private val angledNoteTools = setOf(DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.CHANNEL)
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     noteAnchorInk: Color?,
@@ -2026,14 +2027,31 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         val bottom = if (drawing.tool == DrawingTool.VLINE) plotBottom else maxOf(yOf(drawing.p1), yOf(drawing.p2))
         val lines = drawing.note.lines()
         val lineHeight = paint.fontSpacing
+        val metrics = paint.fontMetrics
+        val widths = lines.map { line ->
+            if (noteAnchorInk != null && drawing.note.isBlank()) 20.dp.toPx() else paint.measureText(line)
+        }
+        val blockWidth = widths.maxOrNull() ?: 0f
+        val blockHeight = (metrics.descent - metrics.ascent) + lines.lastIndex * lineHeight
+        val lineCenter = if (drawing.tool in angledNoteTools) {
+            lineNoteBlockCenter(
+                x1 = xOf(drawing.t1), y1 = yOf(drawing.p1),
+                x2 = xOf(drawing.t2), y2 = yOf(drawing.p2),
+                horizontal = horizontal, vertical = vertical,
+                textWidth = blockWidth, textHeight = blockHeight, gap = 6.dp.toPx(),
+            )
+        } else null
+        val firstLineBaseline = lineCenter?.let {
+            it.y - lines.lastIndex * lineHeight / 2f - (metrics.ascent + metrics.descent) / 2f
+        }
         val anchorLine = when (vertical) {
             "top" -> lines.lastIndex.toFloat()
             "middle" -> lines.lastIndex / 2f
             else -> 0f
         }
         lines.forEachIndexed { index, line ->
-            val textWidth = if (noteAnchorInk != null && drawing.note.isBlank()) 20.dp.toPx() else paint.measureText(line)
-            val noteX = if (drawing.tool == DrawingTool.VLINE) {
+            val textWidth = widths[index]
+            val noteX = if (lineCenter != null) lineCenter.x - textWidth / 2f else if (drawing.tool == DrawingTool.VLINE) {
                 val lineX = xOf(drawing.t1)
                 when (horizontal) { "left" -> lineX - textWidth - 6.dp.toPx(); "right" -> lineX + 6.dp.toPx(); else -> lineX - textWidth / 2f }
             } else when (horizontal) {
@@ -2046,7 +2064,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 "bottom" -> bottom + paint.textSize + 4.dp.toPx()
                 else -> top - 4.dp.toPx()
             }
-            val baseline = noteY + lineHeight * (index - anchorLine)
+            val baseline = firstLineBaseline?.plus(lineHeight * index) ?: noteY + lineHeight * (index - anchorLine)
             drawContext.canvas.nativeCanvas.drawText(line, noteX, baseline, paint)
             if (noteAnchorInk != null && index == 0) {
                 val radius = 9.dp.toPx()

@@ -95,9 +95,24 @@ for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolv
 // --- 6. the drawing rail occupies the chart body's left column -------------
 const topbar = container.querySelector('.chart-topbar');
 assert.ok(topbar, 'the command row renders');
-assert.deepEqual([...topbar.children].map((node) => node.className), ['chart-intervals', 'chart-select'],
-  'the topbar contains intervals and bars-count only');
+assert.deepEqual([...topbar.children].map((node) => node.className), ['chart-full-symbol-slot', 'chart-intervals', 'chart-select'],
+  'the topbar starts with the fullscreen-only symbol slot, then timeframe and bars-count controls');
 assert.equal(topbar.querySelector('.chart-drawing-toolbar'), null, 'the drawing rail is not duplicated in the command row');
+const chartCard = container.querySelector('.chart-card');
+const symbolSlot = topbar.querySelector('.chart-full-symbol-slot');
+const expandChart = container.querySelector('.chart-expand-button');
+assert.ok(symbolSlot && expandChart, 'fullscreen has its own compact instrument slot');
+assert.equal(symbolSlot.children.length, 0, 'Classic keeps its regular picker in the header outside fullscreen');
+expandChart.click();
+assert(chartCard.classList.contains('chart-card--full'), 'the chart enters fullscreen styling');
+const compactSymbol = symbolSlot.querySelector('.chart-instrument__trigger');
+assert.ok(compactSymbol, 'Classic moves its existing picker into the fullscreen toolbar');
+assert.equal(compactSymbol.textContent.trim(), 'XAUUSD', 'fullscreen shows only the bare symbol name');
+compactSymbol.click();
+assert.equal(symbolSlot.querySelector('.chart-instrument__picker').open, true, 'the compact control opens the normal symbol menu');
+expandChart.click();
+assert(!chartCard.classList.contains('chart-card--full'), 'the chart exits fullscreen');
+assert(container.querySelector('.chart-instrument__control .chart-instrument__picker'), 'the Classic picker returns to its normal header');
 const commandbar = container.querySelector('.chart-commandbar');
 const commandKids = [...commandbar.children];
 assert.equal(commandKids[0], topbar, 'the topbar leads the command bar');
@@ -113,6 +128,11 @@ assert.ok(body.children[2].classList.contains('chart-replay-host'), 'the replay 
 // --- 4/5. panes: bare canvas legend, own indicators control ----------------
 const pane = container.querySelector('.chart--pane[data-pane="1"]');
 assert.ok(pane, 'the split pane renders');
+const paneGrid = container.querySelector('.chart-grid');
+assert.equal(container.querySelector('.chart-dmenu').parentElement, paneGrid,
+  'the drawing menu overlays the whole pane grid instead of being clipped to pane zero');
+assert.equal(container.querySelector('.chart-object-menu').parentElement, paneGrid,
+  'the box/level menu can open over the pane that received the interaction');
 assert.equal(pane.querySelector('.chart-pane__label'), null, 'the canvas legend is not duplicated by a detached pane label');
 assert.equal(paintedLegends.get('primary'), 'XAUUSD', 'the primary canvas legend uses the bare instrument code');
 assert.equal(paintedLegends.get('1'), 'XAUUSD', 'the split-pane canvas legend uses the bare instrument code');

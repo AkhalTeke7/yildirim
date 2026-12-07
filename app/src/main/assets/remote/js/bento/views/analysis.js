@@ -164,7 +164,7 @@ export default async function analysisView(ctx) {
       el('div', { class: 'b-equity-summary' },
         el('span', { class: 'b-equity-summary__label', text: `Net result · ${days ? `${days} days` : 'all time'}` }),
         el('strong', { class: `b-equity-summary__value${model.total < 0 ? ' is-loss' : ''}`, text: percent(model.total) }),
-        el('span', { class: 'b-equity-summary__count', text: `${model.points.length} ${model.points.length === 1 ? 'trade' : 'trades'}` }),
+        el('span', { class: 'b-equity-summary__count', text: `${model.tradeCount} ${model.tradeCount === 1 ? 'trade' : 'trades'}` }),
         el('div', { class: 'b-equity-summary__stats' },
           stat(`${model.wins} wins`, percent(model.won), 'is-win'),
           stat(`${model.losses} losses`, percent(model.lost), 'is-loss'),

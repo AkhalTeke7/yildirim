@@ -25,6 +25,7 @@
 import { api } from './api.js';
 import { journalPnl } from './journal-values.js';
 import { button, chip, el, field, modal, mono, render, sectionLabel } from './ui.js';
+import { layoutPoint } from './viewport.js';
 
 export const CARD = Object.freeze({ width: 1200, height: 934 });
 
@@ -666,14 +667,149 @@ export function shareChartSrc(image) {
   return url.startsWith('/') ? api.url(url) : url;
 }
 
+/**
+ * A horizontal artwork rail that works with touch swipes, trackpads, arrow
+ * buttons, keyboard focus, and mouse drag. Native overflow scrolling remains the
+ * primary gesture; the buttons make the same content discoverable on a mouse
+ * without pretending desktop browsers drag-scroll by default.
+ */
+export function createArtworkScroller(track, { className = '' } = {}) {
+  const previous = el('button', {
+    class: 'share-artwork-browser__arrow share-artwork-browser__arrow--previous',
+    type: 'button', 'aria-label': 'Previous artwork', title: 'Previous artwork', text: '‹',
+    onClick: () => scroll(-1),
+  });
+  const next = el('button', {
+    class: 'share-artwork-browser__arrow share-artwork-browser__arrow--next',
+    type: 'button', 'aria-label': 'More artwork', title: 'More artwork', text: '›',
+    onClick: () => scroll(1),
+  });
+  const browser = el('div', { class: `share-artwork-browser${className ? ` ${className}` : ''}` }, previous, track, next);
+  track.tabIndex = 0;
+  track.setAttribute('role', 'region');
+  track.setAttribute('aria-label', 'Artwork choices. Swipe or scroll to browse.');
+
+  let frame = null, disposed = false, drag = null, suppressClickUntil = 0, suppressionTimer = null;
+  const requestFrame = (callback) => typeof window.requestAnimationFrame === 'function'
+    ? window.requestAnimationFrame(callback) : window.setTimeout(callback, 0);
+  const cancelFrame = (id) => typeof window.cancelAnimationFrame === 'function'
+    ? window.cancelAnimationFrame(id) : window.clearTimeout(id);
+  const update = () => {
+    frame = null;
+    if (disposed) return;
+    const max = Math.max(0, track.scrollWidth - track.clientWidth);
+    const hasOverflow = max > 1;
+    previous.disabled = !hasOverflow || track.scrollLeft <= 1;
+    next.disabled = !hasOverflow || track.scrollLeft >= max - 1;
+    browser.classList.toggle('has-overflow', hasOverflow);
+  };
+  const refresh = () => {
+    if (disposed || frame !== null) return;
+    frame = requestFrame(update);
+  };
+  function scroll(direction) {
+    const distance = Math.max(140, Math.round((track.clientWidth || track.offsetWidth || 220) * 0.78));
+    const max = Math.max(0, track.scrollWidth - track.clientWidth);
+    const left = Math.max(0, Math.min(max, track.scrollLeft + direction * distance));
+    if (typeof track.scrollTo === 'function') track.scrollTo({ left, behavior: 'smooth' });
+    else track.scrollLeft = left;
+    refresh();
+  }
+  const onScroll = () => refresh();
+  const onDragStart = (event) => event.preventDefault();
+  const onKeydown = (event) => {
+    if (event.target !== track || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    scroll(event.key === 'ArrowRight' ? 1 : -1);
+  };
+  const onPointerDown = (event) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.isPrimary === false) return;
+    const point = layoutPoint(event, track);
+    drag = { id: event.pointerId, x: point.x, y: point.y, scrollLeft: track.scrollLeft,
+      scrollBehavior: track.style.scrollBehavior, moved: false };
+  };
+  const onPointerMove = (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const point = layoutPoint(event, track);
+    const dx = point.x - drag.x, dy = point.y - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      if (Math.abs(dy) >= Math.abs(dx)) { drag = null; return; }
+      drag.moved = true;
+      track.style.scrollBehavior = 'auto';
+      track.classList.add('is-dragging');
+    }
+    track.scrollLeft = drag.scrollLeft - dx;
+    event.preventDefault();
+    refresh();
+  };
+  const onPointerEnd = (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.moved) {
+      suppressClickUntil = Date.now() + 500;
+      track.style.scrollBehavior = drag.scrollBehavior;
+      track.classList.remove('is-dragging');
+      window.clearTimeout(suppressionTimer);
+      suppressionTimer = window.setTimeout(() => { suppressClickUntil = 0; }, 500);
+    }
+    drag = null;
+  };
+  const onClickCapture = (event) => {
+    if (!suppressClickUntil || Date.now() > suppressClickUntil) return;
+    suppressClickUntil = 0;
+    window.clearTimeout(suppressionTimer);
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation?.();
+  };
+  track.addEventListener('scroll', onScroll, { passive: true });
+  track.addEventListener('dragstart', onDragStart);
+  track.addEventListener('keydown', onKeydown);
+  track.addEventListener('pointerdown', onPointerDown);
+  track.addEventListener('click', onClickCapture, true);
+  document.addEventListener('pointermove', onPointerMove, { passive: false });
+  document.addEventListener('pointerup', onPointerEnd);
+  document.addEventListener('pointercancel', onPointerEnd);
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(refresh) : null;
+  observer?.observe(track);
+  const mutationObserver = typeof MutationObserver === 'function' ? new MutationObserver(refresh) : null;
+  mutationObserver?.observe(track, { childList: true });
+  refresh();
+
+  return {
+    node: browser,
+    refresh,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      if (frame !== null) cancelFrame(frame);
+      if (drag?.moved) track.style.scrollBehavior = drag.scrollBehavior;
+      drag = null;
+      track.classList.remove('is-dragging');
+      window.clearTimeout(suppressionTimer);
+      observer?.disconnect();
+      mutationObserver?.disconnect();
+      track.removeEventListener('scroll', onScroll);
+      track.removeEventListener('dragstart', onDragStart);
+      track.removeEventListener('keydown', onKeydown);
+      track.removeEventListener('pointerdown', onPointerDown);
+      track.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('pointerup', onPointerEnd);
+      document.removeEventListener('pointercancel', onPointerEnd);
+    },
+  };
+}
+
 export async function openShareCard(trade) {
   const preview = el('div', { class: 'share-card-preview' }, mono('Preparing preview…'));
   const controls = el('div', { class: 'stack' });
   const error = el('div', { class: 'share-card-error', role: 'alert' });
   let closed = false, version = 0, canvas = null;
+  let disposeArtworkScroller = () => {};
   const objectUrls = new Set();
   const dialog = modal({ title: 'Trade card · Share result', body: [preview, controls, error], onClose: () => {
-    closed = true; version++; objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    closed = true; version++; disposeArtworkScroller(); objectUrls.forEach((url) => URL.revokeObjectURL(url));
   } });
   dialog.node.querySelector('.modal').classList.add('modal--share');
   try {
@@ -695,6 +831,8 @@ export async function openShareCard(trade) {
     // One row each, scrolled sideways: the catalog is a strip you swipe through, not
     // a grid that grows taller with every artwork — and a strip cannot overflow.
     const artworkRow = el('div', { class: 'share-card-photos share-card-characters' });
+    const artworkScroller = createArtworkScroller(artworkRow);
+    disposeArtworkScroller = artworkScroller.dispose;
     const chartRow = el('div', { class: 'share-card-photos share-card-charts' });
     const themeRow = el('div', { class: 'row row--wrap share-card-themes' });
     const sectionsRow = el('div', { class: 'row row--wrap share-card-sections' });
@@ -756,6 +894,7 @@ export async function openShareCard(trade) {
         type: 'button', 'aria-pressed': String(entry.src === artwork),
         onClick: () => { artwork = entry.src; paintChoices(); paint(); },
       }, el('img', { src: entry.src, alt: entry.label }), el('span', { text: entry.label }))));
+      artworkScroller.refresh();
       render(chartRow, [
         el('button', {
           class: `share-card-photo share-card-photo--chart${chartEntry ? '' : ' share-card-photo--selected'}`,
@@ -786,7 +925,7 @@ export async function openShareCard(trade) {
     render(controls,
       field({ label: 'Name on card · optional', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
       sectionLabel('', 'Card stock'), themeRow,
-      sectionLabel('', 'Ink artwork · right side'), artworkRow,
+      sectionLabel('', 'Ink artwork · right side'), artworkScroller.node,
       el('div', { class: 'row row--wrap' },
         button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } })),
       sectionLabel('', 'Journal chart · bottom'), chartRow,

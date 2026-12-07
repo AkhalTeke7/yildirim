@@ -1,4 +1,4 @@
-/** The Classic analysis hero wears the shared nodes: one per trade, a tap opens the day.
+/** The Classic analysis hero wears the shared nodes: one per day, a tap opens that day's trades.
  * npm install --no-save --package-lock=false jsdom@24
  * node tools/tests/classic-equity-nodes.mjs */
 import assert from 'node:assert/strict';
@@ -56,22 +56,25 @@ await analysisView(ctx, container, {});
 await new Promise((resolve) => setTimeout(resolve, 0));
 
 const nodes = container.querySelectorAll('.analysis-curve__node');
-assert.equal(nodes.length, 7, 'one node per trade on the Classic hero');
-assert.equal(container.querySelectorAll('.analysis-curve__node.is-loss').length, 2, 'losses are squares');
-assert.equal(container.querySelectorAll('.analysis-curve__node.is-win').length, 3, 'wins are circles');
-assert.equal(container.querySelectorAll('.analysis-curve__node.is-none').length, 2, 'undecided records keep a neutral mark');
+assert.equal(nodes.length, 2, 'multiple trades on one date share a daily node');
+assert.equal(container.querySelectorAll('.analysis-curve__node.is-loss').length, 0, 'the mixed day nets to flat');
+assert.equal(container.querySelectorAll('.analysis-curve__node.is-win').length, 1, 'positive day is a win circle');
+assert.equal(container.querySelectorAll('.analysis-curve__node.is-none').length, 1, 'flat day keeps a neutral mark');
 assert.match(nodes[0].style.left, /%$/, 'nodes are positioned in percent over the stretched svg');
-assert.ok(nodes[6].getAttribute('aria-label').includes('Open that day'), 'a node says what it opens');
-assert.ok(container.textContent.includes('tap a node'), 'the card says what a node does');
+assert.ok(nodes[1].getAttribute('aria-label').includes('6 trades'), 'a node names the whole day');
+assert.ok(nodes[1].getAttribute('aria-label').includes('Open that day'), 'a node says what it opens');
+assert.ok(container.textContent.includes('7 trades · 2 days'), 'the card keeps trade totals distinct from daily points');
+assert.ok(container.textContent.includes('tap a day node'), 'the card says what a node does');
 
 // A tap hands back that day's trades, as the page's own day sheet.
-nodes[6].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+nodes[1].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
 await new Promise((resolve) => setTimeout(resolve, 0));
 const modal = document.querySelector('.modal');
 assert.ok(modal, 'tapping a node opens the day sheet');
 assert.ok(modal.textContent.includes('2026-11-19'), 'the sheet is that day');
-assert.ok(modal.textContent.includes('Pair 7'), 'the sheet lists the day\'s trades');
-assert.ok(modal.textContent.includes('Pair 4'), 'every trade of the day, not only the tapped one');
+for (let id = 2; id <= 7; id++) {
+  assert.ok(modal.textContent.includes(`Pair ${id}`), `the sheet includes trade ${id} from that date`);
+}
 assert.equal(container.querySelectorAll('.analysis-curve__node.is-active').length, 1, 'the tapped node keeps its ring');
 
-console.log('OK — the Classic analysis hero wears one node per trade and a tap opens that day\'s dossier cards');
+console.log('OK — the Classic analysis hero wears one node per day and a tap opens that day\'s dossier cards');

@@ -811,10 +811,9 @@ fun JournalAnalysisScreen(
             .toList()
     }
     val stats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
-    // The overview's curve is the journal itself: one node per record, so a tap on
-    // the curve can hand back the trades behind a point — the Bento analysis'
-    // behaviour, drawn in Classic ink. Ranks come from every trade so a filtered
-    // view still prints each dossier's own number.
+    // The overview's curve has one node per date. Selecting a day reveals its
+    // complete trade list; ranks come from every trade so a filtered view still
+    // prints each dossier's own number.
     var equityPick by remember { mutableIntStateOf(-1) }
     val equity = remember(filteredTrades, trades) { bentoEquityModel(filteredTrades, trades) }
 
@@ -1312,7 +1311,7 @@ private fun OverviewAnalysis(
             Spacer(Modifier.height(14.dp))
             ClassicEquityNodes(equity, selectedIndex, onSelect)
             Spacer(Modifier.height(8.dp))
-            MonoLabel("EQUITY CURVE · ONE NODE PER TRADE · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
+            MonoLabel("EQUITY CURVE · ONE NODE PER DAY · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
         }
         if (picked != null) {
             ClassicEquityDayPanel(equity, picked, onOpenTrade)
@@ -1466,17 +1465,16 @@ private fun EquityCurve(values: List<Double>, inverted: Boolean = false) {
 }
 
 /**
- * The Classic take on the Bento equity hero: the curve is built from the trades
- * themselves — one node per journal record, wins as circles and losses as
- * squares, the web's marker language — and a tap picks the nearest node so the
- * day panel under the hero can hand back the trades behind it. Same geometry as
- * `BentoRealisedChart`, drawn in the Classic palette on the feature card.
+ * The Classic take on the Bento equity hero: one node per date, colored from
+ * that day's net P&L — positive and flat days as circles, down days as squares.
+ * A tap picks a date so the scrollable panel below can expose every trade.
+ * Same geometry as `BentoRealisedChart`, drawn in the Classic palette.
  */
 @Composable
 private fun ClassicEquityNodes(model: BentoEquityModel, selectedIndex: Int?, onSelect: (Int) -> Unit) {
     val palette = Dossier.colors
     val points = model.points
-    if (points.size < 2) {
+    if (points.isEmpty()) {
         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
             Text("No PnL yet", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
                 color = palette.onFeature.copy(alpha = .75f))
@@ -1498,8 +1496,8 @@ private fun ClassicEquityNodes(model: BentoEquityModel, selectedIndex: Int?, onS
                 .height(150.dp)
                 .semantics {
                     contentDescription =
-                        "Cumulative realised profit and loss in percentage points over ${points.size} journal records. " +
-                            "Tap a node to see that day's trades."
+                        "Cumulative realised profit and loss in percentage points over ${points.size} days. " +
+                            "Tap a day node to see its trades."
                 }
                 .pointerInput(points) {
                     detectTapGestures { offset ->
@@ -1513,7 +1511,8 @@ private fun ClassicEquityNodes(model: BentoEquityModel, selectedIndex: Int?, onS
             val low = minOf(0.0, values.minOrNull() ?: 0.0)
             val high = maxOf(0.0, values.maxOrNull() ?: 0.0)
             val span = (high - low).takeIf { it > 0.0 } ?: 1.0
-            fun xOf(index: Int): Float = pad + index.toFloat() / (points.size - 1).toFloat() * (size.width - pad * 2)
+            fun xOf(index: Int): Float = if (points.size <= 1) size.width / 2f
+                else pad + index.toFloat() / (points.size - 1).toFloat() * (size.width - pad * 2)
             fun yOf(value: Double): Float = pad + (1f - ((value - low) / span).toFloat()) * (size.height - pad * 2)
             val zeroY = yOf(0.0)
             drawLine(palette.onFeature.copy(alpha = .2f), Offset(pad, zeroY), Offset(size.width - pad, zeroY), 1f)
@@ -1581,16 +1580,12 @@ private fun classicNearestNode(count: Int, tapX: Float, width: Float, paddingPx:
 /**
  * The day behind the selected node, in a Classic panel: every trade of that date
  * with its outcome, pair, rank, direction and realised result, then the day and
- * running totals. A row opens the same dossier the journal list opens.
+ * running totals. The full list scrolls in place; a row opens its dossier.
  */
 @Composable
 private fun ClassicEquityDayPanel(model: BentoEquityModel, point: BentoEquityPoint, onOpenTrade: (TradeEntity) -> Unit) {
     val palette = Dossier.colors
     val day = model.dayOf(point)
-    val shown = if (day.size <= 5) day else {
-        val firstFour = day.take(4)
-        if (point in firstFour) day.take(5) else firstFour + point
-    }
     Column(
         Modifier.fillMaxWidth().clip(Dossier.corner(20.dp)).background(palette.panel)
             .border(1.dp, palette.line, Dossier.corner(20.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1600,48 +1595,50 @@ private fun ClassicEquityDayPanel(model: BentoEquityModel, point: BentoEquityPoi
             MonoLabel(point.date.ifBlank { "DATE UNAVAILABLE" }, palette.bone, Modifier.weight(1f))
             MonoLabel("${day.size} ${if (day.size == 1) "TRADE" else "TRADES"}", palette.muted)
         }
-        shown.forEach { entry ->
-            val resultColor = when {
-                entry.won -> palette.up
-                entry.lost -> palette.red
-                else -> palette.muted
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(Dossier.corner(12.dp))
-                    .background(if (entry.trade.id == point.trade.id) palette.panel2 else Color.Transparent)
-                    .clickable { onOpenTrade(entry.trade) }
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    when {
-                        entry.won -> "WIN"
-                        entry.lost -> "LOSS"
-                        else -> "—"
-                    },
-                    fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
-                    fontSize = 9.sp, letterSpacing = 1.sp, color = resultColor,
-                    modifier = Modifier.width(40.dp),
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(entry.trade.pair.ifBlank { "—" }, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp, color = palette.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${journalRankLabel(entry.rank)} · ${entry.trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT)}",
-                        fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (day.size > 4) MonoLabel("SCROLL TO SEE ALL TRADES", palette.muted)
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            day.forEach { entry ->
+                val resultColor = when {
+                    entry.won -> palette.up
+                    entry.lost -> palette.red
+                    else -> palette.muted
                 }
-                Text(bentoPercent(entry.value), fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp, color = resultColor)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(Dossier.corner(12.dp))
+                        .clickable { onOpenTrade(entry.trade) }
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        when {
+                            entry.won -> "WIN"
+                            entry.lost -> "LOSS"
+                            else -> "—"
+                        },
+                        fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.sp, letterSpacing = 1.sp, color = resultColor,
+                        modifier = Modifier.width(40.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.trade.pair.ifBlank { "—" }, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp, color = palette.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${journalRankLabel(entry.rank)} · ${entry.trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT)}",
+                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(bentoPercent(entry.value), fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, color = resultColor)
+                }
             }
-        }
-        if (day.size > shown.size) {
-            MonoLabel("+${day.size - shown.size} MORE", palette.muted)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             MonoLabel("DAY ${bentoPercent(model.dayTotal(point))}", palette.muted)
-            MonoLabel("TOTAL ${bentoPercent(day.lastOrNull()?.cumulative ?: point.cumulative)}", palette.muted)
+            MonoLabel("TOTAL ${bentoPercent(point.cumulative)}", palette.muted)
         }
     }
 }

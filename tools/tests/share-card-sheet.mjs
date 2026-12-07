@@ -85,7 +85,7 @@ globalThis.fetch = async (input, init = {}) => {
 };
 
 const wait = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
-const { openShareCard } = await import('../../app/src/main/assets/remote/js/share-card.js');
+const { createArtworkScroller, openShareCard } = await import('../../app/src/main/assets/remote/js/share-card.js');
 const { openShareCardSheet } = await import('../../app/src/main/assets/remote/js/bento/flows.js');
 
 const trade = {
@@ -100,6 +100,37 @@ const check = (name, fn) => {
   try { fn(); console.log(`ok   ${name}`); } catch (error) { failures.push(name); console.log(`FAIL ${name} — ${error.message}`); }
 };
 
+const dragTrack = document.createElement('div');
+Object.defineProperties(dragTrack, {
+  clientWidth: { configurable: true, value: 100 },
+  scrollWidth: { configurable: true, value: 500 },
+  scrollLeft: { configurable: true, writable: true, value: 0 },
+});
+const dragChoice = document.createElement('button');
+let accidentalSelection = 0;
+dragChoice.addEventListener('click', () => { accidentalSelection += 1; });
+dragTrack.append(dragChoice);
+const dragBrowser = createArtworkScroller(dragTrack);
+document.body.append(dragBrowser.node);
+const pointer = (type, x) => {
+  const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 20 });
+  Object.defineProperties(event, { pointerId: { value: 71 }, pointerType: { value: 'mouse' }, isPrimary: { value: true } });
+  return event;
+};
+dragChoice.dispatchEvent(pointer('pointerdown', 100));
+document.dispatchEvent(pointer('pointermove', 48));
+document.dispatchEvent(pointer('pointerup', 48));
+dragChoice.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+await wait();
+check('mouse dragging scrolls the artwork rail without selecting a card', () => {
+  assert.equal(dragTrack.scrollLeft, 52);
+  assert.equal(accidentalSelection, 0);
+});
+dragBrowser.node.querySelector('.share-artwork-browser__arrow--next').click();
+check('the forward arrow advances to more artwork', () => assert.ok(dragTrack.scrollLeft > 52));
+dragBrowser.dispose();
+dragBrowser.node.remove();
+
 document.body.innerHTML = '';
 requests.length = 0;
 const sheet = await openShareCardSheet({ toast: () => {} }, trade);
@@ -108,6 +139,14 @@ const bentoText = sheet.panel.textContent;
 const bentoCanvas = sheet.panel.querySelector('canvas.b-share-canvas');
 check('Bento draws the card', () => assert.ok(bentoCanvas, `no canvas; panel says: ${bentoText.slice(0, 200)}`));
 check('Bento does not report a failed preview', () => assert.ok(!/Preview unavailable/.test(bentoText), bentoText.slice(0, 200)));
+check('Bento artwork can be swiped, scrolled, or advanced with arrows', () => {
+  const browser = sheet.panel.querySelector('.b-share-artwork-browser');
+  const track = browser?.querySelector('.b-scroll-x');
+  assert.ok(browser && track, 'the artwork strip has no scrolling browser');
+  assert.equal(browser.querySelectorAll('.share-artwork-browser__arrow').length, 2);
+  assert.equal(track.getAttribute('role'), 'region');
+  assert.match(track.getAttribute('aria-label'), /swipe|scroll/i);
+});
 check('Bento reads the chart with the token', () => {
   const call = requests.find((path) => path.startsWith('/api/journal/images/shot.png'));
   assert.ok(call, 'the chart was never requested');
@@ -153,6 +192,14 @@ await wait();
 const classicText = dialog.node.textContent;
 const classicCanvas = dialog.node.querySelector('canvas');
 check('Classic draws the card', () => assert.ok(classicCanvas, `no canvas; dialog says: ${classicText.slice(0, 200)}`));
+check('Classic artwork can be swiped, scrolled, or advanced with arrows', () => {
+  const browser = dialog.node.querySelector('.share-artwork-browser');
+  const track = browser?.querySelector('.share-card-photos');
+  assert.ok(browser && track, 'the artwork strip has no scrolling browser');
+  assert.equal(browser.querySelectorAll('.share-artwork-browser__arrow').length, 2);
+  assert.equal(track.getAttribute('role'), 'region');
+  assert.match(track.getAttribute('aria-label'), /swipe|scroll/i);
+});
 check('Classic reads the chart with the token', () => {
   const call = requests.find((path) => path.startsWith('/api/journal/images/shot.png'));
   assert.ok(call, 'the chart was never requested');
